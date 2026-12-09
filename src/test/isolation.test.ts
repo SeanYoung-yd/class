@@ -10,9 +10,13 @@ const teacher: SessionUser = {
   userId: 'T-01', account: 'T-01', name: '张老师', role: 'teacher',
   courseIds: [MAIN, SHELL], studentId: null, expiresAt: new Date(Date.now() + 3600_000).toISOString()
 };
+const student02: SessionUser = {
+  userId: 'STU-02', account: 'STU-02', name: '李明', role: 'student',
+  courseIds: [MAIN, SHELL], studentId: 'STU-02', expiresAt: new Date(Date.now() + 3600_000).toISOString()
+};
 
-async function call(method: string, path: string, body?: unknown) {
-  return mockRequest(method, path, body, {}, teacher);
+async function call(method: string, path: string, body?: unknown, session: SessionUser = teacher) {
+  return mockRequest(method, path, body, {}, session);
 }
 function expect404(result: any) {
   expect(result).toMatchObject({ error: { status: 404, code: 'NOT_FOUND' } });
@@ -93,6 +97,21 @@ describe('S-11 富媒体历史块 ID 归一化', () => {
     const ids = res.data.blocks.map((b: any) => b.id);
     expect(ids).toHaveLength(3);
     expect(new Set(ids).size).toBe(3);
+  });
+});
+
+describe('R-01/R-05 回归：任务点完成 → 成绩 → 看板', () => {
+  it('STU-02 完成文档任务点后生成成绩并联动综合分/看板预警', async () => {
+    const detail = await call('GET', `/courses/${MAIN}/taskpoints/TP-012`, undefined, student02) as any;
+    const requirePages = detail.data.learning.requirePages;
+    expect(requirePages).toBeGreaterThan(0);
+    const before = getDb().students.find((s) => s.id === 'STU-02')!.overallScore;
+    const res = await call('POST', `/courses/${MAIN}/progress`, { taskPointId: 'TP-012', readPages: requirePages }, student02) as any;
+    expect(res.data.score).toBe(100);
+    expect(res.data.studentOverall).not.toBe(before);
+    expect(getDb().students.find((s) => s.id === 'STU-02')!.overallScore).toBe(res.data.studentOverall);
+    expect(getDb().scores.some((s) => s.studentId === 'STU-02' && s.taskPointId === 'TP-012' && s.score === 100)).toBe(true);
+    expect(overview(getDb(), '班级', '本学期', MAIN).avgScore).toBe(res.data.overview.avgScore);
   });
 });
 
