@@ -53,12 +53,12 @@ export function OverviewPage() {
       <StatCard label="公共库 / 模型 / 素材" value={d.counts.public} unit="条" note={`${d.counts.models} 模型 · ${d.counts.assets} 素材`} />
     </div>
     <div className="grid grid-2" style={{ alignItems: 'start' }}>
-      <Card title="六环节入口" meta="14 项现场演示 + 学情看板 1 项非演示；相邻模块切换 ≤2 次点击">
-        <div className="grid grid-2" style={{ gap: 8 }}>
+      <Card title="六环节入口" meta={d.course.shell ? "章节壳仅含章节结构；不承载演示模块与内容数据" : "14 项现场演示 + 学情看板 1 项非演示；相邻模块切换 ≤2 次点击"}>
+        {d.links.length === 0 ? <StateView kind="empty" title="章节壳无演示模块" description="该课程仅用于跨课程同步目标（AC-09 条件项）。" /> : <div className="grid grid-2" style={{ gap: 8 }}>
           {d.links.map((l: any) => <Link key={l.path} to={l.path.replace(/^#/, '')} className="card" style={{ padding: '10px 12px', boxShadow: 'none', display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
             <span style={{ fontSize: 12.5 }}>{l.name}{l.nonDemo && <span style={{ marginLeft: 6 }}><NonDemoTag /></span>}</span><span className="caption">{l.stat}</span>
           </Link>)}
-        </div>
+        </div>}
       </Card>
       <div className="stack">
         <Card title="演示基线与边界" meta="Mock 数据可一键重置">
