@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Progress, StatusTag, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
+import { buildDedupParagraphs } from './highlight';
 
 export function DedupListPage() {
   const cid = useCid();
@@ -40,7 +41,7 @@ export function DedupReportPage() {
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = current ?? q.data; const report = d.report; const assignment = d.assignment;
   const mismatched = report.library !== lib;
-  const segments = assignment.content.split(/(?<=。)/).filter(Boolean);
+  const paragraphs = buildDedupParagraphs(assignment.content, report.hits);
   return <div>
     <PageHeader eyebrow="作业查重 · 报告" title={assignment.title} id={assignment.id} sub={`${assignment.studentName} · ${report.library} 库 · 总体 ${report.overallRate.toFixed(1)}% · 版本 v${report.version}`} actions={<><DemoBadge type="演示查重" /><Link className="btn" to={`/c/${cid}/assessment/dedup`}>返回列表</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
@@ -52,10 +53,9 @@ export function DedupReportPage() {
           {report.segmentRates.map((s: any) => <div key={s.label} className="meter-row" style={{ marginBottom: 6 }}><span>{s.label}</span><div className="bar"><span style={{ width: `${s.rate}%` }} /></div><span className="mono">{s.rate}%</span></div>)}
         </Card>
         <Card title="逐句比对与来源" meta="命中句高亮；来源类型 + 标题 + 原文片段；无命中显示空列表">
-          <article style={{ fontSize: 14, lineHeight: 1.95 }}>{segments.map((seg: string, i: number) => {
-            const hit = report.hits.find((h: any) => assignment.content.slice(h.start, h.end).includes(seg.trim()) || seg.includes(assignment.content.slice(h.start, h.end)));
-            return <p key={i} style={{ background: hit ? '#FFF3D6' : undefined, borderLeft: hit ? '3px solid #C9A227' : undefined, paddingLeft: hit ? 8 : 0 }}>{seg}{hit && <span className="tag orange" style={{ marginLeft: 6 }}>相似 {(hit.similarity * 100).toFixed(0)}%</span>}</p>;
-          })}</article>
+          <article style={{ fontSize: 14, lineHeight: 1.95 }}>{paragraphs.map((p, i) => <p key={i} style={{ margin: '0 0 10px' }}>{p.tokens.map((t, j) => t.hit
+            ? <mark key={j} data-hit-id={t.hit.id} data-rate={t.hit.rate} title={`命中 ${t.hit.id} · ${t.hit.label}`} style={{ background: '#FFF3D6', borderBottom: '2px solid #C9A227', borderRadius: 3, padding: '0 2px', color: 'inherit' }}>{t.text}<span className="tag orange" style={{ marginLeft: 6 }}>{t.hit.label}</span></mark>
+            : <span key={j}>{t.text}</span>)}</p>)}</article>
           {report.hits.length === 0 ? <StateView kind="empty" title="未发现重复片段" description="总体相似度 0.0%，无来源；不报错。" /> : <div className="stack" style={{ marginTop: 10 }}>{report.hits.map((h: any) => <div key={h.id} style={{ border: '1px solid var(--color-border)', borderRadius: 6, padding: 10 }}><div className="between"><b style={{ fontSize: 12.5 }}>{h.sentence}</b><span className="tag blue">{h.sourceType}</span></div><div className="caption" style={{ marginTop: 4 }}>来源：{h.sourceTitle} · 相似度 {(h.similarity * 100).toFixed(0)}%</div><div className="notice" style={{ marginTop: 6 }}>{h.sourceSnippet}</div></div>)}</div>}
         </Card>
       </div>

@@ -3,9 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
-import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, Toggle, ConfirmDialog, cx } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, Toggle, ConfirmDialog, cx, useToast } from '@/components/ui';
 import { GraphCanvas, GraphListTable, FORMS } from '@/renderers/GraphCanvas';
 import { useAsyncAction, useCid, go } from '../common';
+import { beautifyFeedback } from './beautify';
 import type { GraphForm, GraphNode, GraphEdge } from '@/types/domain';
 
 const LAST_FORM = 'educourse.ui.graph.form';
@@ -61,6 +62,7 @@ export function GraphEditPage() {
   const [preview, setPreview] = useState<any>(null); const [syncResult, setSyncResult] = useState<any>(null);
   const [edgeToDelete, setEdgeToDelete] = useState<GraphEdge | null>(null); const [nodeToDelete, setNodeToDelete] = useState<GraphNode | null>(null); const [blockedRefs, setBlockedRefs] = useState<any[]>([]);
   const { run, busy, error } = useAsyncAction();
+  const toast = useToast();
   useEffect(() => { if (q.data) { setNodes(q.data.nodes); setEdges(q.data.edges); setName(q.data.name); setVersion(q.data.version); } }, [q.data]);
   useEffect(() => { localStorage.setItem(LAST_FORM, form); }, [form]);
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selected), [nodes, selected]);
@@ -117,7 +119,7 @@ export function GraphEditPage() {
           <div className="row" style={{ marginTop: 8 }}><span className="caption">图例：</span><span className="tag blue">根节点</span><span className="tag">章节/节</span><span className="tag gray">知识点</span><span className="tag gold">跨链关系</span></div>
         </Card>}
         {!isStudent && <Card title="AI 美化" meta="仅识别配色/节点样式/强调核心三类；不修改节点与关系数量">
-          <div className="row"><input className="input" style={{ flex: 1, minWidth: 220 }} value={beautify} onChange={(e) => setBeautify(e.target.value)} aria-label="美化指令" /><button className="btn" disabled={busy} onClick={() => run(async () => { const r = await api.graphs.beautify(cid, gid, beautify); if (r.applied) { setNodes(r.graph.nodes); setVersion(r.graph.version); setDirty(true); } return r; }, '美化指令已处理')}>应用美化</button></div>
+          <div className="row"><input className="input" style={{ flex: 1, minWidth: 220 }} value={beautify} onChange={(e) => setBeautify(e.target.value)} aria-label="美化指令" /><button className="btn" disabled={busy} onClick={async () => { const r = await run(async () => { const res = await api.graphs.beautify(cid, gid, beautify); if (res.applied) { setNodes(res.graph.nodes); setVersion(res.graph.version); setDirty(true); } return res; }); if (r) { const fb = beautifyFeedback(r); toast.push(fb.type, fb.text); } }}>应用美化</button></div>
           <div className="row" style={{ marginTop: 8 }}><span className="caption">快捷：</span>{['使用警务蓝配色，突出核心节点','暖色配色，弱化知识点','仅强调核心节点'].map((s) => <button key={s} className="btn btn-sm" onClick={() => setBeautify(s)}>{s.slice(0, 10)}…</button>)}</div>
           <div className="caption" style={{ marginTop: 6 }}>可用配色 ≥3 套；不支持指令会提示“未修改数据”。</div>
         </Card>}

@@ -290,14 +290,28 @@ export function createSeed(): DB {
     '讯问犯罪嫌疑人应当保障其饮食和休息权利，全程同步录音录像，不得以威胁、引诱、欺骗等非法方法获取口供。讯问笔录应当交被讯问人核对，确认无误后签名捺指印。对未成年人讯问应当通知法定代理人到场。'
   ];
   const assignments = assignmentContents.map((content, i) => ({ id: `ASSIGN-00${i + 1}`, courseId: COURSE_ID, studentId: students[i].id, studentName: students[i].name, title: ['现场保护与访问作业','侦查实验组织作业','讯问规范作业'][i], content, submittedAt: at(-180 + i * 20) }));
+  // 每份作业的命中句必须是自身正文的连续子串；start/end 由正文实际位置推导，避免手工偏移错位（D-01）。
+  const dedupHitSpecs: Record<number, Omit<DedupHit, 'id' | 'start' | 'end'>[]> = {
+    0: [
+      { library: 'BOOK', sentence: '现场保护是勘查工作的第一步。', sourceType: '图书', sourceTitle: '刑事侦查学教程', sourceSnippet: '现场保护是勘查工作的第一步，应当立即划定保护范围。', similarity: 0.93 },
+      { library: 'NON_BOOK', sentence: '现场访问应当及时进行，重点了解案件发现经过', sourceType: '期刊', sourceTitle: '侦查实务研究', sourceSnippet: '现场访问应及时开展，重点了解案件发现经过与现场变动。', similarity: 0.81 },
+      { library: 'LAW', sentence: '现场勘验应当依法制作笔录', sourceType: '法律法规', sourceTitle: '刑事诉讼法', sourceSnippet: '勘验、检查应当制作笔录，由参加勘验、检查的人和见证人签名。', similarity: 0.76 },
+      { library: 'SELF', sentence: '保证证据保管链完整。', sourceType: '自建库', sourceTitle: '本校课程作业库', sourceSnippet: '证据保管链应完整记录提取、封装、送检各环节。', similarity: 0.66 }
+    ],
+    2: [
+      { library: 'BOOK', sentence: '讯问犯罪嫌疑人应当保障其饮食和休息权利', sourceType: '图书', sourceTitle: '刑事侦查学教程', sourceSnippet: '讯问应当保障犯罪嫌疑人的饮食和休息权利。', similarity: 0.88 },
+      { library: 'LAW', sentence: '全程同步录音录像', sourceType: '法律法规', sourceTitle: '刑事诉讼法', sourceSnippet: '讯问犯罪嫌疑人，应当全程同步录音录像。', similarity: 0.72 },
+      { library: 'SELF', sentence: '对未成年人讯问应当通知法定代理人到场。', sourceType: '自建库', sourceTitle: '本校课程作业库', sourceSnippet: '对未成年人讯问，应当通知法定代理人到场。', similarity: 0.69 }
+    ]
+  };
   const dedupReports: DedupReport[] = assignments.map((a, i) => {
-    if (i === 1) return { id: `DEDUP-00${i + 1}`, assignmentId: a.id, courseId: COURSE_ID, library: 'ALL', overallRate: 0, segmentRates: [{ label: '全文', rate: 0 }], hits: [], createdAt: at(-100 + i), version: 1 };
-    const hits: DedupHit[] = [
-      { id: `HIT-${i}-1`, library: 'BOOK', sentence: '现场保护是勘查工作的第一步。', start: 0, end: 15, sourceType: '图书', sourceTitle: '刑事侦查学教程', sourceSnippet: '现场保护是勘查工作的第一步，应当立即划定保护范围。', similarity: 0.93 },
-      { id: `HIT-${i}-2`, library: 'NON_BOOK', sentence: '现场访问应当及时进行，重点了解案件发现经过。', start: 34, end: 57, sourceType: '期刊', sourceTitle: '侦查实务研究', sourceSnippet: '现场访问应及时开展，重点了解案件发现经过与现场变动。', similarity: 0.81 },
-      { id: `HIT-${i}-3`, library: 'LAW', sentence: '现场勘验应当依法制作笔录。', start: 58, end: 72, sourceType: '法律法规', sourceTitle: '刑事诉讼法', sourceSnippet: '勘验、检查应当制作笔录，由参加勘验、检查的人和见证人签名。', similarity: 0.76 },
-      { id: `HIT-${i}-4`, library: 'SELF', sentence: '保证证据保管链完整。', start: 73, end: 82, sourceType: '自建库', sourceTitle: '本校课程作业库', sourceSnippet: '证据保管链应完整记录提取、封装、送检各环节。', similarity: 0.66 }
-    ];
+    const hitSpecs = dedupHitSpecs[i] ?? [];
+    if (!hitSpecs.length) return { id: `DEDUP-00${i + 1}`, assignmentId: a.id, courseId: COURSE_ID, library: 'ALL', overallRate: 0, segmentRates: [{ label: '全文', rate: 0 }], hits: [], createdAt: at(-100 + i), version: 1 };
+    const hits: DedupHit[] = hitSpecs.map((spec, idx) => {
+      const start = a.content.indexOf(spec.sentence);
+      if (start < 0) throw new Error(`种子数据错误：查重命中句不在作业 ${a.id} 正文中`);
+      return { ...spec, id: `HIT-${i}-${idx + 1}`, start, end: start + spec.sentence.length };
+    });
     const segmentRates = hits.map((h, idx) => ({ label: `第 ${idx + 1} 段 · ${h.sentence.slice(0, 10)}${h.sentence.length > 10 ? '…' : ''}`, rate: Math.round(h.similarity * 1000) / 10 }));
     const overall = Math.round((segmentRates.reduce((s, x) => s + x.rate, 0) / segmentRates.length) * 10) / 10;
     return { id: `DEDUP-00${i + 1}`, assignmentId: a.id, courseId: COURSE_ID, library: 'ALL', overallRate: overall, segmentRates, hits, createdAt: at(-100 + i), version: 1 };

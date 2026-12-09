@@ -5,6 +5,7 @@ import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Pagination, FilterBar, Field, Modal, StatCard as Kpi, StatusTag, Progress, cx, useToast, PillTabs } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
+import { paperKpi } from './paperKpi';
 
 export function QuestionsPage() {
   const cid = useCid();
@@ -115,9 +116,11 @@ export function PaperDetailPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
+  const kpi = paperKpi(d);
   return <div>
     <PageHeader eyebrow="组卷与阅卷 · 试卷详情" title={d.name} id={pid} sub={`${d.questionCount} 题 · 请求重复率 ${(d.repeatRateRequested * 100).toFixed(0)}% · 实际 ${(d.repeatRateActual * 100).toFixed(0)}% · basis=${d.repeatRateBasis}`} actions={<><DemoBadge type="Q-10 跨套为主" /><Link className="btn" to={`/c/${cid}/assessment/papers`}>返回组卷</Link></>} />
-    <div className="grid grid-4" style={{ marginBottom: 12 }}><StatCard label="共同题" value={d.pairwise?.[0]?.same ?? d.sharedCount} /><StatCard label="每套独有" value={d.pairwise?.[0]?.diff ?? d.questionCount - d.sharedCount} /><StatCard label="symmetricDiff" value={d.pairwise?.[0]?.symmetricDiff ?? 2 * (d.questionCount - d.sharedCount)} /><StatCard label="题量" value={d.questionCount} /></div>
+    <div className="grid grid-4" style={{ marginBottom: 6 }}><StatCard label="共同题" value={kpi.same} /><StatCard label="每套独有" value={kpi.diff} /><StatCard label="symmetricDiff" value={kpi.symmetricDiff} /><StatCard label="题量" value={d.questionCount} /></div>
+    <div className="caption" style={{ marginBottom: 12 }}>KPI 按本卷 sharedCount（跨套共同题）计算，与生成结果同源；下方差异矩阵为与各其他试卷逐对比较，pairwise[0] 不代表本次组卷口径。</div>
     <Card title="题目清单" meta="点击题号查看题干/答案/知识点">
       <DataTable rows={d.items ?? []} rowKey={(r: any) => r.questionId} columns={[
         { key: 'orderNo', title: '序号', align: 'right' }, { key: 'questionId', title: '题号', render: (r: any) => <span className="mono">{r.questionId}</span> },
