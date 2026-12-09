@@ -9,7 +9,7 @@ export function DashboardPage() {
   const cid = useCid();
   const [scope, setScope] = useState('班级'); const [range, setRange] = useState('本学期'); const [threshold, setThreshold] = useState(60);
   const q = useQuery({ queryKey: ['analytics', cid, scope, range], queryFn: () => api.analytics.overview(cid, { scope, range }) });
-  const w = useQuery({ queryKey: ['warnings', cid], queryFn: () => api.analytics.warnings(cid) });
+  const w = useQuery({ queryKey: ['warnings', cid, scope, range], queryFn: () => api.analytics.warnings(cid, { scope, range }) });
   const dims = useQuery({ queryKey: ['dimensions', cid], queryFn: () => api.analytics.dimensions(cid) });
   const { run, busy, error } = useAsyncAction();
   const [chartTable, setChartTable] = useState(false);
@@ -30,7 +30,7 @@ export function DashboardPage() {
       <StatCard label="平均分" value={d.avgScore} unit="分" note={`Σ综合成绩 ÷ ${d.studentCount}（${range}）`} accent />
       <StatCard label="任务完成率" value={d.completionRate} unit="%" note="不含选学 · 本次范围" />
       <StatCard label="学生数" value={d.studentCount} unit="人" note={`${scope} · ${range}`} />
-      <StatCard label="预警名单" value={d.warningCount} unit="人" note="阈值 < 60（可配）" />
+      <StatCard label="预警名单" value={d.warningCount} unit="人" note={`阈值 < ${d.threshold}（可配）`} />
     </div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
       <div className="stack">
@@ -42,17 +42,17 @@ export function DashboardPage() {
           <div className="chart-fallback">{d.weakPoints.map((p: any) => <div className="meter-row" key={p.kpId}><span className="truncate" title={p.name}>{p.name}</span><div className="bar"><span style={{ width: `${p.rate}%`, background: p.rate < 62 ? '#C62828' : '#B26A00' }} /></div><span className="mono">{p.rate}%</span></div>)}</div>
           <div className="caption" style={{ marginTop: 8 }}>薄弱项由题目得分率聚合；点击学生档案可查看明细。</div>
         </Card>
-        <Card title="预警名单" meta={`${w.data?.items?.length ?? 0} 人 · 阈值 < ${w.data?.threshold ?? 60}`} actions={<><input className="input" style={{ width: 84 }} type="number" value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} aria-label="预警阈值" /><button className="btn btn-sm" disabled={busy} onClick={async () => { await run(() => api.analytics.setThreshold(cid, threshold), `阈值已更新为 ${threshold}，名单实时重算`); w.refetch(); q.refetch(); }}>应用阈值</button></>}>
+        <Card title="预警名单" meta={`${w.data?.items?.length ?? 0} 人 · 阈值 < ${w.data?.threshold ?? 60} · ${scope} · ${range}`} actions={<><input className="input" style={{ width: 84 }} type="number" value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} aria-label="预警阈值" /><button className="btn btn-sm" disabled={busy} onClick={async () => { await run(() => api.analytics.setThreshold(cid, threshold), `阈值已更新为 ${threshold}，名单实时重算`); w.refetch(); q.refetch(); }}>应用阈值</button></>}>
           <DataTable rows={w.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
             { key: 'studentId', title: '学生 ID', render: (r: any) => <Link className="mono" to={`/c/${cid}/analytics/students/${r.studentId}`}>{r.studentId}</Link> },
             { key: 'studentName', title: '姓名' }, { key: 'score', title: '综合成绩', align: 'right' },
             { key: 'weakPoint', title: '主要薄弱项' }, { key: 'status', title: '通知状态', render: (r: any) => <StatusTag status={r.status} /> }
           ]} />
-          <div className="btn-row" style={{ marginTop: 10 }}><button className="btn btn-primary" disabled={busy} onClick={async () => { await run(() => api.analytics.notify(cid), '督导通知已下发，学生端可查看'); w.refetch(); }}>一键下发督学通知</button><span className="caption">生成站内信与下发记录/状态。</span></div>
+          <div className="btn-row" style={{ marginTop: 10 }}><button className="btn btn-primary" disabled={busy || !(w.data?.items?.length)} onClick={async () => { const ids = (w.data?.items ?? []).map((x: any) => x.id); await run(() => api.analytics.notify(cid, { warningIds: ids, scope, range }), `督导通知已下发（${ids.length} 人，${scope} · ${range}），学生端可查看`); w.refetch(); }}>一键下发督学通知</button><span className="caption">生成站内信与下发记录/状态。</span></div>
         </Card>
       </div>
       <div className="stack">
-        <Card title="预警与通知状态"><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>STU-02 / STU-31</b></div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
+        <Card title="预警与通知状态" meta={`${scope} · ${range}`}><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>{w.data?.items?.length ? w.data.items.map((x: any) => x.studentId).join(' / ') : '无'}</b></div><div className="caption">KPI、名单、待/已下发与通知对象使用同一课程、范围与时间窗口。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
         <Card title="自定义维度" meta="白名单表达式，禁止任意脚本"><div className="stack" style={{ gap: 6 }}>{dims.data?.map((x: any) => <div key={x.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 4 }}><span className="caption">{x.name}</span><b>{x.value}</b></div>)}</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/import`}>新增维度 / 导入成绩</Link></Card>
         <Card title="口径与边界"><InfoNote tone="warn">本页为非演示能力，不计入 14 项/16 分；所有数据为本地 Mock。时间范围无数据时显示空态，不显示误导性 0。</InfoNote></Card>
       </div>

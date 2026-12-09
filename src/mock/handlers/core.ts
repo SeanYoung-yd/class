@@ -95,7 +95,7 @@ export const coreRoutes: Route[] = [
         { name: '文献阅读', path: `#/c/${cid}/research/literature`, stat: '2 篇' },
         { name: '知识星链', path: `#/c/${cid}/research/chains`, stat: '4 条链' }
       ],
-      notifications: db.notifications.filter((n) => session.role === 'teacher' || n.userId === session.studentId).slice(0, 5)
+      notifications: db.notifications.filter((n) => n.courseId === cid && (session.role === 'teacher' || n.userId === session.studentId)).slice(0, 5)
     });
   }},
   { method: 'GET', pattern: '/courses/:cid/notifications', handler: (ctx) => {

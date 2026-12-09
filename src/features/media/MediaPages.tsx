@@ -139,6 +139,13 @@ export function MediaBlockView({ blocks }: { blocks: MediaBlock[] }) {
   </div>;
 }
 
+let blockSeq = 0;
+function newBlockId() {
+  blockSeq += 1;
+  const uuid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now().toString(36)}-${blockSeq}`;
+  return `BLK-${uuid}`;
+}
+
 export function MediaEditorPage() {
   const cid = useCid(); const { did = 'new' } = useParams(); const nav = useNavigate(); const isNew = did === 'new';
   const q = useQuery({ queryKey: ['media-doc', cid, did], queryFn: () => api.media.doc(cid, did), enabled: !isNew });
@@ -151,7 +158,7 @@ export function MediaEditorPage() {
   if (!isNew && q.isLoading) return <Loading />;
   if (!isNew && (q.isError || !q.data)) return <StateView kind="error" />;
   function addBlock(type: MediaBlockType) {
-    const id = `BLK-${Date.now().toString(36)}`;
+    const id = newBlockId();
     const base: MediaBlock = type === 'heading' ? { id, type, text: '新标题' } : type === 'text' ? { id, type, text: '新正文' } : type === 'image' ? { id, type, url: '', caption: '图片说明' } : type === 'video' ? { id, type, url: '', caption: '视频说明' } : type === 'audio' ? { id, type, url: '', caption: '录音说明' } : { id, type, text: '新测验题', options: ['选项 A', '选项 B'], answer: '选项 A' };
     setBlocks((b) => [...b, base]);
   }

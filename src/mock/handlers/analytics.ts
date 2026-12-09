@@ -1,50 +1,51 @@
 import type { Route } from '../router';
 import type { ImportBatch, Notification, Warning } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, studentSelf, num, paginate, MockError } from './util';
-import { overview, resolveTier } from '../rules';
+import { ok, courseOf, requireTeacher, requireSession, studentSelf, num, paginate, MockError, courseObject } from './util';
+import { overview, resolveTier, warningItems } from '../rules';
 
 export const analyticsRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/analytics/overview', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx);
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const scope = String(ctx.query.scope ?? '班级'); const range = String(ctx.query.range ?? '本学期');
-    const data = overview(db, scope, range);
+    const data = overview(db, scope, range, cid);
     return ok({ ...data, threshold: Number((db.meta as any).warningThreshold ?? 60), nonDemo: true, capabilityNote: '学情看板为非演示能力，不计入 14 项/16 分' });
   }},
-  { method: 'GET', pattern: '/courses/:cid/analytics/weak-points', handler: (ctx) => { requireTeacher(ctx); const { db } = courseOf(ctx); return ok(overview(db).weakPoints); }},
+  { method: 'GET', pattern: '/courses/:cid/analytics/weak-points', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(overview(db, '班级', '本学期', cid).weakPoints); }},
   { method: 'GET', pattern: '/courses/:cid/analytics/warnings', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    const threshold = Number((db.meta as any).warningThreshold ?? 60);
-    const items = db.students.filter((s) => s.courseId === cid && s.overallScore < threshold).map((s) => {
-      const seeded = db.warnings.find((w) => w.studentId === s.id);
-      return seeded ? { ...seeded, score: s.overallScore } : { id: `WARN-${s.id}`, courseId: cid, studentId: s.id, studentName: s.name, score: s.overallScore, weakPoint: s.weakPoint, status: '待下发', notifiedAt: null };
-    });
-    return ok({ items, threshold, total: items.length });
+    const scope = String(ctx.query.scope ?? '班级'); const range = String(ctx.query.range ?? '本学期');
+    const data = warningItems(db, { courseId: cid, scope, range });
+    return ok({ ...data, note: '与 overview 同一课程/范围/时间窗口；KPI、名单、通知对象同源' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/analytics/warnings/threshold', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const threshold = num(ctx.body?.threshold, 60); if (threshold < 0 || threshold > 100) throw new MockError(422, 'VALIDATION_FAILED', '阈值必须在 0–100');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const threshold = num(ctx.body?.threshold, 60); if (threshold < 0 || threshold > 100) throw new MockError(422, 'VALIDATION_FAILED', '阈值必须在 0–100');
     patchMeta({ warningThreshold: threshold });
-    const recalculated = db.students.filter((s) => s.overallScore < threshold).map((s) => ({ studentId: s.id, studentName: s.name, score: s.overallScore }));
-    return ok({ threshold, warnings: recalculated, count: recalculated.length });
+    const recalculated = db.students.filter((s) => s.courseId === cid && s.overallScore < threshold).map((s) => ({ studentId: s.id, studentName: s.name, score: s.overallScore }));
+    return ok({ threshold, warnings: recalculated, count: recalculated.length, note: '阈值已保存；看板与预警名单使用同一阈值与筛选条件' });
   }},
   { method: 'POST', pattern: '/courses/:cid/analytics/warnings/notify', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    const threshold = Number((db.meta as any).warningThreshold ?? 60);
-    const ids = Array.isArray(ctx.body?.warningIds) ? ctx.body.warningIds : db.students.filter((s) => s.courseId === cid && s.overallScore < threshold).map((s) => `WARN-${s.id}`);
+    const scope = String(ctx.body?.scope ?? '班级'); const range = String(ctx.body?.range ?? '本学期');
+    const current = warningItems(db, { courseId: cid, scope, range });
+    const requested: string[] = Array.isArray(ctx.body?.warningIds) ? ctx.body.warningIds.map(String) : current.items.map((w) => w.id);
+    const allowed = new Map<string, Warning>(current.items.map((w) => [w.id, w] as [string, Warning]));
+    const targets: Warning[] = requested.map((id) => allowed.get(id)).filter((w): w is Warning => !!w);
     const created: Notification[] = [];
-    for (const wid of ids) {
-      let w = db.warnings.find((x) => x.id === wid && x.courseId === cid);
-      if (!w) {
-        const stu = db.students.find((s) => `WARN-${s.id}` === wid || s.id === wid); if (!stu) continue;
-        w = { id: `WARN-${stu.id}`, courseId: cid, studentId: stu.id, studentName: stu.name, score: stu.overallScore, weakPoint: stu.weakPoint, status: '待下发', notifiedAt: null };
-        createItem('warnings', w, { actor: ctx.session?.userId ?? 'unknown', action: '生成预警', detail: stu.id });
+    for (const w of targets) {
+      let stored = db.warnings.find((x) => x.id === w.id && x.courseId === cid);
+      if (!stored) {
+        stored = { ...w, courseId: cid } as Warning;
+        createItem('warnings', stored, { actor: ctx.session?.userId ?? 'unknown', action: '生成预警', detail: w.studentId });
+      } else {
+        stored = { ...stored, ...w, courseId: cid };
       }
       const n: Notification = { id: `NOTICE-${Date.now().toString(36)}-${created.length}`, courseId: cid, userId: w.studentId, title: '督学通知：成绩预警', body: `${w.studentName} 同学，你的综合成绩 ${w.score} 低于预警阈值，主要薄弱项为${w.weakPoint}，请按要求完成补学任务。`, at: new Date().toISOString(), read: false, warningId: w.id };
       createItem('notifications', n, { actor: ctx.session?.userId ?? 'unknown', action: '下发督学通知', detail: w.studentId });
       created.push(n);
       patchItem('warnings', w.id, { status: '已下发', notifiedAt: n.at }, { actor: ctx.session?.userId ?? 'unknown', action: '预警通知', detail: w.studentId });
     }
-    return ok({ created, count: created.length, note: '站内信已生成；学生端可在通知中心查看' });
+    return ok({ created, count: created.length, scope, range, skipped: requested.length - targets.length, note: created.length ? '站内信已生成；学生端可在通知中心查看' : '当前筛选窗口内没有预警学生，未下发通知' });
   }},
   { method: 'GET', pattern: '/courses/:cid/analytics/students/:sid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); studentSelf(ctx, ctx.params.sid);
@@ -85,7 +86,7 @@ export const analyticsRoutes: Route[] = [
     rows.forEach((r: any) => { const stu = db.students.find((s) => s.studentNo === String(r.studentNo) || s.id === String(r.studentNo)); if (stu) { patchItem('students', stu.id, { overallScore: Math.round(Number(r.score) * 10) / 10 }); importedCount += 1; } });
     const batch: ImportBatch = { id: `IMP-${Date.now().toString(36)}`, courseId: cid, fileName: String(ctx.body?.fileName ?? '成绩导入.xlsx'), status: 'success', rowErrors: [], importedCount, createdAt: new Date().toISOString() };
     createItem('imports', batch, { actor: ctx.session?.userId ?? 'unknown', action: '导入成绩', detail: `${importedCount} 行` });
-    return ok({ batch, importedCount, updatedMetrics: overview(getDb()), duplicateWarning: rows.some((r: any) => db.students.find((s) => s.studentNo === String(r.studentNo))?.overallScore !== Number(r.score)) ? '检测到重复导入，已按覆盖策略更新' : null });
+    return ok({ batch, importedCount, updatedMetrics: overview(getDb(), '班级', '本学期', cid), duplicateWarning: rows.some((r: any) => db.students.find((s) => s.studentNo === String(r.studentNo))?.overallScore !== Number(r.score)) ? '检测到重复导入，已按覆盖策略更新' : null });
   }},
-  { method: 'GET', pattern: '/courses/:cid/analytics/imports/:iid', handler: (ctx) => { requireTeacher(ctx); const { db } = courseOf(ctx); const b = db.imports.find((x) => x.id === ctx.params.iid); if (!b) throw new MockError(404, 'NOT_FOUND', '导入批次不存在'); return ok(b); }},
+  { method: 'GET', pattern: '/courses/:cid/analytics/imports/:iid', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const b = courseObject(db.imports, ctx.params.iid, cid, '导入批次不存在'); return ok(b); }},
 ];

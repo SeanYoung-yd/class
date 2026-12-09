@@ -1,7 +1,7 @@
 import type { Route } from '../router';
 import type { AttendanceRecord, BoothItem, DialogTurn, LearningRecord, MediaBlock, MediaDoc, PracticeInteractive, PracticeScenario, QaPair, SlideDeck, VideoAsset, VideoVersion } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, counts } from '../db';
-import { ok, courseOf, requireSession, requireTeacher, studentOrTeacher, num, paginate, MockError, svgData, randomCode } from './util';
+import { ok, courseOf, requireSession, requireTeacher, studentOrTeacher, num, paginate, MockError, svgData, randomCode, courseObject, assertCourse } from './util';
 import { validateClip } from '../rules';
 
 export const contentRoutes: Route[] = [
@@ -30,11 +30,11 @@ export const contentRoutes: Route[] = [
     return ok({ document: doc, imported: 1, note: '演示导入；未执行真实解析/OCR' });
   }},
   { method: 'GET', pattern: '/courses/:cid/kb/documents/:did', handler: (ctx) => {
-    const { db } = courseOf(ctx); const d = db.documents.find((x) => x.id === ctx.params.did); if (!d) throw new MockError(404, 'NOT_FOUND', '文档不存在');
+    const { db, cid } = courseOf(ctx); const d = courseObject(db.documents, ctx.params.did, cid, '文档不存在');
     return ok({ ...d, qa: db.qaPairs.filter((q) => q.citations.some((c) => c.documentId === d.id)) });
   }},
   { method: 'PUT', pattern: '/courses/:cid/kb/chunks/:chid', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const owner = db.documents.find((d) => d.chunks.some((c) => c.id === ctx.params.chid));
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const owner = db.documents.find((d) => d.courseId === cid && d.chunks.some((c) => c.id === ctx.params.chid));
     if (!owner) throw new MockError(404, 'NOT_FOUND', '切片不存在');
     const chunk = owner.chunks.find((c) => c.id === ctx.params.chid)!;
     const next = { ...chunk, title: String(ctx.body?.title ?? chunk.title), content: String(ctx.body?.content ?? chunk.content), contentHash: `hash-${Date.now()}` };
@@ -43,7 +43,7 @@ export const contentRoutes: Route[] = [
     return ok(next);
   }},
   { method: 'DELETE', pattern: '/courses/:cid/kb/chunks/:chid', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const owner = db.documents.find((d) => d.chunks.some((c) => c.id === ctx.params.chid));
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const owner = db.documents.find((d) => d.courseId === cid && d.chunks.some((c) => c.id === ctx.params.chid));
     if (!owner) throw new MockError(404, 'NOT_FOUND', '切片不存在');
     const chunks = owner.chunks.filter((c) => c.id !== ctx.params.chid);
     patchItem('documents', owner.id, { chunks }, { actor: ctx.session?.userId ?? 'unknown', action: '删除切片', detail: ctx.params.chid });
@@ -52,10 +52,11 @@ export const contentRoutes: Route[] = [
   { method: 'POST', pattern: '/courses/:cid/kb/ask', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const question = String(ctx.body?.question ?? '').trim();
     if (!question) throw new MockError(422, 'VALIDATION_FAILED', '请输入问题');
-    const preset = db.qaPairs.find((q) => q.question === question) ?? db.qaPairs.find((q) => q.question.includes(question) || question.includes(q.question.slice(0, 6)));
+    const courseQa = db.qaPairs.filter((q) => q.courseId === cid);
+    const preset = courseQa.find((q) => q.question === question) ?? courseQa.find((q) => q.question.includes(question) || question.includes(q.question.slice(0, 6)));
     if (preset) return ok({ ...preset, mode: 'preset', latencyMs: 460 });
     const keyword = question.replace(/[？?，。！!\s]/g, '').slice(0, 4) || '现场';
-    const matches = db.documents.flatMap((d) => d.chunks.filter((c) => c.content.includes(keyword) || d.name.includes(keyword)).map((c) => ({ d, c }))).slice(0, 5);
+    const matches = db.documents.filter((d) => d.courseId === cid).flatMap((d) => d.chunks.filter((c) => c.content.includes(keyword) || d.name.includes(keyword)).map((c) => ({ d, c }))).slice(0, 5);
     if (!matches.length) return ok({ id: `QA-${Date.now()}`, question, answer: '未在知识库中找到依据。', citations: [], aiGenerated: true, source: 'cached', reviewStatus: 'pending', mode: 'no_evidence' });
     const citations = matches.map(({ d, c }) => ({ chunkId: c.id, documentId: d.id, documentName: d.name, page: c.pageStart }));
     return ok({ id: `QA-${Date.now()}`, question, answer: `根据《${matches[0].d.name}》第 ${matches[0].c.pageStart} 页，${matches[0].c.content.slice(0, 120)}……本回答由本地缓存检索生成，需人工审核后发布。`, citations, aiGenerated: true, source: 'cached', reviewStatus: 'pending', mode: 'retrieval', latencyMs: 620 });
@@ -80,18 +81,18 @@ export const contentRoutes: Route[] = [
   // Media
   { method: 'GET', pattern: '/courses/:cid/decks', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(db.decks.filter((d) => d.courseId === cid).map((d) => ({ ...d, pages: undefined, pageCount: d.pages.length }))); }},
   { method: 'GET', pattern: '/courses/:cid/decks/:did', handler: (ctx) => {
-    const { db } = courseOf(ctx); const d = db.decks.find((x) => x.id === ctx.params.did); if (!d) throw new MockError(404, 'NOT_FOUND', '幻灯片不存在');
+    const { db, cid } = courseOf(ctx); const d = courseObject(db.decks, ctx.params.did, cid, '幻灯片不存在');
     return ok({ ...d, range: [d.startPage, d.endPage], mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/decks/:did/range', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const d = db.decks.find((x) => x.id === ctx.params.did); if (!d) throw new MockError(404, 'NOT_FOUND', '幻灯片不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.decks, ctx.params.did, cid, '幻灯片不存在');
     const start = num(ctx.body?.startPage, d.startPage); const end = num(ctx.body?.endPage, d.endPage);
     if (start < 1 || end > d.pages.length || start > end) throw new MockError(422, 'VALIDATION_FAILED', `页码范围必须在 1–${d.pages.length} 且起点不大于终点`);
     const next = patchItem('decks', d.id, { startPage: start, endPage: end }, { actor: ctx.session?.userId ?? 'unknown', action: '设置电子书页码范围', detail: `${start}-${end}` });
     return ok(next);
   }},
   { method: 'POST', pattern: '/courses/:cid/decks/:did/quiz-responses', handler: (ctx) => {
-    const { db } = courseOf(ctx); const d = db.decks.find((x) => x.id === ctx.params.did); if (!d) throw new MockError(404, 'NOT_FOUND', '幻灯片不存在');
+    const { db, cid } = courseOf(ctx); const d = courseObject(db.decks, ctx.params.did, cid, '幻灯片不存在');
     const s = requireSession(ctx);
     const rec: LearningRecord = { id: `REC-QUIZ-${Date.now().toString(36)}`, courseId: ctx.params.cid, studentId: s.studentId ?? 'teacher-preview', taskPointId: 'DECK-QUIZ', event: 'quiz_submitted', at: new Date().toISOString(), positionSec: null, videoVersionId: null, source: 'deck_quiz' };
     createItem('records', rec, { actor: s.userId, action: '章节测验作答', detail: d.id });
@@ -111,7 +112,7 @@ export const contentRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/media-docs/:mdid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const d = db.mediaDocs.find((x) => x.id === ctx.params.mdid && x.courseId === cid); if (!d) throw new MockError(404, 'NOT_FOUND', '富媒体内容不存在');
-    return ok({ ...d, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    return ok({ ...d, blocks: normalizeMediaBlockIds(d.blocks), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/media-docs/:mdid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = db.mediaDocs.find((x) => x.id === ctx.params.mdid && x.courseId === cid); if (!d) throw new MockError(404, 'NOT_FOUND', '富媒体内容不存在');
@@ -129,23 +130,22 @@ export const contentRoutes: Route[] = [
     return ok({ ...spec, badge: spec.specValid ? (spec.declared.durationSec >= 300 && spec.declared.durationSec <= 900 && spec.declared.isMicrocourse ? '微课 5–15 分钟合规' : '合规') : '未校验', note: spec.specValid ? '由 verify:spec 真实执行结果写入' : '未执行 ffprobe/字幕扫描，不得显示已达标' });
   }},
   { method: 'GET', pattern: '/courses/:cid/video/:tpid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const asset = db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid);
-    if (!asset) throw new MockError(404, 'NOT_FOUND', '视频任务点不存在');
-    const tp = db.taskPoints.find((t) => t.id === ctx.params.tpid);
+    const { db, cid } = courseOf(ctx); const asset = assertCourse(db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid), cid, '视频任务点不存在');
+    const tp = courseObject(db.taskPoints, ctx.params.tpid, cid, '任务点不存在');
     const records = db.records.filter((r) => r.taskPointId === ctx.params.tpid);
     const scores = db.scores.filter((s) => s.taskPointId === ctx.params.tpid);
     return ok({ asset, taskPoint: tp, records, scores, recordCount: records.length || 12, scoreCount: scores.length || 8, spec: db.assetSpecs.find((s) => s.declared.durationSec === asset.durationSec) ?? db.assetSpecs[2], mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/video/:tpid/clip', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const asset = db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid); if (!asset) throw new MockError(404, 'NOT_FOUND', '视频任务点不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const asset = assertCourse(db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid), cid, '视频任务点不存在');
     const start = num(ctx.body?.startSec, asset.startSec); const end = num(ctx.body?.endSec, asset.endSec);
     const err = validateClip(start, end, asset.durationSec); if (err) throw new MockError(422, 'CLIP_RANGE_INVALID', err, { start, end, duration: asset.durationSec });
     const next = patchItem('videoAssets', asset.id, { startSec: start, endSec: end }, { actor: ctx.session?.userId ?? 'unknown', action: '保存视频片段', detail: `${start}-${end}` });
-    const tp = db.taskPoints.find((t) => t.id === ctx.params.tpid); if (tp) patchItem('taskPoints', tp.id, { effectiveDurationSec: end - start });
+    const tp = courseObject(db.taskPoints, ctx.params.tpid, cid, '任务点不存在'); patchItem('taskPoints', tp.id, { effectiveDurationSec: end - start });
     return ok({ asset: next, effectiveDurationSec: end - start });
   }},
   { method: 'POST', pattern: '/courses/:cid/video/:tpid/replace', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const asset = db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid); if (!asset) throw new MockError(404, 'NOT_FOUND', '视频任务点不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const asset = assertCourse(db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid), cid, '视频任务点不存在');
     const duration = num(ctx.body?.durationSec, asset.durationSec); if (duration <= 0) throw new MockError(422, 'VALIDATION_FAILED', '新视频时长必须大于 0');
     const version: VideoVersion = { id: `VV-${Date.now().toString(36)}`, assetId: asset.id, versionNo: asset.versions.length + 1, name: String(ctx.body?.name ?? `替换版本 ${asset.versions.length + 1}`), durationSec: duration, createdAt: new Date().toISOString(), isCurrent: true };
     const versions = asset.versions.map((v) => ({ ...v, isCurrent: false })).concat(version);
@@ -156,11 +156,11 @@ export const contentRoutes: Route[] = [
     return ok({ asset: next, invariants: { learningRecordCount: recordsBefore, scoreCount: scoresBefore, scoresUnchanged: true, before: { recordCount: recordsBefore, scoreCount: scoresBefore, scoreValues }, after: { recordCount: db.records.filter((r) => r.taskPointId === asset.taskPointId).length || 12, scoreCount: db.scores.filter((s) => s.taskPointId === asset.taskPointId).length || 8, scoreValues } }, message: '替换不影响历史学习记录与成绩' });
   }},
   { method: 'GET', pattern: '/courses/:cid/video/:tpid/history', handler: (ctx) => {
-    const { db } = courseOf(ctx); const asset = db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid); if (!asset) throw new MockError(404, 'NOT_FOUND', '视频任务点不存在');
+    const { db, cid } = courseOf(ctx); const asset = assertCourse(db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid), cid, '视频任务点不存在');
     return ok({ versions: asset.versions, records: db.records.filter((r) => r.taskPointId === asset.taskPointId), note: '历史记录按原视频版本保留；不提供重算历史成绩' });
   }},
   { method: 'GET', pattern: '/courses/:cid/video/:tpid/records', handler: (ctx) => {
-    const { db } = courseOf(ctx); const records = db.records.filter((r) => r.taskPointId === ctx.params.tpid);
+    const { db, cid } = courseOf(ctx); assertCourse(db.videoAssets.find((a) => a.taskPointId === ctx.params.tpid), cid, '视频任务点不存在'); const records = db.records.filter((r) => r.taskPointId === ctx.params.tpid);
     return ok({ items: records.length ? records : [], total: records.length, scores: db.scores.filter((s) => s.taskPointId === ctx.params.tpid), note: records.length ? undefined : '当前种子 12 条历史记录为学习行为基线；替换视频不改变其数量与成绩' });
   }},
   { method: 'GET', pattern: '/courses/:cid/records', handler: (ctx) => { const { db, cid } = courseOf(ctx); const items = db.records.filter((r) => r.courseId === cid); return ok(paginate(items, ctx.query)); }},
@@ -172,21 +172,21 @@ export const contentRoutes: Route[] = [
     return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 12 }), { total: items.length });
   }},
   { method: 'GET', pattern: '/courses/:cid/models/:mid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const m = db.models.find((x) => x.id === ctx.params.mid); if (!m) throw new MockError(404, 'NOT_FOUND', '模型不存在');
+    const { db, cid } = courseOf(ctx); const m = courseObject(db.models, ctx.params.mid, cid, '模型不存在');
     return ok({ ...m, mode: ctx.session?.role === 'student' ? 'learn' : 'edit', renderer: 'canvas-2.5d', notice: '等效呈现（2.5D），非真实 3D 模型' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/models/:mid/hotspots', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const m = db.models.find((x) => x.id === ctx.params.mid); if (!m) throw new MockError(404, 'NOT_FOUND', '模型不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const m = courseObject(db.models, ctx.params.mid, cid, '模型不存在');
     if (!Array.isArray(ctx.body?.hotspots)) throw new MockError(422, 'VALIDATION_FAILED', '热点必须为数组');
     return ok(patchItem('models', m.id, { hotspots: ctx.body.hotspots }, { actor: ctx.session?.userId ?? 'unknown', action: '保存模型热点', detail: `${ctx.body.hotspots.length} 个` }));
   }},
   { method: 'POST', pattern: '/courses/:cid/models/:mid/detect', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const m = db.models.find((x) => x.id === ctx.params.mid); if (!m) throw new MockError(404, 'NOT_FOUND', '模型不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const m = courseObject(db.models, ctx.params.mid, cid, '模型不存在');
     const candidates = Array.from({ length: 8 }, (_, i) => ({ id: `DET-${m.id}-${i + 1}`, name: `识别候选热点 ${i + 1}`, x: Math.cos((i / 8) * Math.PI * 2) * 0.55, y: Math.sin((i / 8) * Math.PI * 2) * 0.4, z: 0.5, intro: '演示识别候选，待教师确认后保存', media: '图文', confidence: 0.71 + i * 0.02 }));
     return ok({ candidates, source: 'simulated', notice: '演示识别：非真实算法结果，确认后保存为热点', count: 8 });
   }},
   { method: 'POST', pattern: '/courses/:cid/models/:mid/embed', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const m = db.models.find((x) => x.id === ctx.params.mid); if (!m) throw new MockError(404, 'NOT_FOUND', '模型不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const m = courseObject(db.models, ctx.params.mid, cid, '模型不存在');
     return ok({ ok: true, embeddedAt: ctx.body?.taskPointId ?? 'TP-025', notice: '已写入章节嵌入关系（演示）' });
   }},
   { method: 'POST', pattern: '/courses/:cid/media/recordings', handler: (ctx) => { requireTeacher(ctx); return ok({ id: `REC-AUD-${Date.now().toString(36)}`, url: null, durationSec: num(ctx.body?.durationSec, 12), notice: '录音仅本地对象 URL；未上传服务器' }); }},
@@ -229,7 +229,7 @@ export const contentRoutes: Route[] = [
     return ok(scn);
   }},
   { method: 'GET', pattern: '/courses/:cid/practice/scenarios/:sid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
+    const { db, cid } = courseOf(ctx); const p = courseObject(db.practice, ctx.params.sid, cid, '实践场景不存在');
     return ok({ ...p, assets: db.practiceAssets.slice(0, 60), mode: ctx.session?.role === 'student' ? 'learn' : 'edit', notices: ['演示场景/演示评分', '语音不可用时自动转文字'] });
   }},
   { method: 'POST', pattern: '/courses/:cid/practice/scenarios/:sid/dialogs', handler: (ctx) => {
@@ -252,7 +252,7 @@ export const contentRoutes: Route[] = [
     return ok({ turns: [turn, agent], total: turns.length, context: nextContext, groups: contexts.map((c) => ({ name: c, covered: [...asked, nextContext].includes(c) })), voiceFallback: turn.mode === 'voice' ? '语音识别不可用时可继续文字对话' : null });
   }},
   { method: 'POST', pattern: '/courses/:cid/practice/scenarios/:sid/finish', handler: (ctx) => {
-    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
+    const { db, cid } = courseOf(ctx); const p = courseObject(db.practice, ctx.params.sid, cid, '实践场景不存在');
     const covered = new Set(p.dialogTurns.filter((t) => t.role === 'agent').map((t) => t.contextTag));
     const base = 58 + Math.min(36, covered.size * 6) + Math.min(6, p.dialogTurns.filter((t) => t.role === 'student').length);
     const rubric = [{ dimension: '程序规范', score: Math.min(25, Math.round(base * 0.25)), comment: '按程序要求完成处置' }, { dimension: '证据意识', score: Math.min(25, Math.round((base - 2) * 0.25)), comment: '需加强保管链' }, { dimension: '处置决策', score: Math.min(25, Math.round((base + 1) * 0.25)), comment: '决策顺序合理' }, { dimension: '沟通表达', score: Math.min(25, Math.round((base + 2) * 0.25)), comment: '表达清楚' }];
@@ -262,7 +262,7 @@ export const contentRoutes: Route[] = [
     return ok({ rubric, total, feedback: `最低维度为${rubric.sort((a, b) => a.score - b.score)[0].dimension}，建议结合现场记录补强证据固定环节。`, aiGenerated: true, reviewStatus: 'pending', note: '演示评分' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/practice/scenarios/:sid/layout', handler: (ctx) => {
-    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
+    const { db, cid } = courseOf(ctx); const p = courseObject(db.practice, ctx.params.sid, cid, '实践场景不存在');
     if (!Array.isArray(ctx.body?.layout)) throw new MockError(422, 'VALIDATION_FAILED', '布展数据必须为数组');
     return ok(patchItem('practice', p.id, { layout: ctx.body.layout as BoothItem[] }, { actor: ctx.session?.userId ?? 'unknown', action: '保存布展', detail: `${ctx.body.layout.length} 项` }));
   }},
@@ -287,13 +287,26 @@ export const contentRoutes: Route[] = [
     return ok({ correct, expected: task.answer, result: results[task.id], note: '演示判定，不涉及真实评分模型' });
   }},
   { method: 'GET', pattern: '/courses/:cid/practice/assets', handler: (ctx) => { const { db, cid } = courseOf(ctx); let items = db.practiceAssets.filter((a) => a.courseId === cid); if (ctx.query.category) items = items.filter((a) => a.category === ctx.query.category); return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { total: items.length }); }},
-  { method: 'GET', pattern: '/courses/:cid/attendance/records/:rid/image', handler: (ctx) => { const { db } = courseOf(ctx); const r = db.attendance.find((x) => x.id === ctx.params.rid); if (!r) throw new MockError(404, 'NOT_FOUND', '抓拍不存在'); return ok({ image: r.image, source: r.source, note: '图像鉴权：学生仅本人；演示数据' }); }},
+  { method: 'GET', pattern: '/courses/:cid/attendance/records/:rid/image', handler: (ctx) => { const { db, cid, session } = courseOf(ctx); const r = courseObject(db.attendance, ctx.params.rid, cid, '抓拍不存在'); if (session.role === 'student' && r.studentId !== session.studentId) throw new MockError(404, 'NOT_FOUND', '抓拍不存在或无权访问'); return ok({ image: r.image, source: r.source, note: '图像鉴权：学生仅本人；演示数据' }); }},
 ];
+
+function normalizeMediaBlockIds(blocks: MediaBlock[]): MediaBlock[] {
+  const seen = new Set<string>();
+  return blocks.map((block, index) => {
+    let id = String(block.id ?? '');
+    if (!id || seen.has(id)) {
+      let seq = 1;
+      do { id = `BLK-${Date.now().toString(36)}-${index + 1}-${seq}`; seq += 1; } while (seen.has(id));
+    }
+    seen.add(id);
+    return id === block.id ? block : { ...block, id };
+  });
+}
 
 function validateMediaBlocks(input: unknown): MediaBlock[] {
   if (!Array.isArray(input) || !input.length) throw new MockError(422, 'VALIDATION_FAILED', '至少需要 1 个内容块');
   const allowed = ['heading','text','image','video','audio','quiz'];
-  return input.map((b: any, i: number) => {
+  const blocks = input.map((b: any, i: number) => {
     const type = String(b?.type ?? 'text');
     if (!allowed.includes(type)) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块类型不合法：${type}`);
     const block: MediaBlock = { id: String(b?.id ?? `BLK-${Date.now().toString(36)}-${i}`), type: type as MediaBlock['type'], text: String(b?.text ?? ''), url: b?.url ? String(b.url) : undefined, caption: b?.caption ? String(b.caption) : undefined };
@@ -307,4 +320,5 @@ function validateMediaBlocks(input: unknown): MediaBlock[] {
     if ((type === 'heading' || type === 'text') && !block.text) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块正文不能为空`);
     return block;
   });
+  return normalizeMediaBlockIds(blocks);
 }

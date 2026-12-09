@@ -175,9 +175,9 @@ export const api = {
   analytics: {
     overview: (cid: string, query?: Q) => get<MetricOverview & { threshold: number; nonDemo: boolean }>(`${c(cid)}/analytics/overview`, query),
     weak: (cid: string) => get<any[]>(`${c(cid)}/analytics/weak-points`),
-    warnings: (cid: string) => get<{ items: Warning[]; threshold: number; total: number }>(`${c(cid)}/analytics/warnings`),
+    warnings: (cid: string, query?: Q) => get<{ items: Warning[]; threshold: number; total: number; scope: string; timeRange: string; studentCount: number }>(`${c(cid)}/analytics/warnings`, query),
     setThreshold: (cid: string, threshold: number) => put<any>(`${c(cid)}/analytics/warnings/threshold`, { threshold }),
-    notify: (cid: string, warningIds?: string[]) => post<any>(`${c(cid)}/analytics/warnings/notify`, { warningIds }),
+    notify: (cid: string, body?: { warningIds?: string[]; scope?: string; range?: string }) => post<any>(`${c(cid)}/analytics/warnings/notify`, body ?? {}),
     student: (cid: string, sid: string) => get<any>(`${c(cid)}/analytics/students/${sid}`),
     dimensions: (cid: string) => get<any[]>(`${c(cid)}/analytics/dimensions`),
     addDimension: (cid: string, body: any) => post<any>(`${c(cid)}/analytics/dimensions`, body),

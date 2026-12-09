@@ -1,4 +1,4 @@
-import type { DB, GateRule, TaskPoint, TierRule, Question, PairDiff, Paper } from '@/types/domain';
+import type { DB, GateRule, TaskPoint, TierRule, Question, PairDiff, Paper, Warning } from '@/types/domain';
 
 export interface GateResult {
   locked: boolean; reason: string; rate: number | null; avg: number | null;
@@ -175,21 +175,42 @@ export function dedupOverall(segments: { rate: number }[]) {
   return Math.round((segments.reduce((s, x) => s + x.rate, 0) / segments.length) * 10) / 10;
 }
 
-export function overview(db: DB, scope = '班级', range = '本学期') {
-  const all = db.students;
-  let students = all;
-  if (scope === '分组') students = all.filter((_, i) => i % 2 === 0);
+/**
+ * 看板与预警共用的学生集合：同一 range 窗口、同一 scope、同一课程。
+ * overview 与 warnings 必须调用本函数，禁止各自维护筛选逻辑（R-11）。
+ */
+export function scopeStudents(db: DB, scope = '班级', range = '本学期', courseId?: string) {
+  let students = courseId ? db.students.filter((s) => s.courseId === courseId) : db.students;
+  if (scope === '分组') students = students.filter((_, i) => i % 2 === 0);
   const days = range === '近 7 天' ? 7 : range === '近 30 天' ? 30 : null;
   const cutoff = days == null ? null : new Date(db.meta.demoNow).getTime() - days * 86_400_000;
   if (cutoff != null) {
     const active = new Set<string>();
-    db.progress.forEach((p) => { if (new Date(p.updatedAt).getTime() >= cutoff) active.add(p.studentId); });
-    db.scores.forEach((s) => { if (new Date(s.gradedAt).getTime() >= cutoff) active.add(s.studentId); });
+    db.progress.forEach((p) => { if ((!courseId || p.courseId === courseId) && new Date(p.updatedAt).getTime() >= cutoff) active.add(p.studentId); });
+    db.scores.forEach((s) => { if ((!courseId || s.courseId === courseId) && new Date(s.gradedAt).getTime() >= cutoff) active.add(s.studentId); });
     students = students.filter((s) => active.has(s.id));
   }
+  return { students, cutoff, days };
+}
+
+export function warningItems(db: DB, opts: { scope?: string; range?: string; courseId?: string } = {}) {
+  const scope = opts.scope ?? '班级'; const range = opts.range ?? '本学期';
+  const threshold = Number((db.meta as any).warningThreshold ?? 60);
+  const { students } = scopeStudents(db, scope, range, opts.courseId);
+  const items: Warning[] = students.filter((s) => s.overallScore < threshold).map((s) => {
+    const seeded = db.warnings.find((w) => w.studentId === s.id && (!opts.courseId || w.courseId === opts.courseId));
+    return seeded
+      ? { ...seeded, score: s.overallScore, weakPoint: s.weakPoint }
+      : { id: `WARN-${s.id}`, courseId: s.courseId, studentId: s.id, studentName: s.name, score: s.overallScore, weakPoint: s.weakPoint, status: '待下发', notifiedAt: null };
+  });
+  return { items, threshold, total: items.length, scope, timeRange: range, studentCount: students.length };
+}
+
+export function overview(db: DB, scope = '班级', range = '本学期', courseId?: string) {
+  const { students, cutoff } = scopeStudents(db, scope, range, courseId);
   const studentIds = new Set(students.map((s) => s.id));
   const avg = students.length ? Math.round((students.reduce((s, x) => s + x.overallScore, 0) / students.length) * 10) / 10 : 0;
-  const mandatory = db.taskPoints.filter((tp) => !tp.elective);
+  const mandatory = db.taskPoints.filter((tp) => !tp.elective && (!courseId || tp.courseId === courseId));
   const total = students.length * mandatory.length;
   const completed = db.progress.filter((p) => p.status === 'completed' && studentIds.has(p.studentId) && (cutoff == null || new Date(p.updatedAt).getTime() >= cutoff) && mandatory.some((tp) => tp.id === p.taskPointId)).length;
   const completionRate = total ? Math.round((completed / total) * 1000) / 10 : 0;

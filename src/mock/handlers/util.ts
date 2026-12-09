@@ -47,6 +47,19 @@ export function studentSelf(ctx: Ctx, sid: string) {
   if (s.role === 'student' && s.studentId !== sid) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
   return s;
 }
+/**
+ * 对象级课程归属校验：所有带 :cid 的详情/写接口必须先过此检查。
+ * 不匹配时统一 404，避免课程壳等路径读取或写入其他课程的数据（AC-50）。
+ */
+export function courseObject<T extends { id: string; courseId?: string }>(items: T[], id: string, cid: string, notFound = '对象不存在'): T {
+  const item = items.find((x) => x.id === id && x.courseId === cid);
+  if (!item) throw new MockError(404, 'NOT_FOUND', notFound);
+  return item;
+}
+export function assertCourse<T extends { courseId?: string }>(item: T | undefined, cid: string, notFound = '对象不存在'): T {
+  if (!item || item.courseId !== cid) throw new MockError(404, 'NOT_FOUND', notFound);
+  return item;
+}
 export function studentOrTeacher(ctx: Ctx, sid: string) {
   const s = requireSession(ctx);
   if (s.role === 'student' && s.studentId !== sid) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
