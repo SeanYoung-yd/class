@@ -314,13 +314,18 @@ export const designRoutes: Route[] = [
   }},
   // Portal / exhibition
   { method: 'GET', pattern: '/courses/:cid/portal', handler: (ctx) => {
-    const { db, cid, course } = courseOf(ctx); const p = (db.meta as any).portal ?? { intro: course.description, images: 3, promo: '1 段片花（演示占位）', published: true, embedded: true, updatedAt: db.meta.demoNow };
+    const { db, cid, course } = courseOf(ctx);
+    // 门户按 courseId 分桶：只读当前课程自己的门户，未保存时使用当前课程默认简介。
+    const bucket = ((db.meta as any).portals ?? {}) as Record<string, any>;
+    const p = bucket[cid] ?? { intro: course.description, images: 3, promo: '1 段片花（演示占位）', published: true, embedded: true, updatedAt: db.meta.demoNow };
     return ok({ ...p, course, boards: db.boards.filter((b) => b.courseId === cid).length, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/portal', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const next = { intro: String(ctx.body?.intro ?? '').slice(0, 600), images: num(ctx.body?.images, 3), promo: String(ctx.body?.promo ?? '1 段片花（演示占位）'), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: new Date().toISOString() };
-    patchMeta({ portal: next }); return ok({ ...next, boards: db.boards.filter((b) => b.courseId === cid).length });
+    // 只替换当前课程桶，其他课程门户原样保留；不存在主课/课程壳之间的门户同步。
+    const portals = { ...(((db.meta as any).portals ?? {}) as Record<string, unknown>), [cid]: next };
+    patchMeta({ portals }); return ok({ ...next, boards: db.boards.filter((b) => b.courseId === cid).length });
   }},
   { method: 'GET', pattern: '/courses/:cid/exhibition', handler: (ctx) => { const { db, cid, course } = courseOf(ctx); const boards = db.boards.filter((b) => b.courseId === cid); return ok({ course, boards, pathBoards: boards.filter((b) => b.pathOrder != null), stats: exhibitionStats(db, cid), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' }); }},
   { method: 'GET', pattern: '/courses/:cid/exhibition/stats', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(exhibitionStats(db, cid)); }},

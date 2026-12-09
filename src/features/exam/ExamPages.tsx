@@ -11,18 +11,24 @@ export function QuestionsPage() {
   const [kp, setKp] = useState(''); const [type, setType] = useState(''); const [page, setPage] = useState(1);
   const q = useQuery({ queryKey: ['questions', cid, kp, type, page], queryFn: () => api.assessment.questions(cid, { kpId: kp || undefined, type: type || undefined, page, pageSize: 20 }) });
   const statQ = useQuery({ queryKey: ['question-stats', cid], queryFn: () => api.assessment.stats(cid) });
-  if (q.isLoading) return <Loading />;
-  if (q.isError) return <StateView kind="error" />;
+  if (q.isLoading || statQ.isLoading) return <Loading />;
+  if (q.isError || statQ.isError) return <StateView kind="error" />;
+  const stats = statQ.data;
+  const emptyBank = (stats?.total ?? 0) === 0;
+  const kpOptions = Object.keys(stats?.byKp ?? {});
+  const sub = emptyBank
+    ? '0 题 · 0 个知识点（本课程题库为空；不读取其他课程题目）'
+    : `${stats?.total ?? 0} 题 · ${stats?.kpCount ?? 0} 个知识点；单选 ${stats?.byType?.single ?? 0} / 多选 ${stats?.byType?.multiple ?? 0} / 判断 ${stats?.byType?.judge ?? 0}；题干指纹唯一。`;
   return <div>
-    <PageHeader eyebrow="考核评价 · ● 演示项 11" title="题库" sub="200 题 · 5 个知识点 × 40 题 · 单选 100 / 多选 50 / 判断 50；题干指纹唯一。" actions={<DemoBadge type="演示题库" />} />
+    <PageHeader eyebrow="考核评价 · ● 演示项 11" title="题库" sub={sub} actions={<DemoBadge type="演示题库" />} />
     <div className="grid grid-4" style={{ marginBottom: 12 }}>
-      <StatCard label="总题量" value={statQ.data?.total ?? 200} unit="题" accent />
-      <StatCard label="覆盖知识点" value={statQ.data?.kpCount ?? 5} unit="个" note="不是图谱知识点总数 64" />
-      <StatCard label="单选 / 多选" value={`${statQ.data?.byType?.single ?? 100} / ${statQ.data?.byType?.multiple ?? 50}`} note="判断 50" />
-      <StatCard label="题型" value="3" unit="类" note="single / multiple / judge" />
+      <StatCard label="总题量" value={stats?.total ?? 0} unit="题" accent />
+      <StatCard label="覆盖知识点" value={stats?.kpCount ?? 0} unit="个" note="不是图谱知识点总数 64" />
+      <StatCard label="单选 / 多选" value={`${stats?.byType?.single ?? 0} / ${stats?.byType?.multiple ?? 0}`} note={`判断 ${stats?.byType?.judge ?? 0}`} />
+      <StatCard label="题型" value={emptyBank ? 0 : 3} unit="类" note="single / multiple / judge" />
     </div>
     <FilterBar actions={<button className="btn" onClick={() => { setKp(''); setType(''); setPage(1); }}>重置筛选</button>}>
-      <Field label="知识点"><select className="select" value={kp} onChange={(e) => { setKp(e.target.value); setPage(1); }}><option value="">全部 5 个</option>{['KP-001','KP-002','KP-003','KP-004','KP-005'].map((k) => <option key={k}>{k}</option>)}</select></Field>
+      <Field label="知识点"><select className="select" value={kp} onChange={(e) => { setKp(e.target.value); setPage(1); }}><option value="">全部 {stats?.kpCount ?? 0} 个</option>{kpOptions.map((k) => <option key={k}>{k}</option>)}</select></Field>
       <Field label="题型"><select className="select" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}><option value="">全部题型</option><option value="single">单选</option><option value="multiple">多选</option><option value="judge">判断</option></select></Field>
     </FilterBar>
     <Card title="题目列表" meta="筛选/排序/统计同源">
@@ -34,7 +40,7 @@ export function QuestionsPage() {
       ]} />
       <Pagination page={q.data?.page ?? 1} pageSize={20} total={q.data?.total ?? 0} onPage={setPage} />
     </Card>
-    <div style={{ marginTop: 12 }}><InfoNote>题库覆盖 KP-001～KP-005 共 5 个知识点，每个 40 题；知识图谱共 64 个知识点，两者不要混淆。</InfoNote></div>
+    <div style={{ marginTop: 12 }}><InfoNote>{emptyBank ? '本课程题库为空：统计与列表均为 0，不聚合其他课程题目；请先在当前课程建设题库。' : `题库覆盖 ${kpOptions.join('、')} 共 ${stats?.kpCount ?? 0} 个知识点；知识图谱共 64 个知识点，两者不要混淆。`}</InfoNote></div>
   </div>;
 }
 
@@ -44,6 +50,8 @@ export function PapersPage() {
   const { run, busy, error } = useAsyncAction();
   const [n, setN] = useState(20); const [sets, setSets] = useState(3); const [percent, setPercent] = useState(20);
   const [result, setResult] = useState<any>(null); const [genError, setGenError] = useState<any>(null);
+  // 切换课程时清空上一课程的结果/错误，避免把其他课程的组卷结果带到当前课程页。
+  useEffect(() => { setResult(null); setGenError(null); }, [cid]);
   if (list.isLoading) return <Loading />;
   if (list.isError) return <StateView kind="error" />;
   async function generate(ratePercent = percent, count = n, setCount = sets) {
@@ -72,6 +80,7 @@ export function PapersPage() {
         </Card>
         {genError && <Card title="组卷失败（422）"><div className="notice danger"><b>{genError.code}</b><div style={{ marginTop: 4 }}>{genError.message}</div>{genError.details && <div className="mono caption" style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{JSON.stringify(genError.details, null, 2)}</div>}</div><div className="btn-row" style={{ marginTop: 8 }}><button className="btn" onClick={() => generate(0, 20, 3)}>改用 0% 重新生成</button><button className="btn" onClick={() => generate(20, 20, 3)}>改用 20% 重新生成</button></div></Card>}
         {result && <Card title="生成结果" meta={`${result.papers?.length ?? 0} 套 · repeatRateActual=${(result.repeatRateActual * 100).toFixed(0)}% · shared=${result.sharedCount}`}>
+          {result.notice && <div className={result.emptyBank ? 'notice warn' : 'notice'} style={{ marginBottom: 10 }}>{result.notice}</div>}
           <div className="grid grid-3">{result.papers?.map((p: any) => <div key={p.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="between"><b>{p.name}</b><span className="tag blue">第 {p.setNo} 套</span></div><div className="caption mono">{p.id}</div><div className="grid grid-2" style={{ marginTop: 8, gap: 6 }}><div><div className="caption">题量</div><b>{p.questionCount}</b></div><div><div className="caption">重复率</div><b>{(p.repeatRateActual * 100).toFixed(0)}%</b></div></div><Link className="btn btn-sm" style={{ marginTop: 8 }} to={`/c/${cid}/assessment/papers/${p.id}`}>查看差异</Link></div>)}</div>
           <div className="divider" />
           <div className="grid grid-4"><div><div className="caption">same（共同）</div><b>{result.sharedCount}</b></div><div><div className="caption">diff（每套独有）</div><b>{result.papers?.[0]?.questionCount - result.sharedCount}</b></div><div><div className="caption">symmetricDiff</div><b>{2 * (result.papers?.[0]?.questionCount - result.sharedCount)}</b></div><div><div className="caption">公式</div><b className="caption">{result.formula}</b></div></div>

@@ -59,10 +59,15 @@ export interface PaperResult {
   ok: boolean; code?: string; message?: string; details?: Record<string, unknown>;
   papers?: Paper[]; repeatRateRequested?: number; repeatRateActual?: number; repeatRateBasis?: 'cross_set';
   crossSetRepeatRate?: number; intraSetRepeatRate?: number; sharedCount?: number; formula?: string;
-  diffDefinition?: string; pairwise?: PairDiff[]; seed?: number;
+  diffDefinition?: string; pairwise?: PairDiff[]; seed?: number; emptyBank?: boolean;
 }
-export function generatePapers(db: DB, input: { questionCount: number; setCount: number; repeatRate: number; kpIds?: string[]; seed?: number; idPrefix?: string }): PaperResult {
+export function generatePapers(db: DB, input: { questionCount: number; setCount: number; repeatRate: number; courseId?: string; kpIds?: string[]; seed?: number; idPrefix?: string }): PaperResult {
   const { questionCount: n, setCount, repeatRate: r } = input;
+  // 课程作用域是唯一题目来源：显式入参优先；直接调用未传时回退到主课（非课程壳），
+  // 绝不把其他课程题库当作当前课程题库。
+  const courseId = input.courseId ?? db.courses.find((c) => !c.shell)?.id ?? db.courses[0]?.id;
+  if (!courseId) return { ok: false, code: 'VALIDATION_FAILED', message: '课程不存在' };
+  const courseBank = db.questions.filter((q) => q.courseId === courseId);
   if (!Number.isInteger(n) || n < 1) return { ok: false, code: 'VALIDATION_FAILED', message: '题量必须为正整数' };
   if (!Number.isInteger(setCount) || setCount < 1 || setCount > 10) return { ok: false, code: 'VALIDATION_FAILED', message: '套数必须为 1–10 的整数' };
   const percent = Math.round(r * 100);
@@ -71,16 +76,34 @@ export function generatePapers(db: DB, input: { questionCount: number; setCount:
   const kExact = (n * bp) / 10000;
   if (!Number.isInteger(kExact)) {
     const nearest = nearestRate(n, r);
-    const min = findMinAchievable(db.questions.length, setCount);
+    const min = findMinAchievable(courseBank.length, setCount);
+    const message = courseBank.length === 0
+      ? `当前课程题库为空，无法计算重复率可达题量；请先建设本课程题库（请求题量 ${n}、重复率 ${(r * 100).toFixed(1)}%）。`
+      : `当前题量 ${n} 的重复率步长为 ${(100 / n).toFixed(1)}%（1 题）；最近可达 ${(nearest.nearestBelow * 100).toFixed(1)}% / ${(nearest.nearestAbove * 100).toFixed(1)}%。若改单套题量为 ${min.minNonZeroAchievableQuestionCount}，${(Number(min.minNonZeroAchievableWithBank) * 100).toFixed(0)}% 可达（当前 ${courseBank.length} 题库、${setCount} 套可支持）。`;
     return {
-      ok: false, code: 'REPEAT_RATE_UNREACHABLE',
-      message: `当前题量 ${n} 的重复率步长为 ${(100 / n).toFixed(1)}%（1 题）；最近可达 ${(nearest.nearestBelow * 100).toFixed(1)}% / ${(nearest.nearestAbove * 100).toFixed(1)}%。若改单套题量为 ${min.minNonZeroAchievableQuestionCount}，${(Number(min.minNonZeroAchievableWithBank) * 100).toFixed(0)}% 可达（当前 ${db.questions.length} 题库、${setCount} 套可支持）。`,
-      details: { requested: r, questionCount: n, setCount, rateStep: 1 / n, nearestBelow: nearest.nearestBelow, nearestAbove: nearest.nearestAbove, availableBankCount: db.questions.length, ...min }
+      ok: false, code: 'REPEAT_RATE_UNREACHABLE', message,
+      details: { requested: r, questionCount: n, setCount, rateStep: 1 / n, nearestBelow: nearest.nearestBelow, nearestAbove: nearest.nearestAbove, availableBankCount: courseBank.length, ...min }
     };
   }
   const k = kExact;
+  const seed = input.seed ?? 20261209;
+  // 空题库课程（如仅含章节的条件性课程壳）不借用其他课程题目：生成 0 题占位试卷，
+  // 使写操作归属当前 :cid，同时明确提示需先建设本课程题库。
+  if (courseBank.length === 0) {
+    const idPrefix = input.idPrefix ?? 'PAPER';
+    const papers: Paper[] = Array.from({ length: setCount }, (_, s) => ({
+      id: `${idPrefix}-${String.fromCharCode(65 + s)}-${seed}`, courseId, name: `生成试卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
+      questionCount: 0, repeatRateRequested: r, repeatRateActual: 0, repeatRateBasis: 'cross_set', crossSetRepeatRate: 0, intraSetRepeatRate: 0,
+      sharedCount: 0, items: [], seed: seed + s, createdAt: db.meta.demoNow
+    }));
+    const pairwise: PairDiff[] = [];
+    for (let i = 0; i < papers.length; i += 1) for (let j = i + 1; j < papers.length; j += 1) {
+      pairwise.push({ pair: [papers[i].id, papers[j].id], same: 0, diff: 0, uniqueToBase: 0, uniqueToTarget: 0, symmetricDiff: 0 });
+    }
+    return { ok: true, papers, repeatRateRequested: r, repeatRateActual: 0, repeatRateBasis: 'cross_set', crossSetRepeatRate: 0, intraSetRepeatRate: 0, sharedCount: 0, formula: 'k = n × r（必须为整数）；same = k；diff = n − k；symmetricDiff = 2 × diff', diffDefinition: 'diff = n − k（单套中不与该套共享的题数）；symmetricDiff = 2 × diff（两套对称差）', pairwise, seed, emptyBank: true };
+  }
   const requiredDistinct = k + setCount * (n - k);
-  const bank = db.questions.filter((q) => !input.kpIds?.length || input.kpIds.includes(q.kpId));
+  const bank = courseBank.filter((q) => !input.kpIds?.length || input.kpIds.includes(q.kpId));
   if (requiredDistinct > bank.length) {
     let maxQuestionCount = 0;
     for (let q = 1; q <= bank.length; q += 1) {
@@ -90,7 +113,6 @@ export function generatePapers(db: DB, input: { questionCount: number; setCount:
     }
     return { ok: false, code: 'PAPER_BANK_INSUFFICIENT', message: `所需不同题目 ${requiredDistinct} 道，题库可用 ${bank.length} 道；当前重复率/套数下最大可行题量为 ${maxQuestionCount} 道。`, details: { requiredDistinct, availableBankCount: bank.length, maxQuestionCount, requested: r, questionCount: n, setCount } };
   }
-  const seed = input.seed ?? 20261209;
   const shared = bank.slice(0, k);
   const pool = bank.slice(k);
   const papers: Paper[] = [];
@@ -98,7 +120,7 @@ export function generatePapers(db: DB, input: { questionCount: number; setCount:
     const unique = pool.slice(s * (n - k), (s + 1) * (n - k));
     const qs = [...shared, ...unique];
     papers.push({
-      id: `${input.idPrefix ?? 'PAPER'}-${String.fromCharCode(65 + s)}-${seed}`, courseId: 'COURSE-CSI-001', name: `生成试卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
+      id: `${input.idPrefix ?? 'PAPER'}-${String.fromCharCode(65 + s)}-${seed}`, courseId, name: `生成试卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
       questionCount: n, repeatRateRequested: r, repeatRateActual: k / n, repeatRateBasis: 'cross_set', crossSetRepeatRate: k / n, intraSetRepeatRate: 0,
       sharedCount: k, items: qs.map((q, i) => ({ questionId: q.id, orderNo: i + 1 })), seed: seed + s, createdAt: db.meta.demoNow
     });

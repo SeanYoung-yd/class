@@ -19,29 +19,31 @@ export const assessmentRoutes: Route[] = [
     if (ctx.query.type) items = items.filter((q) => q.type === ctx.query.type);
     if (ctx.query.q) items = items.filter((q) => q.stem.includes(String(ctx.query.q)));
     if (ctx.query.sort === 'difficulty') items = [...items].sort((a, b) => a.difficulty.localeCompare(b.difficulty));
-    return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { stats: questionStats(db) });
+    return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { stats: questionStats(db, cid) });
   }},
-  { method: 'GET', pattern: '/courses/:cid/questions/stats', handler: (ctx) => { const { db } = courseOf(ctx); return ok(questionStats(db)); }},
+  { method: 'GET', pattern: '/courses/:cid/questions/stats', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(questionStats(db, cid)); }},
   { method: 'GET', pattern: '/courses/:cid/papers', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const items = db.papers.filter((p) => p.courseId === cid).map((p) => ({ ...p, items: undefined, itemCount: p.items.length }));
     return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { total: items.length });
   }},
   { method: 'POST', pattern: '/courses/:cid/papers/generate', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx);
+    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx);
     const n = num(ctx.body?.questionCount, 20); const setCount = num(ctx.body?.setCount, 3); const rate = num(ctx.body?.repeatRate, 0.2);
     if (rate > 0 && rate < 0.01) throw new MockError(422, 'REPEAT_RATE_UNREACHABLE', '重复率仅支持 0 或 1%–80% 的整数百分比', { requested: rate, rateStep: 1 / n });
     const seed = Math.trunc(num(ctx.body?.seed, 20261209));
-    const result = generatePapers(db, { questionCount: n, setCount, repeatRate: rate, kpIds: ctx.body?.kpIds, seed, idPrefix: 'PAPER' });
+    // 课程作用域唯一来源：题库筛选、试卷 courseId、ID 前缀均取自路由 :cid，禁止跨课程兜底。
+    const idPrefix = course.shell ? `PAPER-${cid.replace(/^COURSE-/, '')}` : 'PAPER';
+    const result = generatePapers(db, { questionCount: n, setCount, repeatRate: rate, courseId: cid, kpIds: ctx.body?.kpIds, seed, idPrefix });
     if (!result.ok || !result.papers) throw new MockError(422, result.code ?? 'VALIDATION_FAILED', result.message ?? '组卷失败', result.details);
     for (const paper of result.papers) {
       const fixed = { ...paper, createdAt: db.meta.demoNow };
-      const existing = db.papers.find((x) => x.id === fixed.id);
+      const existing = db.papers.find((x) => x.id === fixed.id && x.courseId === cid);
       if (existing) patchItem('papers', existing.id, fixed, { actor: ctx.session?.userId ?? 'unknown', action: '复现试卷', detail: `${fixed.name} seed=${seed}` });
       else createItem('papers', fixed, { actor: ctx.session?.userId ?? 'unknown', action: '生成试卷', detail: `${fixed.name} n=${fixed.questionCount} r=${fixed.repeatRateActual}` });
     }
     result.papers = result.papers.map((p) => ({ ...p, createdAt: db.meta.demoNow }));
-    return ok({ ...result, notice: '生成成功；repeatRateBasis 固定 cross_set，套内重复率并列展示（Q-10 待确认）' });
+    return ok({ ...result, notice: result.emptyBank ? '当前课程题库为空：已生成 0 题占位试卷，未引用其他课程题目；请先建设本课程题库后重新生成。' : '生成成功；repeatRateBasis 固定 cross_set，套内重复率并列展示（Q-10 待确认）' });
   }},
   { method: 'GET', pattern: '/courses/:cid/papers/:pid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.papers.find((x) => x.id === ctx.params.pid && x.courseId === cid);
@@ -179,8 +181,9 @@ export const assessmentRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/dedup/libraries', handler: () => ok(LIBRARIES) },
 ];
 
-function questionStats(db: ReturnType<typeof getDb>) {
-  const byType = db.questions.reduce((acc, q) => { acc[q.type] = (acc[q.type] ?? 0) + 1; return acc; }, {} as Record<string, number>);
-  const byKp = db.questions.reduce((acc, q) => { acc[q.kpId] = (acc[q.kpId] ?? 0) + 1; return acc; }, {} as Record<string, number>);
-  return { total: db.questions.length, byType, byKp, kpCount: Object.keys(byKp).length };
+function questionStats(db: ReturnType<typeof getDb>, cid: string) {
+  const scoped = db.questions.filter((q) => q.courseId === cid);
+  const byType = scoped.reduce((acc, q) => { acc[q.type] = (acc[q.type] ?? 0) + 1; return acc; }, {} as Record<string, number>);
+  const byKp = scoped.reduce((acc, q) => { acc[q.kpId] = (acc[q.kpId] ?? 0) + 1; return acc; }, {} as Record<string, number>);
+  return { total: scoped.length, byType, byKp, kpCount: Object.keys(byKp).length };
 }
