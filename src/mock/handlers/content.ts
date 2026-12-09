@@ -1,5 +1,5 @@
 import type { Route } from '../router';
-import type { AttendanceRecord, BoothItem, DialogTurn, LearningRecord, PracticeScenario, QaPair, SlideDeck, VideoAsset, VideoVersion } from '@/types/domain';
+import type { AttendanceRecord, BoothItem, DialogTurn, LearningRecord, MediaBlock, MediaDoc, PracticeInteractive, PracticeScenario, QaPair, SlideDeck, VideoAsset, VideoVersion } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, counts } from '../db';
 import { ok, courseOf, requireSession, requireTeacher, studentOrTeacher, num, paginate, MockError, svgData, randomCode } from './util';
 import { validateClip } from '../rules';
@@ -96,6 +96,28 @@ export const contentRoutes: Route[] = [
     const rec: LearningRecord = { id: `REC-QUIZ-${Date.now().toString(36)}`, courseId: ctx.params.cid, studentId: s.studentId ?? 'teacher-preview', taskPointId: 'DECK-QUIZ', event: 'quiz_submitted', at: new Date().toISOString(), positionSec: null, videoVersionId: null, source: 'deck_quiz' };
     createItem('records', rec, { actor: s.userId, action: '章节测验作答', detail: d.id });
     return ok({ ok: true, correct: ctx.body?.answer === 'B', answer: ctx.body?.answer ?? '', recordId: rec.id, note: '章节测验已关联作答记录' });
+  }},
+  { method: 'GET', pattern: '/courses/:cid/media-docs', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx); return ok(db.mediaDocs.filter((d) => d.courseId === cid));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/media-docs', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const name = String(ctx.body?.name ?? '').trim();
+    if (!name) throw new MockError(422, 'VALIDATION_FAILED', '内容名称不能为空');
+    const blocks = validateMediaBlocks(ctx.body?.blocks);
+    const max = db.mediaDocs.reduce((m, d) => Math.max(m, Number(d.id.split('-')[1]) || 0), 0);
+    const doc: MediaDoc = { id: `MDOC-${String(max + 1).padStart(3, '0')}`, courseId: cid, name, status: 'draft', blocks, updatedAt: new Date().toISOString() };
+    createItem('mediaDocs', doc, { actor: ctx.session?.userId ?? 'unknown', action: '新建富媒体内容', detail: name });
+    return ok(doc);
+  }},
+  { method: 'GET', pattern: '/courses/:cid/media-docs/:mdid', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx); const d = db.mediaDocs.find((x) => x.id === ctx.params.mdid && x.courseId === cid); if (!d) throw new MockError(404, 'NOT_FOUND', '富媒体内容不存在');
+    return ok({ ...d, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+  }},
+  { method: 'PUT', pattern: '/courses/:cid/media-docs/:mdid', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = db.mediaDocs.find((x) => x.id === ctx.params.mdid && x.courseId === cid); if (!d) throw new MockError(404, 'NOT_FOUND', '富媒体内容不存在');
+    const blocks = validateMediaBlocks(ctx.body?.blocks ?? d.blocks);
+    const next = patchItem('mediaDocs', d.id, { name: String(ctx.body?.name ?? d.name).trim() || d.name, blocks, status: ctx.body?.status ?? d.status, updatedAt: new Date().toISOString() }, { actor: ctx.session?.userId ?? 'unknown', action: '保存富媒体内容', detail: `${blocks.length} 块` });
+    return ok(next);
   }},
   { method: 'GET', pattern: '/courses/:cid/media/microcourses', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const assets = db.videoAssets.filter((a) => a.courseId === cid && a.declared.isMicrocourse);
@@ -211,18 +233,31 @@ export const contentRoutes: Route[] = [
     return ok({ ...p, assets: db.practiceAssets.slice(0, 60), mode: ctx.session?.role === 'student' ? 'learn' : 'edit', notices: ['演示场景/演示评分', '语音不可用时自动转文字'] });
   }},
   { method: 'POST', pattern: '/courses/:cid/practice/scenarios/:sid/dialogs', handler: (ctx) => {
-    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
-    const turn: DialogTurn = { turnNo: p.dialogTurns.length + 1, role: 'student', content: String(ctx.body?.content ?? ''), mode: ctx.body?.mode === 'voice' ? 'voice' : 'text', contextTag: String(ctx.body?.contextTag ?? '自由输入') };
-    const agent: DialogTurn = { turnNo: p.dialogTurns.length + 2, role: 'agent', content: ['请说明下一步处置依据。','现场证据如何固定？','你如何处理该突发情况？','请补充程序要求。'][p.dialogTurns.length % 4], mode: 'text', contextTag: turn.contextTag };
+    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid && x.courseId === ctx.params.cid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
+    const contexts = ['现场保护','原始状态','现场访问','痕迹提取','证据固定','复盘总结'];
+    const asked = new Set(p.dialogTurns.filter((t) => t.role === 'agent').map((t) => t.contextTag));
+    const nextContext = contexts.find((c) => !asked.has(c)) ?? '复盘总结';
+    const turn: DialogTurn = { turnNo: p.dialogTurns.length + 1, role: 'student', content: String(ctx.body?.content ?? ''), mode: ctx.body?.mode === 'voice' ? 'voice' : 'text', contextTag: String(ctx.body?.contextTag ?? nextContext) };
+    const prompts: Record<string, string> = {
+      '现场保护': '请说明现场保护的范围、警戒设置与记录要求。',
+      '原始状态': '进入现场前应记录哪些原始状态信息？',
+      '现场访问': '现场访问的对象、顺序与笔录要素是什么？',
+      '痕迹提取': '痕迹物证如何固定、提取与封装？',
+      '证据固定': '如何保证证据保管链完整、可追溯？',
+      '复盘总结': '请复盘本次处置的不足与改进措施。'
+    };
+    const agent: DialogTurn = { turnNo: p.dialogTurns.length + 2, role: 'agent', content: prompts[nextContext], mode: 'text', contextTag: nextContext };
     const turns = [...p.dialogTurns, turn, agent];
     patchItem('practice', p.id, { dialogTurns: turns, status: 'in_progress' }, { actor: ctx.session?.userId ?? 'unknown', action: '实践对话', detail: turn.content.slice(0, 40) });
-    return ok({ turns: [turn, agent], total: turns.length, voiceFallback: turn.mode === 'voice' ? '语音识别不可用时可继续文字对话' : null });
+    return ok({ turns: [turn, agent], total: turns.length, context: nextContext, groups: contexts.map((c) => ({ name: c, covered: [...asked, nextContext].includes(c) })), voiceFallback: turn.mode === 'voice' ? '语音识别不可用时可继续文字对话' : null });
   }},
   { method: 'POST', pattern: '/courses/:cid/practice/scenarios/:sid/finish', handler: (ctx) => {
     const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
-    const base = 68 + Math.min(20, p.dialogTurns.filter((t) => t.role === 'student').length * 5);
+    const covered = new Set(p.dialogTurns.filter((t) => t.role === 'agent').map((t) => t.contextTag));
+    const base = 58 + Math.min(36, covered.size * 6) + Math.min(6, p.dialogTurns.filter((t) => t.role === 'student').length);
     const rubric = [{ dimension: '程序规范', score: Math.min(25, Math.round(base * 0.25)), comment: '按程序要求完成处置' }, { dimension: '证据意识', score: Math.min(25, Math.round((base - 2) * 0.25)), comment: '需加强保管链' }, { dimension: '处置决策', score: Math.min(25, Math.round((base + 1) * 0.25)), comment: '决策顺序合理' }, { dimension: '沟通表达', score: Math.min(25, Math.round((base + 2) * 0.25)), comment: '表达清楚' }];
     const total = rubric.reduce((s, r) => s + r.score, 0);
+    if (covered.size < 6) return ok({ rubric, total, feedback: `已完成 ${covered.size}/6 组情境，请继续推进对话后再结束评分。`, aiGenerated: true, reviewStatus: 'pending', note: '演示评分（未覆盖全部 6 组）', complete: false });
     patchItem('practice', p.id, { rubric, total, status: 'completed' }, { actor: ctx.session?.userId ?? 'unknown', action: '完成实践评分', detail: String(total) });
     return ok({ rubric, total, feedback: `最低维度为${rubric.sort((a, b) => a.score - b.score)[0].dimension}，建议结合现场记录补强证据固定环节。`, aiGenerated: true, reviewStatus: 'pending', note: '演示评分' });
   }},
@@ -232,10 +267,44 @@ export const contentRoutes: Route[] = [
     return ok(patchItem('practice', p.id, { layout: ctx.body.layout as BoothItem[] }, { actor: ctx.session?.userId ?? 'unknown', action: '保存布展', detail: `${ctx.body.layout.length} 项` }));
   }},
   { method: 'POST', pattern: '/courses/:cid/practice/scenarios/:sid/interactive-tasks', handler: (ctx) => {
-    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
-    const task = { id: `IT-${Date.now().toString(36)}`, type: String(ctx.body?.type ?? 'quiz'), question: String(ctx.body?.question ?? '新建互动任务'), answer: String(ctx.body?.answer ?? ''), options: ctx.body?.options ?? ['选项 A','选项 B'] };
+    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid && x.courseId === ctx.params.cid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
+    const type = ctx.body?.type === 'match' ? 'match' : 'quiz';
+    const pairs = Array.isArray(ctx.body?.pairs) ? ctx.body.pairs.filter((x: any) => x?.left && x?.right).map((x: any) => ({ left: String(x.left), right: String(x.right) })) : [];
+    if (type === 'match' && pairs.length < 2) throw new MockError(422, 'VALIDATION_FAILED', '知识连线至少需要 2 组匹配项');
+    const options = type === 'quiz' ? (Array.isArray(ctx.body?.options) && ctx.body.options.length >= 2 ? ctx.body.options.map(String) : ['选项 A','选项 B']) : undefined;
+    const task: PracticeInteractive = { id: `IT-${Date.now().toString(36)}`, type, question: String(ctx.body?.question ?? '新建互动任务'), answer: type === 'match' ? pairs.map((x: any) => `${x.left}-${x.right}`).join('|') : String(ctx.body?.answer ?? ''), options, pairs: type === 'match' ? pairs : undefined };
     return ok(patchItem('practice', p.id, { interactive: [...p.interactive, task] }, { actor: ctx.session?.userId ?? 'unknown', action: '新增互动任务', detail: task.question }));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/practice/scenarios/:sid/interactive-tasks/:iid/submit', handler: (ctx) => {
+    const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid && x.courseId === ctx.params.cid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
+    const task = p.interactive.find((x) => x.id === ctx.params.iid); if (!task) throw new MockError(404, 'NOT_FOUND', '互动任务不存在');
+    const given = String(ctx.body?.answer ?? '');
+    const correct = task.type === 'match'
+      ? given.split('|').filter(Boolean).sort().join('|') === task.answer.split('|').filter(Boolean).sort().join('|')
+      : given === task.answer;
+    const results = { ...(p.interactiveResults ?? {}), [task.id]: { correct, answer: given, at: new Date().toISOString() } };
+    patchItem('practice', p.id, { interactiveResults: results }, { actor: ctx.session?.userId ?? 'unknown', action: '提交互动任务', detail: task.id });
+    return ok({ correct, expected: task.answer, result: results[task.id], note: '演示判定，不涉及真实评分模型' });
   }},
   { method: 'GET', pattern: '/courses/:cid/practice/assets', handler: (ctx) => { const { db, cid } = courseOf(ctx); let items = db.practiceAssets.filter((a) => a.courseId === cid); if (ctx.query.category) items = items.filter((a) => a.category === ctx.query.category); return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { total: items.length }); }},
   { method: 'GET', pattern: '/courses/:cid/attendance/records/:rid/image', handler: (ctx) => { const { db } = courseOf(ctx); const r = db.attendance.find((x) => x.id === ctx.params.rid); if (!r) throw new MockError(404, 'NOT_FOUND', '抓拍不存在'); return ok({ image: r.image, source: r.source, note: '图像鉴权：学生仅本人；演示数据' }); }},
 ];
+
+function validateMediaBlocks(input: unknown): MediaBlock[] {
+  if (!Array.isArray(input) || !input.length) throw new MockError(422, 'VALIDATION_FAILED', '至少需要 1 个内容块');
+  const allowed = ['heading','text','image','video','audio','quiz'];
+  return input.map((b: any, i: number) => {
+    const type = String(b?.type ?? 'text');
+    if (!allowed.includes(type)) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块类型不合法：${type}`);
+    const block: MediaBlock = { id: String(b?.id ?? `BLK-${Date.now().toString(36)}-${i}`), type: type as MediaBlock['type'], text: String(b?.text ?? ''), url: b?.url ? String(b.url) : undefined, caption: b?.caption ? String(b.caption) : undefined };
+    if (type === 'quiz') {
+      const options: string[] = Array.isArray(b?.options) ? b.options.map(String).filter(Boolean) : [];
+      if (options.length < 2) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块测验至少需要 2 个选项`);
+      block.options = options;
+      block.answer = String(b?.answer ?? '');
+      if (!options.includes(block.answer)) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块测验答案必须在选项中`);
+    }
+    if ((type === 'heading' || type === 'text') && !block.text) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块正文不能为空`);
+    return block;
+  });
+}

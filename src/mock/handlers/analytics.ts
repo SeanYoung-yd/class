@@ -54,7 +54,8 @@ export const analyticsRoutes: Route[] = [
     const progress = db.progress.filter((p) => p.studentId === stu.id).map((p) => ({ ...p, taskPoint: db.taskPoints.find((t) => t.id === p.taskPointId) ?? null }));
     const scores = db.scores.filter((sc) => sc.studentId === stu.id);
     const tier = resolveTier(db, stu.overallScore);
-    const warnings = db.warnings.filter((w) => w.studentId === stu.id);
+    const threshold = Number((db.meta as any).warningThreshold ?? 60);
+    const warnings = db.warnings.filter((w) => w.studentId === stu.id && stu.overallScore < threshold).map((w) => ({ ...w, score: stu.overallScore }));
     const trend = [72, 74, 75.5, 78, stu.overallScore].map((v, i) => ({ label: `第 ${i + 1} 次`, value: v }));
     const mandatory = db.taskPoints.filter((t) => t.courseId === cid && !t.elective);
     const done = mandatory.filter((tp) => db.progress.some((p) => p.studentId === stu.id && p.taskPointId === tp.id && p.status === 'completed')).length;

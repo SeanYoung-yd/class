@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSeed } from '@/data/seed';
-import { evaluateGate, resolveTier, generatePapers, validateClip, validateTiers, validateWeights, peerTotal, overview } from '@/mock/rules';
+import { evaluateGate, resolveTier, generatePapers, validateClip, validateTiers, validateWeights, peerTotal, overview, recomputeStudentScore, validateExamWindow, dedupSegments, dedupOverall } from '@/mock/rules';
 
 describe('种子基线', () => {
   it('计数基线一致', () => {
@@ -112,5 +112,73 @@ describe('片段、互评、查重', () => {
     expect(validateWeights({ teacherWeight: 40, studentWeight: 30, participationWeight: 30 })).toBe(true);
     expect(validateWeights({ teacherWeight: 40, studentWeight: 30, participationWeight: 20 })).toBe(false);
     expect(peerTotal(90, 80, 100, { teacherWeight: 40, studentWeight: 30, participationWeight: 30 })).toBe(90);
+  });
+});
+
+describe('成绩贯通与筛选联动（R-01/R-11）', () => {
+  it('新增成绩复算学生综合分，并联动平均分/分布/预警/分层', () => {
+    const db = createSeed();
+    const before = overview(db);
+    expect(db.students.find((s) => s.id === 'STU-02')!.overallScore).toBe(55.2);
+    db.scores.push({ id: 'SCORE-STU-02-TP-003', courseId: db.students[0].courseId, studentId: 'STU-02', taskPointId: 'TP-003', score: 100, maxScore: 100, gradedAt: db.meta.demoNow });
+    const after = recomputeStudentScore(db, 'STU-02');
+    expect(after).toBe(77.6);
+    expect(resolveTier(db, after).tierId).toBe('TIER-HIGH');
+    const next = overview(db);
+    expect(next.avgScore).not.toBe(before.avgScore);
+    expect(next.warningCount).toBe(1);
+    expect(next.distribution.map((d) => d.count)).not.toEqual(before.distribution.map((d) => d.count));
+  });
+  it('时间范围/范围筛选改变学生集合与指标，默认本学期保持 40 人基线', () => {
+    const db = createSeed();
+    const term = overview(db, '班级', '本学期');
+    const week = overview(db, '班级', '近 7 天');
+    const group = overview(db, '分组', '本学期');
+    expect(term.studentCount).toBe(40);
+    expect(term.avgScore).toBe(76.4);
+    expect(term.completionRate).toBe(78.5);
+    expect(week.studentCount).toBeLessThan(40);
+    expect(week.avgScore).not.toBe(term.avgScore);
+    expect(group.studentCount).toBe(20);
+  });
+});
+
+describe('组卷可复现（R-02）', () => {
+  it('同参数同种子两次生成 papers/id/seed/items 完全一致', () => {
+    const db = createSeed();
+    const input = { questionCount: 20, setCount: 3, repeatRate: 0.2, seed: 20261209 };
+    const first = generatePapers(db, input);
+    const second = generatePapers(db, input);
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(first.papers).toEqual(second.papers);
+    expect(first.papers?.map((p) => p.id)).toEqual(['PAPER-A-20261209', 'PAPER-B-20261209', 'PAPER-C-20261209']);
+    expect(first.papers?.map((p) => p.seed)).toEqual([20261209, 20261210, 20261211]);
+    expect(first.papers?.[0].items).toEqual(second.papers?.[0].items);
+  });
+});
+
+describe('考试时间窗/考试码（R-08）', () => {
+  it('有效窗口放行；未开始/已结束/码过期/错误码分别拦截', () => {
+    const db = createSeed();
+    const exam = db.exams[0];
+    expect(validateExamWindow(exam, db.meta.demoNow, exam.accessCode).ok).toBe(true);
+    expect(validateExamWindow(exam, new Date('2026-12-09T08:00:00+08:00').toISOString(), exam.accessCode).code).toBe('EXAM_NOT_STARTED');
+    expect(validateExamWindow(exam, new Date('2026-12-09T10:25:00+08:00').toISOString(), exam.accessCode).code).toBe('EXAM_ENDED');
+    expect(validateExamWindow(exam, new Date('2026-12-09T11:33:00+08:00').toISOString(), exam.accessCode).code).toBe('CODE_EXPIRED');
+    expect(validateExamWindow(exam, db.meta.demoNow, '000000').code).toBe('CODE_INVALID');
+  });
+});
+
+describe('查重切库自洽（R-03）', () => {
+  it('各库总体=分段均值；BOOK 单命中 93、ALL 四段均值 79', () => {
+    const db = createSeed();
+    const base = db.dedupReports.find((r) => r.assignmentId === 'ASSIGN-001')!;
+    const all = dedupSegments(base.hits); expect(dedupOverall(all)).toBe(79);
+    const book = dedupSegments(base.hits.filter((h) => h.library === 'BOOK'));
+    expect(book).toHaveLength(1); expect(book[0].rate).toBe(93); expect(dedupOverall(book)).toBe(93);
+    expect(dedupOverall(dedupSegments(base.hits.filter((h) => h.library === 'LAW')))).toBe(76);
+    expect(dedupOverall(dedupSegments([]))).toBe(0);
+    expect(dedupSegments([])).toEqual([{ label: '全文', rate: 0 }]);
   });
 });

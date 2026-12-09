@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Progress, StatusTag, cx } from '@/components/ui';
@@ -30,18 +30,21 @@ export function DedupListPage() {
 }
 
 export function DedupReportPage() {
-  const cid = useCid(); const { aid = '' } = useParams();
-  const q = useQuery({ queryKey: ['dedup', cid, aid], queryFn: () => api.dedup.get(cid, aid) });
+  const cid = useCid(); const { aid = '' } = useParams(); const qc = useQueryClient();
+  const [lib, setLib] = useState('ALL');
+  const q = useQuery({ queryKey: ['dedup', cid, aid, lib], queryFn: () => api.dedup.get(cid, aid, lib) });
   const { run, busy, error } = useAsyncAction();
-  const [lib, setLib] = useState('ALL'); const [current, setCurrent] = useState<any>(null);
-  useEffect(() => { if (q.data) { setLib(q.data.report.library); setCurrent(q.data); } }, [q.data]);
+  const [current, setCurrent] = useState<any>(null);
+  useEffect(() => { setCurrent(null); }, [lib, aid]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = current ?? q.data; const report = d.report; const assignment = d.assignment;
+  const mismatched = report.library !== lib;
   const segments = assignment.content.split(/(?<=。)/).filter(Boolean);
   return <div>
     <PageHeader eyebrow="作业查重 · 报告" title={assignment.title} id={assignment.id} sub={`${assignment.studentName} · ${report.library} 库 · 总体 ${report.overallRate.toFixed(1)}% · 版本 v${report.version}`} actions={<><DemoBadge type="演示查重" /><Link className="btn" to={`/c/${cid}/assessment/dedup`}>返回列表</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
+    {mismatched && <div className="notice warn" style={{ marginBottom: 12 }}>当前选择 {lib} 库；该库尚无报告，先展示最近版本 {report.library}。点击“按所选库重检”生成 {lib} 库报告。</div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="总体与分段相似度" meta="总体=命中相似度复算 / 分段可核">
@@ -59,7 +62,7 @@ export function DedupReportPage() {
       <div className="stack">
         <Card title="切库重检" meta="按所选库过滤索引重算；生成新报告版本">
           <div className="stack" style={{ gap: 6 }}>{d.libraries.map((l: any) => <button key={l.key} className={cx('hotspot-item', lib === l.key && 'active')} onClick={() => setLib(l.key)}><div className="between"><b>{l.name}</b><span className="mono caption">{l.key}</span></div><div className="caption">{l.note}</div></button>)}</div>
-          <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy} onClick={async () => { const r = await run(() => api.dedup.recheck(cid, assignment.id, lib), '已按库重检，生成新报告版本'); if (r) setCurrent({ ...d, report: r.report }); }}>{busy ? '重检中…' : '按所选库重检'}</button>
+          <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy} onClick={async () => { const r = await run(() => api.dedup.recheck(cid, assignment.id, lib), '已按库重检，生成新报告版本'); if (r) { const next = { ...d, report: r.report }; setCurrent(next); qc.setQueryData(['dedup', cid, assignment.id, lib], next); } }}>{busy ? '重检中…' : `按 ${lib} 库重检`}</button>
           <div className="caption" style={{ marginTop: 8 }}>旧报告保留；重复提交幂等；库不可用显示降级。</div>
         </Card>
         <Card title="来源分布"><div className="rp-stat"><span>图书</span><b>{report.hits.filter((h: any) => h.sourceType === '图书').length}</b></div><div className="rp-stat"><span>期刊/报纸/网络</span><b>{report.hits.filter((h: any) => h.sourceType === '期刊').length}</b></div><div className="rp-stat"><span>法律法规</span><b>{report.hits.filter((h: any) => h.sourceType === '法律法规').length}</b></div><div className="rp-stat"><span>自建库</span><b>{report.hits.filter((h: any) => h.sourceType === '自建库').length}</b></div></Card>

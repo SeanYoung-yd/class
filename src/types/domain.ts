@@ -37,8 +37,13 @@ export interface QaPair { id: string; courseId: string; question: string; answer
 export interface PublicItem { id: string; title: string; subject: string; major: string; sourceType: string; year: number; subscribed: boolean; unit: string; }
 export interface SlidePage { pageNo: number; title: string; body: string[]; imageHint: string; quizId?: string; }
 export interface SlideDeck { id: string; courseId: string; name: string; pageCount: number; startPage: number; endPage: number; pages: SlidePage[]; microcourse: boolean; }
+export type MediaBlockType = 'heading' | 'text' | 'image' | 'video' | 'audio' | 'quiz';
+export interface MediaBlock { id: string; type: MediaBlockType; text?: string; url?: string; caption?: string; options?: string[]; answer?: string; }
+export interface MediaDoc { id: string; courseId: string; name: string; status: 'draft' | 'published'; blocks: MediaBlock[]; updatedAt: string; }
 export interface AttendanceRecord { id: string; courseId: string; studentId: string; scene: string; trigger: string; policy: string; result: 'matched' | 'failed'; source: 'preset' | 'camera_preview'; at: string; image: string; note: string; }
-export interface PracticeScenario { id: string; courseId: string; topic: string; template: string; status: string; dialogTurns: DialogTurn[]; rubric: { dimension: string; score: number; comment: string }[]; total: number | null; layout: BoothItem[]; interactive: { id: string; type: string; question: string; answer: string; options?: string[] }[]; }
+export interface PracticeScenario { id: string; courseId: string; topic: string; template: string; status: string; dialogTurns: DialogTurn[]; rubric: { dimension: string; score: number; comment: string }[]; total: number | null; layout: BoothItem[]; interactive: PracticeInteractive[]; interactiveResults?: Record<string, { correct: boolean; answer: string; at: string }>; }
+export interface PracticePair { left: string; right: string; }
+export interface PracticeInteractive { id: string; type: 'quiz' | 'match' | string; question: string; answer: string; options?: string[]; pairs?: PracticePair[]; }
 export interface DialogTurn { turnNo: number; role: 'agent' | 'student'; content: string; mode: 'text' | 'voice'; contextTag: string; }
 export interface BoothItem { id: string; assetId: string; category: string; name: string; x: number; y: number; scale: number; rotation: number; }
 export interface Question { id: string; courseId: string; kpId: string; type: 'single' | 'multiple' | 'judge'; stem: string; options: string[]; answer: string; difficulty: string; fingerprint: string; }
@@ -48,14 +53,14 @@ export interface PairDiff { pair: [string, string]; same: number; diff: number; 
 export interface PaperDiffResult { paperId: string; diffDefinition: string; formula: string; same: number; diff: number; symmetricDiff: number; uniqueToBaseIds: string[]; uniqueToTargetIds: string[]; sharedIds: string[]; pairwise: PairDiff[]; }
 export interface Exam { id: string; courseId: string; name: string; paperId: string; startAt: string; endAt: string; ipAllowlist: string[]; accessCode: string; codeExpiresAt: string; seed: number; status: string; durationMin: number; }
 export interface ProctorEvent { id: string; examId: string; studentId: string; type: string; at: string; detail: string; source: string; }
-export interface Annotation { id: string; x: number; y: number; w: number; h: number; color: string; note: string; }
+export interface Annotation { id: string; x: number; y: number; w: number; h: number; color: string; note: string; questionId?: string; }
 export interface AnswerSheet { id: string; courseId: string; examId: string; studentId: string; studentName: string; status: string; score: number | null; comment: string; annotations: Annotation[]; image: string; answers: { questionId: string; answer: string; score: number | null }[]; }
 export interface PeerWeight { id: string; courseId: string; teacherWeight: number; studentWeight: number; participationWeight: number; }
 export interface PeerAssignment { id: string; courseId: string; studentId: string; reviewerCount: number; submittedCount: number; score: number; teacherScore: number; }
 export interface DedupHit { id: string; library: string; sentence: string; start: number; end: number; sourceType: string; sourceTitle: string; sourceSnippet: string; similarity: number; }
 export interface DedupReport { id: string; assignmentId: string; courseId: string; library: string; overallRate: number; segmentRates: { label: string; rate: number }[]; hits: DedupHit[]; createdAt: string; version: number; }
 export interface Assignment { id: string; courseId: string; studentId: string; studentName: string; title: string; content: string; submittedAt: string; }
-export interface MetricOverview { avgScore: number; completionRate: number; distribution: { band: string; count: number }[]; weakPoints: { kpId: string; name: string; rate: number }[]; studentCount: number; warningCount: number; scope: string; timeRange: string; calculatedAt: string; }
+export interface MetricOverview { avgScore: number; completionRate: number; distribution: { band: string; count: number }[]; weakPoints: { kpId: string; name: string; rate: number }[]; studentCount: number; warningCount: number; scope: string; timeRange: string; calculatedAt: string; empty?: boolean; }
 export interface Warning { id: string; courseId: string; studentId: string; studentName: string; score: number; weakPoint: string; status: string; notifiedAt: string | null; }
 export interface Notification { id: string; courseId: string; userId: string; title: string; body: string; at: string; read: boolean; warningId: string | null; }
 export interface AnalysisDimension { id: string; courseId: string; name: string; expression: string; enabled: boolean; value: string; }
@@ -89,7 +94,7 @@ export interface DB {
   students: Student[]; progress: Progress[]; records: LearningRecord[]; scores: Score[];
   resources: Resource[]; videoAssets: VideoAsset[]; assetSpecs: AssetSpec[];
   documents: KbDocument[]; qaPairs: QaPair[]; publicItems: PublicItem[];
-  decks: SlideDeck[]; attendance: AttendanceRecord[]; practice: PracticeScenario[]; models: Model3D[]; practiceAssets: PracticeAsset[];
+  decks: SlideDeck[]; mediaDocs: MediaDoc[]; attendance: AttendanceRecord[]; practice: PracticeScenario[]; models: Model3D[]; practiceAssets: PracticeAsset[];
   questions: Question[]; papers: Paper[]; exams: Exam[]; proctorEvents: ProctorEvent[];
   answerSheets: AnswerSheet[]; peerWeights: PeerWeight[]; peerAssignments: PeerAssignment[];
   assignments: Assignment[]; dedupReports: DedupReport[];

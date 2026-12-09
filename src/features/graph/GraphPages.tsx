@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
-import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, Toggle, cx } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, Toggle, ConfirmDialog, cx } from '@/components/ui';
 import { GraphCanvas, GraphListTable, FORMS } from '@/renderers/GraphCanvas';
 import { useAsyncAction, useCid, go } from '../common';
 import type { GraphForm, GraphNode, GraphEdge } from '@/types/domain';
@@ -59,6 +59,7 @@ export function GraphEditPage() {
   const [name, setName] = useState(''); const [level, setLevel] = useState(3); const [edgeFrom, setEdgeFrom] = useState(''); const [edgeTo, setEdgeTo] = useState(''); const [edgeLabel, setEdgeLabel] = useState('关联');
   const [beautify, setBeautify] = useState('使用警务蓝配色，突出核心节点'); const [showList, setShowList] = useState(false); const [dirty, setDirty] = useState(false);
   const [preview, setPreview] = useState<any>(null); const [syncResult, setSyncResult] = useState<any>(null);
+  const [edgeToDelete, setEdgeToDelete] = useState<GraphEdge | null>(null); const [nodeToDelete, setNodeToDelete] = useState<GraphNode | null>(null); const [blockedRefs, setBlockedRefs] = useState<any[]>([]);
   const { run, busy, error } = useAsyncAction();
   useEffect(() => { if (q.data) { setNodes(q.data.nodes); setEdges(q.data.edges); setName(q.data.name); setVersion(q.data.version); } }, [q.data]);
   useEffect(() => { localStorage.setItem(LAST_FORM, form); }, [form]);
@@ -80,14 +81,29 @@ export function GraphEditPage() {
     if (edges.some((e) => e.sourceId === edgeFrom && e.targetId === edgeTo)) return;
     setEdges((es) => [...es, { id: `GE-NEW-${Date.now()}`, sourceId: edgeFrom, targetId: edgeTo, relationType: 'related', label: edgeLabel || '关联' }]); setDirty(true);
   }
-  function deleteNode() {
-    if (!selected) return;
-    if (nodes.some((n) => n.parentId === selected)) { alert('该节点存在子节点，默认阻止删除；请先迁移或确认一并删除。'); return; }
-    setNodes((ns) => ns.filter((n) => n.id !== selected)); setEdges((es) => es.filter((e) => e.sourceId !== selected && e.targetId !== selected)); setSelected(null); setDirty(true);
+  function requestDeleteNode() {
+    if (!selectedNode) return;
+    const refs = (q.data!.references ?? []).filter((r: any) => r.nodeId === selectedNode.id);
+    if (refs.length) { setBlockedRefs(refs); return; }
+    setBlockedRefs([]); setNodeToDelete(selectedNode);
+  }
+  function confirmDeleteNode() {
+    if (!nodeToDelete) return;
+    const children = nodes.filter((n) => n.parentId === nodeToDelete.id);
+    setNodes((ns) => ns.filter((n) => n.id !== nodeToDelete.id).map((n) => n.parentId === nodeToDelete.id ? { ...n, parentId: nodeToDelete.parentId } : n));
+    setEdges((es) => es.filter((e) => e.sourceId !== nodeToDelete.id && e.targetId !== nodeToDelete.id));
+    setSelected(null); setNodeToDelete(null); setDirty(true);
+    if (children.length) setSyncResult({ notice: `已删除节点，${children.length} 个子节点已迁移到父节点 ${nodeToDelete.parentId ?? '根'}；保存后生效。` });
+  }
+  function confirmDeleteEdge() {
+    if (!edgeToDelete) return;
+    setEdges((es) => es.filter((e) => e.id !== edgeToDelete.id)); setEdgeToDelete(null); setDirty(true);
   }
   return <div>
     <PageHeader eyebrow="课程设计 · 知识图谱" title={q.data.name} id={gid} sub={`${nodes.length} 节点 · ${edges.length} 关系 · 最大层级 ${Math.max(0, ...nodes.map((n) => n.level))} · 8 形态共用同一数据`} actions={<><Link className="btn" to={`/c/${cid}/design/graph/${gid}/problem`}>问题图谱</Link><button className="btn" onClick={() => setShowList((v) => !v)}>{showList ? '画布视图' : '列表替代'}</button>{!isStudent && <button className="btn" disabled={busy} onClick={() => run(async () => { const r = await api.graphs.syncPreview(cid, gid); setPreview(r); return r; }, '已生成同步预览')}>跨课程同步</button>}{!isStudent && <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? '保存中…' : '保存图谱'}</button>}{isStudent && <span className="tag">学生只读</span>}</>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
+    {syncResult?.notice && <div className="notice success" style={{ marginBottom: 12 }}>{syncResult.notice}</div>}
+    {blockedRefs.length > 0 && <div className="notice danger" style={{ marginBottom: 12 }}><b>节点被任务点引用，已阻止删除：</b>{blockedRefs.map((r) => r.taskPointId).join('、')}。请先在该任务点解除来源引用，或保留节点。<div className="btn-row" style={{ marginTop: 6 }}>{blockedRefs.slice(0, 3).map((r) => <Link key={r.taskPointId} className="btn btn-sm" to={`/c/${cid}/design/competency/taskpoints/${r.taskPointId}`}>{r.taskPointId}</Link>)}<button className="btn btn-sm" onClick={() => setBlockedRefs([])}>知道了</button></div></div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 330px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="8 种形态" meta="切换不请求新数据、不复制节点；刷新保留最后形态" bodyClass="card-body">
@@ -116,8 +132,8 @@ export function GraphEditPage() {
           {!selectedNode ? <StateView kind="empty" title="未选择节点" description="点击画布中的节点开始编辑。" /> : <div className="stack">
             <Field label="名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="层级（0–3）"><select className="select" value={level} onChange={(e) => setLevel(Number(e.target.value))}><option value={0}>0 根</option><option value={1}>1 章</option><option value={2}>2 节</option><option value={3}>3 知识点</option></select></Field>
-            <div className="btn-row"><button className="btn btn-primary" onClick={updateNode}>应用到画布</button><button className="btn btn-danger" onClick={deleteNode}>删除节点</button></div>
-            <div className="caption">删除有子节点/被任务点引用时默认阻止，需迁移或确认。</div>
+            <div className="btn-row"><button className="btn btn-primary" onClick={updateNode}>应用到画布</button><button className="btn btn-danger" onClick={requestDeleteNode}>删除节点</button></div>
+            <div className="caption">删除有子节点时需确认并将子节点迁移到父节点；被任务点引用时阻止删除并列出引用。当前引用：{(q.data.references ?? []).filter((r: any) => r.nodeId === selectedNode.id).length} 个。</div>
             {selectedNode.sourceKpId && <button className="btn" onClick={() => run(async () => { const tp = await api.graphs.taskpointFromNode(cid, gid, selectedNode.id); go(`/c/${cid}/design/competency/taskpoints/${tp.id}`); return tp; }, '已由节点生成任务点')}>由节点生成任务点</button>}
           </div>}
         </Card>}
@@ -129,6 +145,10 @@ export function GraphEditPage() {
             <button className="btn" onClick={addEdge}>新增关系</button>
           </div>
         </Card>}
+        {!isStudent && <Card title="关系列表与删除" meta={`${edges.length} 条；删除需确认`}>
+          <div className="stack" style={{ maxHeight: 240, overflowY: 'auto', gap: 4 }}>{edges.slice(0, 40).map((e) => <div key={e.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', padding: '3px 0', fontSize: 11.5 }}><span className="mono">{e.sourceId} → {e.targetId}</span><span className="row" style={{ gap: 4 }}><span className="caption">{e.label}</span><button className="link-btn danger" onClick={() => setEdgeToDelete(e)}>删除</button></span></div>)}</div>
+          <div className="caption" style={{ marginTop: 6 }}>仅显示前 40 条；删除后点击“保存图谱”持久化。</div>
+        </Card>}
         <Card title="保存与版本">
           <div className="rp-stat"><span>版本</span><b>v{version}</b></div>
           <div className="rp-stat"><span>未保存修改</span><b>{dirty ? '有' : '无'}</b></div>
@@ -137,6 +157,8 @@ export function GraphEditPage() {
         </Card>
       </div>
     </div>
+    <ConfirmDialog open={!!nodeToDelete} title={`删除节点 ${nodeToDelete?.id ?? ''}`} impact={<div>将删除节点“{nodeToDelete?.name}”。{nodes.some((n) => n.parentId === nodeToDelete?.id) ? `其 ${nodes.filter((n) => n.parentId === nodeToDelete?.id).length} 个子节点将迁移到父节点 ${nodeToDelete?.parentId ?? '根'}。` : '该节点无子节点。'} 保存图谱后生效。</div>} confirmText="确认删除节点" danger onCancel={() => setNodeToDelete(null)} onConfirm={confirmDeleteNode} />
+    <ConfirmDialog open={!!edgeToDelete} title="删除关系" impact={<div>将删除关系 <span className="mono">{edgeToDelete?.sourceId} → {edgeToDelete?.targetId}</span>（{edgeToDelete?.label}）。保存图谱后生效。</div>} confirmText="确认删除关系" danger onCancel={() => setEdgeToDelete(null)} onConfirm={confirmDeleteEdge} />
   </div>;
 }
 

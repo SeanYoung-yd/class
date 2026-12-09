@@ -100,7 +100,7 @@ export function generatePapers(db: DB, input: { questionCount: number; setCount:
     papers.push({
       id: `${input.idPrefix ?? 'PAPER'}-${String.fromCharCode(65 + s)}-${seed}`, courseId: 'COURSE-CSI-001', name: `生成试卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
       questionCount: n, repeatRateRequested: r, repeatRateActual: k / n, repeatRateBasis: 'cross_set', crossSetRepeatRate: k / n, intraSetRepeatRate: 0,
-      sharedCount: k, items: qs.map((q, i) => ({ questionId: q.id, orderNo: i + 1 })), seed: seed + s, createdAt: new Date().toISOString()
+      sharedCount: k, items: qs.map((q, i) => ({ questionId: q.id, orderNo: i + 1 })), seed: seed + s, createdAt: db.meta.demoNow
     });
   }
   const pairwise: PairDiff[] = [];
@@ -138,13 +138,61 @@ export function dedupRate(hits: { similarity: number }[], length: number) {
   if (!hits.length || length <= 0) return 0;
   return Math.round((hits.reduce((s, h) => s + h.similarity, 0) / length) * 1000) / 10;
 }
+export function recomputeStudentScore(db: DB, studentId: string): number {
+  const student = db.students.find((s) => s.id === studentId);
+  if (!student) return 0;
+  const scores = db.scores.filter((s) => s.studentId === studentId);
+  if (scores.length) {
+    const avg = scores.reduce((sum, s) => sum + s.score, 0) / scores.length;
+    student.overallScore = Math.round(avg * 10) / 10;
+    student.band = student.overallScore >= 80 ? 'high' : student.overallScore < 60 ? 'low' : 'mid';
+  }
+  const mandatory = db.taskPoints.filter((tp) => tp.courseId === student.courseId && !tp.elective);
+  const done = mandatory.filter((tp) => db.progress.some((p) => p.studentId === studentId && p.taskPointId === tp.id && p.status === 'completed')).length;
+  student.completionRate = Math.round((done / Math.max(1, mandatory.length)) * 1000) / 10;
+  return student.overallScore;
+}
+
+export function validateExamWindow(exam: { startAt: string; endAt: string; codeExpiresAt: string; accessCode: string }, nowIso: string, code: string) {
+  const now = new Date(nowIso).getTime();
+  const start = new Date(exam.startAt).getTime();
+  const end = new Date(exam.endAt).getTime();
+  const codeEnd = new Date(exam.codeExpiresAt).getTime();
+  if (code !== exam.accessCode) return { ok: false, code: 'CODE_INVALID', message: '考试码错误，请向监考教师确认' };
+  if (Number.isNaN(now) || Number.isNaN(start) || Number.isNaN(end) || Number.isNaN(codeEnd)) return { ok: false, code: 'EXAM_TIME_INVALID', message: '考试时间配置不合法，请联系管理员' };
+  if (now < start) return { ok: false, code: 'EXAM_NOT_STARTED', message: `考试尚未开始（开始时间 ${new Date(exam.startAt).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })}）` };
+  if (now > codeEnd) return { ok: false, code: 'CODE_EXPIRED', message: `考试码已过期（有效期至 ${new Date(exam.codeExpiresAt).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })}）` };
+  if (now > end) return { ok: false, code: 'EXAM_ENDED', message: `考试已结束（结束时间 ${new Date(exam.endAt).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })}）` };
+  return { ok: true, code: 'OK', message: '开考条件校验通过' };
+}
+
+export function dedupSegments(hits: { sentence: string; similarity: number }[]) {
+  if (!hits.length) return [{ label: '全文', rate: 0 }];
+  return hits.map((h, i) => ({ label: `第 ${i + 1} 段 · ${h.sentence.slice(0, 10)}${h.sentence.length > 10 ? '…' : ''}`, rate: Math.round(h.similarity * 1000) / 10 }));
+}
+export function dedupOverall(segments: { rate: number }[]) {
+  if (!segments.length) return 0;
+  return Math.round((segments.reduce((s, x) => s + x.rate, 0) / segments.length) * 10) / 10;
+}
+
 export function overview(db: DB, scope = '班级', range = '本学期') {
-  const students = db.students;
-  const avg = Math.round((students.reduce((s, x) => s + x.overallScore, 0) / students.length) * 10) / 10;
+  const all = db.students;
+  let students = all;
+  if (scope === '分组') students = all.filter((_, i) => i % 2 === 0);
+  const days = range === '近 7 天' ? 7 : range === '近 30 天' ? 30 : null;
+  const cutoff = days == null ? null : new Date(db.meta.demoNow).getTime() - days * 86_400_000;
+  if (cutoff != null) {
+    const active = new Set<string>();
+    db.progress.forEach((p) => { if (new Date(p.updatedAt).getTime() >= cutoff) active.add(p.studentId); });
+    db.scores.forEach((s) => { if (new Date(s.gradedAt).getTime() >= cutoff) active.add(s.studentId); });
+    students = students.filter((s) => active.has(s.id));
+  }
+  const studentIds = new Set(students.map((s) => s.id));
+  const avg = students.length ? Math.round((students.reduce((s, x) => s + x.overallScore, 0) / students.length) * 10) / 10 : 0;
   const mandatory = db.taskPoints.filter((tp) => !tp.elective);
   const total = students.length * mandatory.length;
-  const completed = db.progress.filter((p) => p.status === 'completed' && mandatory.some((tp) => tp.id === p.taskPointId)).length;
-  const completionRate = Math.round((completed / total) * 1000) / 10;
+  const completed = db.progress.filter((p) => p.status === 'completed' && studentIds.has(p.studentId) && (cutoff == null || new Date(p.updatedAt).getTime() >= cutoff) && mandatory.some((tp) => tp.id === p.taskPointId)).length;
+  const completionRate = total ? Math.round((completed / total) * 1000) / 10 : 0;
   const dist = [
     { band: '0–59', count: students.filter((s) => s.overallScore < 60).length },
     { band: '60–69', count: students.filter((s) => s.overallScore >= 60 && s.overallScore < 70).length },
@@ -152,14 +200,16 @@ export function overview(db: DB, scope = '班级', range = '本学期') {
     { band: '80–89', count: students.filter((s) => s.overallScore >= 80 && s.overallScore < 90).length },
     { band: '90–100', count: students.filter((s) => s.overallScore >= 90).length }
   ];
-  const weak = ['KP-001','KP-002','KP-003','KP-004','KP-005'].map((kp, i) => ({ kpId: kp, name: db.kps.find((k) => k.id === kp)?.name ?? kp, rate: [58.2, 61.5, 64.8, 67.3, 70.1][i] }));
+  const delta = (avg - 76.4) * 0.6;
+  const weak = ['KP-001','KP-002','KP-003','KP-004','KP-005'].map((kp, i) => ({ kpId: kp, name: db.kps.find((k) => k.id === kp)?.name ?? kp, rate: Math.round(Math.max(0, Math.min(100, [58.2, 61.5, 64.8, 67.3, 70.1][i] + delta)) * 10) / 10 })).sort((a, b) => a.rate - b.rate);
   const threshold = Number((db.meta as any).warningThreshold ?? 60);
-  return { avgScore: avg, completionRate, distribution: dist, weakPoints: weak, studentCount: students.length, warningCount: students.filter((s) => s.overallScore < threshold).length, scope, timeRange: range, calculatedAt: new Date().toISOString() };
+  return { avgScore: avg, completionRate, distribution: dist, weakPoints: weak, studentCount: students.length, warningCount: students.filter((s) => s.overallScore < threshold).length, scope, timeRange: range, empty: students.length === 0, calculatedAt: new Date().toISOString() };
 }
-export function gateSummary(db: DB) {
-  const configured = db.taskPoints.filter((tp) => tp.gateGroupIds.length > 0).length;
-  const active = db.taskPoints.filter((tp) => tp.gateGroupIds.length > 0 && !tp.elective).length;
-  return { configured, active, elective: db.taskPoints.filter((tp) => tp.gateGroupIds.length > 0 && tp.elective).map((tp) => tp.id) };
+export function gateSummary(db: DB, courseId?: string) {
+  const points = db.taskPoints.filter((tp) => !courseId || tp.courseId === courseId);
+  const configured = points.filter((tp) => tp.gateGroupIds.length > 0).length;
+  const active = points.filter((tp) => tp.gateGroupIds.length > 0 && !tp.elective).length;
+  return { configured, active, elective: points.filter((tp) => tp.gateGroupIds.length > 0 && tp.elective).map((tp) => tp.id) };
 }
 export function tierSummary(db: DB, score: number) { return resolveTier(db, score); }
 export function validateGraph(nodes: { id: string; parentId: string | null; name: string }[], edges: { sourceId: string; targetId: string }[]) {

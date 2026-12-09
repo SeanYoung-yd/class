@@ -2,17 +2,50 @@ import type { Route } from '../router';
 import type { Graph, GraphEdge, GraphNode, Progress, Score, LearningRecord, TaskPoint } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts } from '../db';
 import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError } from './util';
-import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary } from '../rules';
+import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary, recomputeStudentScore } from '../rules';
 
 function graphSummary(g: Graph) {
   return { id: g.id, courseId: g.courseId, name: g.name, source: g.source, nodeCount: g.nodes.length, edgeCount: g.edges.length, maxLevel: Math.max(0, ...g.nodes.map((n) => n.level)), form: g.form, version: g.version, updatedAt: g.updatedAt, aiGenerated: !!g.aiGenerated, reviewStatus: g.reviewStatus ?? null };
 }
 function statsOf(g: Graph) { return { nodeCount: g.nodes.length, edgeCount: g.edges.length, maxLevel: Math.max(0, ...g.nodes.map((n) => n.level)) }; }
 function newGraphId(prefix: string) { return `${prefix}-${String(Date.now()).slice(-6)}`; }
-function tpOf(db: ReturnType<typeof getDb>, id: string) {
-  const tp = db.taskPoints.find((t) => t.id === id);
+function tpOf(db: ReturnType<typeof getDb>, id: string, cid?: string) {
+  const tp = db.taskPoints.find((t) => t.id === id && (!cid || t.courseId === cid));
   if (!tp) throw new MockError(404, 'NOT_FOUND', '任务点不存在');
   return tp;
+}
+function quizQuestionsFor(db: ReturnType<typeof getDb>, tp: TaskPoint) {
+  const byKp = db.questions.filter((q) => q.kpId === tp.sourceKpId);
+  const pool = byKp.length >= 3 ? byKp : db.questions;
+  const offset = (Number(tp.id.split('-')[1]) * 3) % Math.max(1, pool.length - 2);
+  return pool.slice(offset, offset + 3);
+}
+function learningFor(db: ReturnType<typeof getDb>, tp: TaskPoint) {
+  if (tp.type === 'video') {
+    const asset = db.videoAssets.find((a) => a.taskPointId === tp.id);
+    return { kind: 'video', title: asset?.name ?? tp.name, durationSec: asset?.durationSec ?? tp.durationSec, effectiveDurationSec: asset ? Math.max(0, asset.endSec - asset.startSec) : tp.effectiveDurationSec, startSec: asset?.startSec ?? 0, endSec: asset?.endSec ?? tp.effectiveDurationSec, assetId: asset?.id ?? null, requireWatchSec: Math.ceil((asset ? Math.max(0, asset.endSec - asset.startSec) : tp.effectiveDurationSec) * 0.8) };
+  }
+  if (tp.type === 'doc') {
+    const doc = db.documents.find((d) => d.id === tp.resourceId) ?? db.documents[0];
+    const start = (Number(tp.id.split('-')[1]) * 2) % Math.max(1, (doc?.chunks.length ?? 1) - 2);
+    const pages = (doc?.chunks ?? []).slice(start, start + 3).map((c) => ({ chunkId: c.id, title: c.title, content: c.content, page: c.pageStart }));
+    return { kind: 'doc', documentId: doc?.id ?? null, documentName: doc?.name ?? '演示文档', pages, requirePages: pages.length };
+  }
+  if (tp.type === 'quiz') {
+    const items = quizQuestionsFor(db, tp).map((q) => ({ questionId: q.id, stem: q.stem, type: q.type, options: q.options }));
+    return { kind: 'quiz', items, requireAll: true };
+  }
+  return { kind: 'homework', prompt: tp.description, requireChars: 30 };
+}
+function gradeQuiz(db: ReturnType<typeof getDb>, tp: TaskPoint, answers: Record<string, string>) {
+  const items = quizQuestionsFor(db, tp);
+  let correct = 0;
+  items.forEach((q) => {
+    const given = String(answers?.[q.id] ?? '').toUpperCase().split(',').map((x) => x.trim()).filter(Boolean).sort().join(',');
+    const right = q.answer.toUpperCase().split(',').map((x) => x.trim()).filter(Boolean).sort().join(',');
+    if (given === right) correct += 1;
+  });
+  return { correct, total: items.length, score: Math.round((correct / items.length) * 100) };
 }
 function progressOf(db: ReturnType<typeof getDb>, sid: string, tpid: string) {
   return db.progress.find((p) => p.studentId === sid && p.taskPointId === tpid);
@@ -59,7 +92,9 @@ export const designRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid && x.courseId === cid);
     if (!g) throw new MockError(404, 'NOT_FOUND', '图谱不存在');
-    return ok({ ...g, stats: statsOf(g), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const nodeIds = new Set(g.nodes.map((n) => n.id));
+    const references = db.taskPoints.filter((tp) => tp.courseId === cid && tp.generatedFromNodeId && nodeIds.has(tp.generatedFromNodeId)).map((tp) => ({ taskPointId: tp.id, name: tp.name, nodeId: tp.generatedFromNodeId }));
+    return ok({ ...g, stats: statsOf(g), references, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
     requireTeacher(ctx); const { db } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid);
@@ -67,6 +102,12 @@ export const designRoutes: Route[] = [
     const nodes = ctx.body?.nodes ?? g.nodes; const edges = ctx.body?.edges ?? g.edges;
     const err = validateGraph(nodes, edges);
     if (err) throw new MockError(422, 'VALIDATION_FAILED', err);
+    const nodeIds = new Set(nodes.map((n: GraphNode) => n.id));
+    const danglingParent = nodes.find((n: GraphNode) => n.parentId && !nodeIds.has(n.parentId));
+    if (danglingParent) throw new MockError(422, 'VALIDATION_FAILED', `节点 ${danglingParent.id} 的父节点不存在，请先迁移子节点`);
+    const removed = g.nodes.filter((n) => !nodeIds.has(n.id)).map((n) => n.id);
+    const referenced = db.taskPoints.filter((tp) => tp.courseId === g.courseId && tp.generatedFromNodeId && removed.includes(tp.generatedFromNodeId));
+    if (referenced.length) throw new MockError(422, 'NODE_REFERENCED', `节点被 ${referenced.length} 个任务点引用（${referenced.slice(0, 3).map((t) => t.id).join('、')}），请先迁移或解除引用`, { references: referenced.map((t) => ({ taskPointId: t.id, name: t.name, nodeId: t.generatedFromNodeId })) });
     if (ctx.body?.version != null && Number(ctx.body.version) !== g.version) throw new MockError(409, 'STALE_VERSION', '图谱已被其他页面修改，请刷新后重试');
     const next = { ...g, name: ctx.body?.name ?? g.name, nodes, edges, form: ctx.body?.form ?? g.form, version: g.version + 1, updatedAt: new Date().toISOString() };
     patchItem('graphs', g.id, next, { actor: ctx.session?.userId ?? 'unknown', action: '保存图谱', detail: next.name });
@@ -134,70 +175,72 @@ export const designRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/competency/tree', handler: (ctx) => {
     const { db, cid } = courseOf(ctx);
     const groups = db.jobGroups.filter((x) => x.courseId === cid).map((jg) => ({ ...jg, jobs: db.jobs.filter((j) => j.jobGroupId === jg.id).map((j) => ({ ...j, projects: db.projects.filter((p) => p.jobId === j.id).map((p) => ({ ...p, tasks: db.tasks.filter((t) => t.projectId === p.id).map((t) => ({ ...t, taskPoints: db.taskPoints.filter((tp) => tp.taskId === t.id) })) })) })) }));
-    const typeCounts = db.taskPoints.reduce((acc, tp) => { acc[tp.type] = (acc[tp.type] ?? 0) + 1; return acc; }, {} as Record<string, number>);
-    return ok({ groups, counts: { jobGroups: db.jobGroups.length, jobs: db.jobs.length, projects: db.projects.length, tasks: db.tasks.length, taskPoints: db.taskPoints.length, types: typeCounts }, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const courseTps = db.taskPoints.filter((tp) => tp.courseId === cid); const courseProjects = db.projects.filter((p) => p.courseId === cid); const courseTasks = db.tasks.filter((t) => t.courseId === cid);
+    const typeCounts = courseTps.reduce((acc, tp) => { acc[tp.type] = (acc[tp.type] ?? 0) + 1; return acc; }, {} as Record<string, number>);
+    return ok({ groups, counts: { jobGroups: db.jobGroups.filter((x) => x.courseId === cid).length, jobs: db.jobs.filter((j) => j.courseId === cid).length, projects: courseProjects.length, tasks: courseTasks.length, taskPoints: courseTps.length, types: typeCounts }, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/projects/:pid', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid); if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid); if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
     const key = String(ctx.body?.projectKey ?? p.projectKey).trim(); if (!key) throw new MockError(422, 'VALIDATION_FAILED', 'projectKey 不能为空');
     return ok(patchItem('projects', p.id, { name: ctx.body?.name ?? p.name, projectKey: key, description: ctx.body?.description ?? p.description }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑项目', detail: p.id }));
   }},
   { method: 'PUT', pattern: '/courses/:cid/tasks/:tid', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid); if (!t) throw new MockError(404, 'NOT_FOUND', '任务不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid && x.courseId === cid); if (!t) throw new MockError(404, 'NOT_FOUND', '任务不存在');
     return ok(patchItem('tasks', t.id, { name: ctx.body?.name ?? t.name, description: ctx.body?.description ?? t.description }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑任务', detail: t.id }));
   }},
   { method: 'GET', pattern: '/courses/:cid/projects/:pid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid);
+    const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid);
     if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
     return ok({ ...p, tasks: db.tasks.filter((t) => t.projectId === p.id).map((t) => ({ ...t, taskPointCount: db.taskPoints.filter((tp) => tp.taskId === t.id).length })), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'GET', pattern: '/courses/:cid/tasks/:tid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid);
+    const { db, cid } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid && x.courseId === cid);
     if (!t) throw new MockError(404, 'NOT_FOUND', '任务不存在');
     return ok({ ...t, project: db.projects.find((p) => p.id === t.projectId), taskPoints: db.taskPoints.filter((tp) => tp.taskId === t.id), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid);
+    const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
     const session = requireSession(ctx); const sid = session.role === 'student' ? session.studentId : String(ctx.query.studentId ?? 'STU-01');
-    const incoming = db.taskGroups.find((g) => g.taskPointIds.includes(tp.id));
+    const incoming = db.taskGroups.find((g) => g.courseId === cid && g.taskPointIds.includes(tp.id));
     const gate = incoming ? gateStatusFor(db, sid ?? 'STU-01', incoming.id) : null;
     const locked = session.role === 'student' && gate ? gate.locked : false;
-    return ok({ ...tp, resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null });
+    const learning = locked ? null : learningFor(db, tp);
+    return ok({ ...tp, resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), learning, rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null, materializedScore: db.scores.find((s) => s.studentId === sid && s.taskPointId === tp.id)?.score ?? null });
   }},
   { method: 'PUT', pattern: '/courses/:cid/taskpoints/:tpid', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid);
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
     const patch: Record<string, unknown> = {};
     ['name','description','type','elective','tierTag','durationSec','effectiveDurationSec','resourceId'].forEach((k) => { if (ctx.body?.[k] !== undefined) patch[k] = ctx.body[k]; });
     const next = patchItem('taskPoints', tp.id, patch, { actor: ctx.session?.userId ?? 'unknown', action: '编辑任务点', detail: tp.id });
     return ok(next);
   }},
   { method: 'PUT', pattern: '/courses/:cid/taskpoints/:tpid/elective', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid);
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
     const next = patchItem('taskPoints', tp.id, { elective: !!ctx.body?.elective }, { actor: ctx.session?.userId ?? 'unknown', action: '切换选学', detail: `${tp.id} elective=${!!ctx.body?.elective}` });
-    return ok({ taskPoint: next, summary: gateSummary(db) });
+    return ok({ taskPoint: next, summary: gateSummary(db, cid) });
   }},
   { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid/chain', handler: (ctx) => {
-    const { db } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid);
+    const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
     return ok({ taskPoint: tp, node: db.graphs[0]?.nodes.find((n) => n.id === tp.generatedFromNodeId) ?? null, kp: db.kps.find((k) => k.id === tp.sourceKpId) ?? null, resource: db.resources.find((r) => r.id === tp.resourceId) ?? null, records: db.records.filter((r) => r.taskPointId === tp.id).length, scores: db.scores.filter((s) => s.taskPointId === tp.id).length });
   }},
   // Rules
   { method: 'GET', pattern: '/courses/:cid/task-groups', handler: (ctx) => {
-    const { db } = courseOf(ctx); const sid = ctx.session?.role === 'student' ? ctx.session.studentId ?? 'STU-01' : String(ctx.query.studentId ?? 'STU-01');
-    const groups = db.taskGroups.map((g) => ({ ...g, status: gateStatusFor(db, sid, g.id), taskPoints: db.taskPoints.filter((tp) => g.taskPointIds.includes(tp.id)), completedCount: db.taskPoints.filter((tp) => g.taskPointIds.includes(tp.id) && !tp.elective && progressOf(db, sid, tp.id)?.status === 'completed').length, totalCount: db.taskPoints.filter((tp) => g.taskPointIds.includes(tp.id) && !tp.elective).length }));
-    return ok({ groups, gates: db.gates, summary: gateSummary(db), studentId: sid, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const { db, cid } = courseOf(ctx); const sid = ctx.session?.role === 'student' ? ctx.session.studentId ?? 'STU-01' : String(ctx.query.studentId ?? 'STU-01');
+    const groups = db.taskGroups.filter((g) => g.courseId === cid).map((g) => ({ ...g, status: gateStatusFor(db, sid, g.id), taskPoints: db.taskPoints.filter((tp) => g.taskPointIds.includes(tp.id)), completedCount: db.taskPoints.filter((tp) => g.taskPointIds.includes(tp.id) && !tp.elective && progressOf(db, sid, tp.id)?.status === 'completed').length, totalCount: db.taskPoints.filter((tp) => g.taskPointIds.includes(tp.id) && !tp.elective).length }));
+    return ok({ groups, gates: db.gates.filter((g) => g.courseId === cid), summary: gateSummary(db, cid), studentId: sid, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/task-groups/:gid/gate', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const gate = db.gates.find((g) => g.fromGroupId === ctx.params.gid || g.id === ctx.params.gid);
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const gate = db.gates.find((g) => g.courseId === cid && (g.fromGroupId === ctx.params.gid || g.id === ctx.params.gid));
     if (!gate) throw new MockError(404, 'NOT_FOUND', '门禁规则不存在');
     const rate = num(ctx.body?.requiredCompletionRate, gate.requiredCompletionRate); const avg = num(ctx.body?.requiredAvgScore, gate.requiredAvgScore);
     if (rate < 0 || rate > 1) throw new MockError(422, 'VALIDATION_FAILED', '完成率必须在 0–1 之间');
     if (avg < 0 || avg > 100) throw new MockError(422, 'VALIDATION_FAILED', '平均分必须在 0–100 之间');
     const next = patchItem('gates', gate.id, { requiredCompletionRate: rate, requiredAvgScore: avg, enabled: ctx.body?.enabled ?? gate.enabled }, { actor: ctx.session?.userId ?? 'unknown', action: '保存门禁规则', detail: gate.id });
-    return ok({ gate: next, summary: gateSummary(db) });
+    return ok({ gate: next, summary: gateSummary(db, cid) });
   }},
-  { method: 'GET', pattern: '/courses/:cid/tiers', handler: (ctx) => { const { db } = courseOf(ctx); return ok({ tiers: db.tiers.map((t) => ({ ...t, taskPoints: db.taskPoints.filter((tp) => t.taskPointIds.includes(tp.id)) })), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' }); }},
+  { method: 'GET', pattern: '/courses/:cid/tiers', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok({ tiers: db.tiers.filter((t) => t.courseId === cid).map((t) => ({ ...t, taskPoints: db.taskPoints.filter((tp) => tp.courseId === cid && t.taskPointIds.includes(tp.id)) })), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' }); }},
   { method: 'PUT', pattern: '/courses/:cid/tiers', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const incoming = (ctx.body?.tiers ?? []) as any[];
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const incoming = (ctx.body?.tiers ?? []) as any[];
     const err = validateTiers(incoming.map((t) => ({ minScore: Number(t.minScore), maxScore: Number(t.maxScore) })));
     if (err) throw new MockError(422, 'VALIDATION_FAILED', err);
     const next = incoming.map((t, i) => ({ ...db.tiers.find((x) => x.id === t.id) ?? { courseId: ctx.params.cid, enabled: true }, id: t.id ?? `TIER-${i + 1}`, name: t.name ?? `分层 ${i + 1}`, minScore: Number(t.minScore), maxScore: Number(t.maxScore), taskPointIds: t.taskPointIds ?? [], enabled: t.enabled ?? true }));
@@ -205,10 +248,10 @@ export const designRoutes: Route[] = [
     return ok({ tiers: next });
   }},
   { method: 'GET', pattern: '/courses/:cid/learning-path/:sid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const sid = ctx.params.sid; studentSelf(ctx, sid);
+    const { db, cid } = courseOf(ctx); const sid = ctx.params.sid; studentSelf(ctx, sid);
     const student = db.students.find((s) => s.id === sid); if (!student) throw new MockError(404, 'NOT_FOUND', '学生不存在');
     const tier = resolveTier(db, student.overallScore);
-    const list = db.taskPoints.map((tp) => {
+    const list = db.taskPoints.filter((tp) => tp.courseId === cid).map((tp) => {
       const group = db.taskGroups.find((g) => g.taskPointIds.includes(tp.id));
       const gate = group ? gateStatusFor(db, sid, group.id) : { locked: false, notice: '' };
       return { ...tp, progress: progressOf(db, sid, tp.id) ?? null, groupId: group?.id ?? null, locked: !!gate.locked, lockReason: gate.locked ? gate.notice : null, inTier: tier.taskSet.includes(tp.id) };
@@ -223,25 +266,55 @@ export const designRoutes: Route[] = [
   { method: 'POST', pattern: '/courses/:cid/progress', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
     if (s.role !== 'student') throw new MockError(403, 'PREVIEW_READONLY', '教师预览不产生学习记录；请使用学生账号完成');
-    const tp = tpOf(db, String(ctx.body?.taskPointId ?? ctx.body?.tpid ?? '')); const sid = s.studentId as string;
-    const group = db.taskGroups.find((g) => g.taskPointIds.includes(tp.id));
+    const tp = tpOf(db, String(ctx.body?.taskPointId ?? ctx.body?.tpid ?? ''), cid); const sid = s.studentId as string;
+    const group = db.taskGroups.find((g) => g.courseId === cid && g.taskPointIds.includes(tp.id));
     if (group) { const gate = gateStatusFor(db, sid, group.id); if (gate.locked) throw new MockError(403, 'TASKPOINT_LOCKED', gate.notice ?? '任务点未解锁', gate); }
+    let score: number; let learningEvidence: Record<string, unknown>;
+    if (tp.type === 'video') {
+      const asset = db.videoAssets.find((a) => a.taskPointId === tp.id);
+      const effective = asset ? Math.max(0, asset.endSec - asset.startSec) : tp.effectiveDurationSec;
+      const required = Math.ceil(effective * 0.8);
+      const watched = Math.max(0, Math.min(Number(ctx.body?.watchedSec ?? 0), asset?.durationSec ?? tp.durationSec));
+      if (watched < required) throw new MockError(422, 'LEARNING_INCOMPLETE', `视频学习未完成：需观看至少 ${required} 秒（当前 ${Math.floor(watched)} 秒）`, { required, watched });
+      score = Math.min(100, Math.round(60 + 40 * Math.min(1, watched / Math.max(1, effective))));
+      learningEvidence = { watchedSec: Math.floor(watched), requiredSec: required, videoVersionId: asset?.currentVersionId ?? null };
+    } else if (tp.type === 'doc') {
+      const learning = learningFor(db, tp) as { pages: unknown[]; requirePages: number; documentId: string | null };
+      const readPages = Number(ctx.body?.readPages ?? 0);
+      if (readPages < learning.requirePages) throw new MockError(422, 'LEARNING_INCOMPLETE', `文档学习未完成：需阅读全部 ${learning.requirePages} 页（当前 ${readPages} 页）`, { requiredPages: learning.requirePages, readPages });
+      score = 100; learningEvidence = { readPages, documentId: learning.documentId };
+    } else if (tp.type === 'quiz') {
+      const graded = gradeQuiz(db, tp, (ctx.body?.answers ?? {}) as Record<string, string>);
+      if (Object.keys(ctx.body?.answers ?? {}).length < graded.total) throw new MockError(422, 'LEARNING_INCOMPLETE', `测验未完成：需作答全部 ${graded.total} 题`, { required: graded.total, answered: Object.keys(ctx.body?.answers ?? {}).length });
+      score = graded.score; learningEvidence = { correct: graded.correct, total: graded.total, answers: ctx.body.answers };
+    } else {
+      const submission = String(ctx.body?.submission ?? '').trim();
+      if (submission.length < 30) throw new MockError(422, 'LEARNING_INCOMPLETE', '作业提交内容过短：至少 30 字', { minChars: 30, chars: submission.length });
+      score = Math.min(100, 80 + Math.floor(submission.length / 20)); learningEvidence = { submissionChars: submission.length };
+    }
     const existing = db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id);
     const now = new Date().toISOString();
-    if (existing) {
-      if (existing.status !== 'completed') patchItem('progress', existing.id, { status: 'completed', updatedAt: now });
-    } else {
-      const p: Progress = { id: `PRG-${sid}-${tp.id}`, courseId: cid, studentId: sid, taskPointId: tp.id, status: 'completed', score: tp.type === 'video' || tp.type === 'quiz' ? 85 : null, maxScore: 100, updatedAt: now };
+    if (existing) patchItem('progress', existing.id, { status: 'completed', score, updatedAt: now });
+    else {
+      const p: Progress = { id: `PRG-${sid}-${tp.id}`, courseId: cid, studentId: sid, taskPointId: tp.id, status: 'completed', score, maxScore: 100, updatedAt: now };
       createItem('progress', p, { actor: s.userId, action: '完成任务点', detail: tp.id });
     }
-    const rec: LearningRecord = { id: `REC-${Date.now().toString(36)}`, courseId: cid, studentId: sid, taskPointId: tp.id, event: 'completed', at: now, positionSec: tp.type === 'video' ? tp.effectiveDurationSec : null, videoVersionId: tp.id === 'TP-001' ? 'VV-001' : null, source: 'student_action' };
+    const rec: LearningRecord = { id: `REC-${Date.now().toString(36)}`, courseId: cid, studentId: sid, taskPointId: tp.id, event: 'completed', at: now, positionSec: tp.type === 'video' ? Number(learningEvidence.watchedSec ?? 0) : null, videoVersionId: String(learningEvidence.videoVersionId ?? '') || null, source: 'student_action' };
     createItem('records', rec, { actor: s.userId, action: '学习记录', detail: tp.id });
-    if ((tp.type === 'video' || tp.type === 'quiz') && !db.scores.some((x) => x.studentId === sid && x.taskPointId === tp.id)) {
-      const sc: Score = { id: `SCORE-${sid}-${tp.id}`, courseId: cid, studentId: sid, taskPointId: tp.id, score: 85, maxScore: 100, gradedAt: now };
+    const existingScore = db.scores.find((x) => x.studentId === sid && x.taskPointId === tp.id);
+    if (existingScore) patchItem('scores', existingScore.id, { score, gradedAt: now }, { actor: s.userId, action: '成绩更新', detail: tp.id });
+    else {
+      const sc: Score = { id: `SCORE-${sid}-${tp.id}`, courseId: cid, studentId: sid, taskPointId: tp.id, score, maxScore: 100, gradedAt: now };
       createItem('scores', sc, { actor: s.userId, action: '成绩生成', detail: tp.id });
     }
-    const gates = db.taskGroups.map((g) => gateStatusFor(db, sid, g.id));
-    return ok({ progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id), gates, taskPoint: tp, chain: { studentId: sid, taskPointId: tp.id, kpId: tp.sourceKpId } });
+    const live = getDb();
+    const studentOverall = recomputeStudentScore(live, sid);
+    const student = live.students.find((st) => st.id === sid);
+    if (student) patchItem('students', student.id, { overallScore: student.overallScore, completionRate: student.completionRate, band: student.band }, { actor: s.userId, action: '综合成绩复算', detail: `${sid} → ${student.overallScore}` });
+    const liveAfter = getDb();
+    const overviewSnapshot = { avgScore: liveAfter.students.length ? Math.round((liveAfter.students.reduce((sum, st) => sum + st.overallScore, 0) / liveAfter.students.length) * 10) / 10 : 0, warnings: liveAfter.students.filter((st) => st.overallScore < Number((liveAfter.meta as any).warningThreshold ?? 60)).length };
+    const gates = liveAfter.taskGroups.filter((g) => g.courseId === cid).map((g) => gateStatusFor(liveAfter, sid, g.id));
+    return ok({ progress: liveAfter.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id), score, studentOverall, overview: overviewSnapshot, gates, taskPoint: tp, learning: learningEvidence, chain: { studentId: sid, taskPointId: tp.id, kpId: tp.sourceKpId } });
   }},
   // Portal / exhibition
   { method: 'GET', pattern: '/courses/:cid/portal', handler: (ctx) => {

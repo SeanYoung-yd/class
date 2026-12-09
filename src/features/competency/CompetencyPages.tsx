@@ -30,9 +30,10 @@ export function CompetencyPage() {
           {g.jobs.map((job: any) => <div key={job.id} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
             <div className="between"><b>{job.name}</b><span className="mono caption">{job.id}</span></div>
             {job.projects.map((p: any) => <div key={p.id} style={{ marginTop: 10, borderLeft: '3px solid var(--color-primary)', paddingLeft: 12 }}>
-              <button className="between" style={{ width: '100%', border: 0, background: 'transparent', padding: '4px 0', textAlign: 'left' }} onClick={() => setOpen((s) => ({ ...s, [p.id]: !s[p.id] }))}>
-                <span><b>{p.name}</b> <span className="mono caption">{p.id} · {p.projectKey}</span></span><span className="caption">{p.tasks.length} 任务 {open[p.id] ? '▾' : '▸'}</span>
-              </button>
+              <div className="between" style={{ width: '100%', padding: '4px 0' }}>
+                <span><Link to={`/c/${cid}/design/competency/projects/${p.id}`} style={{ fontWeight: 600 }}>{p.name}</Link> <span className="mono caption">{p.id} · {p.projectKey}</span></span>
+                <button className="btn btn-sm" aria-expanded={!!open[p.id]} onClick={() => setOpen((s) => ({ ...s, [p.id]: !s[p.id] }))}>{open[p.id] ? '收起任务' : `展开 ${p.tasks.length} 个任务`} {open[p.id] ? '▾' : '▸'}</button>
+              </div>
               {open[p.id] && <div className="stack" style={{ gap: 6, marginTop: 4 }}>
                 {p.tasks.map((t: any) => <div key={t.id} style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '8px 10px' }}>
                   <div className="between"><Link to={`/c/${cid}/design/competency/tasks/${t.id}`} style={{ fontWeight: 600 }}>{t.name}</Link><span className="mono caption">{t.id}</span></div>
@@ -117,16 +118,84 @@ export function TaskPointPage() {
   const chain = useQuery({ queryKey: ['tp-chain', cid, tpid], queryFn: () => api.competency.chain(cid, tpid) });
   const { run, busy, error } = useAsyncAction();
   const [name, setName] = useState(''); const [elective, setElective] = useState(false);
+  const [watchedSec, setWatchedSec] = useState(0); const [playing, setPlaying] = useState(false);
+  const [readPages, setReadPages] = useState(0); const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [submission, setSubmission] = useState(''); const [lastResult, setLastResult] = useState<any>(null);
   useEffect(() => { if (q.data) { setName(q.data.name); setElective(q.data.elective); } }, [q.data]);
+  useEffect(() => { setWatchedSec(0); setPlaying(false); setReadPages(0); setAnswers({}); setSubmission(''); setLastResult(null); }, [tpid]);
+  useEffect(() => {
+    if (!playing || !q.data?.learning || q.data.learning.kind !== 'video') return;
+    const duration = Number(q.data.learning.durationSec ?? q.data.durationSec ?? 600);
+    const step = Math.max(5, Math.round(duration / 36));
+    const timer = setInterval(() => setWatchedSec((v) => { const next = Math.min(duration, v + step); if (next >= duration) setPlaying(false); return next; }), 400);
+    return () => clearInterval(timer);
+  }, [playing, q.data]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data; const isStudent = user?.role === 'student'; const locked = d.locked;
+  const learning = d.learning;
+  const ready = (() => {
+    if (!learning) return false;
+    if (learning.kind === 'video') return watchedSec >= Number(learning.requireWatchSec ?? 0);
+    if (learning.kind === 'doc') return readPages >= Number(learning.requirePages ?? 0);
+    if (learning.kind === 'quiz') return learning.items.every((it: any) => !!(answers[it.questionId] ?? '').trim());
+    return submission.trim().length >= Number(learning.requireChars ?? 30);
+  })();
+  async function complete() {
+    if (!learning || !ready) return;
+    const evidence = learning.kind === 'video' ? { watchedSec } : learning.kind === 'doc' ? { readPages } : learning.kind === 'quiz' ? { answers } : { submission };
+    const r = await run(() => api.rules.complete(cid, tpid, evidence), '学习完成，成绩与看板已同步');
+    if (r) { setLastResult(r); q.refetch(); chain.refetch(); }
+  }
+  function toggleAnswer(questionId: string, letter: string, multiple: boolean) {
+    setAnswers((a) => {
+      if (!multiple) return { ...a, [questionId]: letter };
+      const current = (a[questionId] ?? '').split(',').filter(Boolean);
+      const next = current.includes(letter) ? current.filter((x) => x !== letter) : [...current, letter].sort();
+      return { ...a, [questionId]: next.join(',') };
+    });
+  }
   return <div>
     <PageHeader eyebrow="岗位能力图谱 · 任务点" title={d.name} id={tpid} sub={`${TYPE_NAME[d.type]} · ${d.durationSec}s · 有效时长 ${d.effectiveDurationSec}s · ${isStudent ? '学习态' : '建设态'}`} actions={<><span className={cx('tag', d.status === 'published' ? 'green' : 'gray')}>{d.status}</span>{d.elective && <span className="tag orange">选学</span>}<Link className="btn" to={`/c/${cid}/design/competency/tasks/${d.taskId}`}>返回任务</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    {locked && <div className="notice warn" style={{ marginBottom: 12 }}><b>任务点锁定：</b>{locked.notice ?? '需完成前置任务点'}；当前 {locked.completed}/{locked.total}。锁定状态下不返回资源内容。</div>}
+    {locked && <div className="notice warn" style={{ marginBottom: 12 }}><b>任务点锁定：</b>{locked.notice ?? '需完成前置任务点'}；当前 {locked.completed}/{locked.total}。锁定状态下不返回学习内容。</div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
       <div className="stack">
+        {isStudent && <Card title="学习内容" meta={locked ? '锁定：不展示内容' : '按任务点类型呈现；完成学习动作后才可提交'}>
+          {locked ? <StateView kind="locked" description={locked.notice} /> : !learning ? <StateView kind="empty" title="未绑定学习内容" description="请联系教师绑定资源后再学习。" /> : <>
+            {learning.kind === 'video' && <div className="stack">
+              <div style={{ background: '#0F233A', color: '#D6E4F2', borderRadius: 8, padding: 18 }}>
+                <div className="between"><b>{learning.title}</b><span className="tag blue">演示播放器</span></div>
+                <div style={{ marginTop: 10, height: 8, background: 'rgba(255,255,255,.18)', borderRadius: 4 }}><div style={{ width: `${Math.min(100, (watchedSec / Math.max(1, learning.durationSec)) * 100)}%`, height: '100%', background: '#C9A227', borderRadius: 4 }} /></div>
+                <div className="between" style={{ marginTop: 6, fontSize: 11.5 }}><span>{formatClock(watchedSec)} / {formatClock(learning.durationSec)}</span><span>需观看 ≥ {formatClock(learning.requireWatchSec)}</span></div>
+              </div>
+              <div className="row"><button className="btn btn-primary" onClick={() => setPlaying((v) => !v)}>{playing ? '暂停' : watchedSec >= learning.durationSec ? '重新播放' : '播放'}</button><button className="btn" onClick={() => { setWatchedSec(0); setPlaying(false); }}>重置进度</button><span className="caption">播放进度由页面计时模拟；未达到 80% 无法提交完成。</span></div>
+              <div className="notice">片段范围 {learning.startSec}–{learning.endSec} 秒；有效时长 {learning.effectiveDurationSec} 秒。分数按实际观看进度计算（60–100）。</div>
+            </div>}
+            {learning.kind === 'doc' && <div className="stack">
+              <div className="between"><b>{learning.documentName}</b><span className="tag blue">共 {learning.pages.length} 页需阅读</span></div>
+              {learning.pages.map((page: any, i: number) => <article key={page.chunkId} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12, background: i < readPages ? '#F4FAF6' : '#fff' }}>
+                <div className="between"><b style={{ fontSize: 13 }}>{page.title}</b><span className="caption">第 {page.page} 页 · {i < readPages ? '已读' : '未读'}</span></div>
+                <p style={{ marginTop: 8, fontSize: 13, lineHeight: 1.8 }}>{page.content}</p>
+                {i === readPages && <button className="btn btn-sm" onClick={() => setReadPages(i + 1)}>标记本页已读</button>}
+              </article>)}
+              <div className="notice">阅读进度 {readPages}/{learning.requirePages} 页；全部阅读后才可提交完成。</div>
+            </div>}
+            {learning.kind === 'quiz' && <div className="stack">
+              <div className="between"><b>章节测验</b><span className="tag blue">{learning.items.length} 题 · 全部作答后可提交</span></div>
+              {learning.items.map((it: any) => <div key={it.questionId} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
+                <div className="between"><b style={{ fontSize: 13 }}>{it.stem}</b><span className="tag">{it.type === 'single' ? '单选' : it.type === 'multiple' ? '多选' : '判断'}</span></div>
+                <div className="row" style={{ marginTop: 8 }}>{it.options.map((o: string, i: number) => { const letter = String.fromCharCode(65 + i); const selected = (answers[it.questionId] ?? '').split(',').includes(letter); return <label key={letter} className="check"><input type={it.type === 'multiple' ? 'checkbox' : 'radio'} name={it.questionId} checked={selected} onChange={() => toggleAnswer(it.questionId, letter, it.type === 'multiple')} />{letter}. {o}</label>; })}</div>
+              </div>)}
+              <div className="caption">已作答 {learning.items.filter((it: any) => answers[it.questionId]).length}/{learning.items.length} 题；成绩由服务端按标准答案计算，不由“点击完成”固定给分。</div>
+            </div>}
+            {learning.kind === 'homework' && <div className="stack">
+              <div className="notice">作业要求：{learning.prompt}</div>
+              <Field label={`提交内容（至少 ${learning.requireChars} 字）`}><textarea className="textarea" style={{ minHeight: 140 }} value={submission} onChange={(e) => setSubmission(e.target.value)} placeholder="请结合课堂内容提交作业正文（演示评分，不真实提交到外部系统）" /></Field>
+              <div className="caption">已输入 {submission.trim().length} 字；提交后按完整度生成演示分数。</div>
+            </div>}
+          </>}
+        </Card>}
         <Card title="基本信息">
           <div className="grid grid-3" style={{ gap: 10 }}>
             <div><div className="caption">任务点 ID</div><div className="mono">{d.id}</div></div>
@@ -150,16 +219,19 @@ export function TaskPointPage() {
             <div><div className="caption">图谱节点</div><div className="mono">{chain.data?.node?.id ?? d.generatedFromNodeId ?? '—'}</div></div>
             <div><div className="caption">学习记录 / 成绩</div><div>{chain.data?.records ?? 0} / {chain.data?.scores ?? 0}</div></div>
           </div>
-          <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn" to={`/c/${cid}/design/graph/G-001`}>打开图谱</Link><Link className="btn" to={`/c/${cid}/content/media/video/${d.type === 'video' ? d.id : 'TP-001'}`}>视频/记录</Link></div>
+          <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn" to={`/c/${cid}/design/graph/G-001`}>打开图谱</Link>{!isStudent && <Link className="btn" to={`/c/${cid}/content/media/video/${d.type === 'video' ? d.id : 'TP-001'}`}>视频/记录</Link>}</div>
         </Card>
       </div>
       <div className="stack">
         <Card title={isStudent ? '学习与完成' : '教师编辑'}>
           {isStudent ? <>
             <div className="rp-stat"><span>我的进度</span><b>{d.progress?.status === 'completed' ? '已完成' : d.progress?.status ?? '未开始'}</b></div>
-            <div className="rp-stat"><span>状态</span><b>{locked ? '锁定' : '可学习'}</b></div>
-            <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy || !!locked || d.progress?.status === 'completed'} onClick={() => run(() => api.rules.complete(cid, tpid), '已完成任务点，记录与成绩已生成')}>{d.progress?.status === 'completed' ? '已完成' : locked ? '未解锁' : busy ? '提交中…' : '标记完成'}</button>
-            <div className="caption" style={{ marginTop: 8 }}>完成后生成 LearningRecord，视频/测验生成成绩，并刷新看板与闯关。</div>
+            <div className="rp-stat"><span>我的成绩</span><b>{d.materializedScore ?? lastResult?.score ?? '未生成'}</b></div>
+            <div className="rp-stat"><span>完成条件</span><b>{ready ? '已满足' : '未满足'}</b></div>
+            <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy || !!locked || !ready || d.progress?.status === 'completed'} onClick={complete}>{d.progress?.status === 'completed' ? '已完成' : locked ? '未解锁' : !ready ? '请先完成学习动作' : busy ? '提交中…' : '提交并生成成绩'}</button>
+            <div className="caption" style={{ marginTop: 8 }}>{learning?.kind === 'video' ? '需观看 ≥ 80% 才能提交；成绩按观看进度计算。' : learning?.kind === 'doc' ? '需阅读全部页面；成绩按阅读完成计入。' : learning?.kind === 'quiz' ? '需作答全部题目；成绩按正确率计算。' : '需提交 ≥ 30 字作业；成绩按完整度计算。'}提交后写入学习记录、成绩，并同步班级看板与分层。</div>
+            {lastResult && <div className="notice success" style={{ marginTop: 10 }}>本次得分 <b>{lastResult.score}</b>；学生综合成绩 <b>{lastResult.studentOverall}</b>；班级平均分 <b>{lastResult.overview?.avgScore}</b>；预警人数 <b>{lastResult.overview?.warnings}</b>。<div className="caption" style={{ marginTop: 4 }}>成绩、看板、分层与预警同源更新；可到学情看板核对。</div></div>}
+            {d.progress && <div className="caption" style={{ marginTop: 6 }}>最近更新：{d.progress.updatedAt?.slice(0, 19).replace('T', ' ')}</div>}
           </> : <>
             <Field label="任务点名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={elective} onChange={(e) => setElective(e.target.checked)} />选学（不计入完成率分母）</label>
@@ -167,8 +239,13 @@ export function TaskPointPage() {
             <div className="notice" style={{ marginTop: 10 }}>教师预览学生学习态不写记录；请使用 STU-01/STU-02 完成学习。</div>
           </>}
         </Card>
-        <Card title="演示落点"><div className="caption">AC-14 学生落点 / AC-47 节点反查 / AC-48 资源规则绑定；锁定不返回资源。</div><div className="btn-row" style={{ marginTop: 8 }}><Link className="btn" to={`/c/${cid}/student/tasks`}>学生任务列表</Link></div></Card>
+        <Card title="演示落点"><div className="caption">AC-14 学生落点 / AC-47 节点反查 / AC-48 资源规则绑定 / AC-49 完成→成绩→看板。锁定不返回学习内容。</div><div className="btn-row" style={{ marginTop: 8 }}><Link className="btn" to={`/c/${cid}/student/tasks`}>学生任务列表</Link></div></Card>
       </div>
     </div>
   </div>;
+}
+
+function formatClock(sec: number) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }

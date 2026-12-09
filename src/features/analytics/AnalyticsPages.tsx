@@ -17,8 +17,9 @@ export function DashboardPage() {
   if (q.isLoading || w.isLoading) return <Loading />;
   if (q.isError || w.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
+  if (d.empty) return <div><PageHeader eyebrow="学习分析 · 非演示能力" title="学情看板" sub={`${scope} · ${range} 窗口内无学习活动`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} /><StateView kind="empty" title="当前筛选范围无数据" description="该时间窗口内没有学习记录或成绩；请切换时间范围，不显示误导性的 0 分。" /></div>;
   return <div>
-    <PageHeader eyebrow="学习分析 · 非演示能力" title="学情看板" sub="40 名学生 · 平均分/完成率/分布/薄弱项/预警；图表标注口径与时间范围；自定义维度与外部成绩导入。" actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} />
+    <PageHeader eyebrow="学习分析 · 非演示能力" title="学情看板" sub={`${d.studentCount} 名学生（${scope} · ${range}）· 平均分/完成率/分布/薄弱项/预警；筛选联动同一数据源。`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <FilterBar actions={<Link className="btn" to={`/c/${cid}/analytics/import`}>自定义维度/导入</Link>}>
       <Field label="范围"><select className="select" value={scope} onChange={(e) => setScope(e.target.value)}><option>班级</option><option>课程</option><option>分组</option></select></Field>
@@ -26,18 +27,18 @@ export function DashboardPage() {
       <span className="caption">口径：成绩为综合成绩；完成率 = 已完成必做任务点 / 必做任务点；不含选学。</span>
     </FilterBar>
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
-      <StatCard label="班级平均分" value={d.avgScore} unit="分" note="Σ综合成绩 ÷ 40" accent />
+      <StatCard label="平均分" value={d.avgScore} unit="分" note={`Σ综合成绩 ÷ ${d.studentCount}（${range}）`} accent />
       <StatCard label="任务完成率" value={d.completionRate} unit="%" note="不含选学 · 本次范围" />
-      <StatCard label="学生数" value={d.studentCount} unit="人" note="CLASS-01" />
+      <StatCard label="学生数" value={d.studentCount} unit="人" note={`${scope} · ${range}`} />
       <StatCard label="预警名单" value={d.warningCount} unit="人" note="阈值 < 60（可配）" />
     </div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
       <div className="stack">
-        <Card title="成绩分布" meta="口径：综合成绩 · 时间范围：本学期 · 人数" actions={<button className="btn btn-sm" onClick={() => setChartTable((v) => !v)}>{chartTable ? '图表' : '数据表'}</button>}>
+        <Card title="成绩分布" meta={`口径：综合成绩 · 范围：${scope} · 时间：${range} · 人数`} actions={<button className="btn btn-sm" onClick={() => setChartTable((v) => !v)}>{chartTable ? '图表' : '数据表'}</button>}>
           {chartTable ? <DataTable rows={d.distribution} rowKey={(r: any) => r.band} columns={[{ key: 'band', title: '分数段' }, { key: 'count', title: '人数', align: 'right' }]} /> : <MiniBars data={d.distribution.map((x: any) => ({ label: x.band, value: x.count, max: 16 }))} />}
-          <div className="chart-meta">样本 40 人；分布 2/6/12/14/6；图表非唯一信息载体（可切数据表）。</div>
+          <div className="chart-meta">样本 {d.studentCount} 人；分布 {d.distribution.map((x: any) => x.count).join("/")}；时间范围 {range}；图表非唯一信息载体（可切数据表）。</div>
         </Card>
-        <Card title="知识点薄弱项 Top 5" meta="关联题目得分率升序">
+        <Card title="知识点薄弱项 Top 5" meta={`范围 ${scope} · ${range} · 得分率升序`}>
           <div className="chart-fallback">{d.weakPoints.map((p: any) => <div className="meter-row" key={p.kpId}><span className="truncate" title={p.name}>{p.name}</span><div className="bar"><span style={{ width: `${p.rate}%`, background: p.rate < 62 ? '#C62828' : '#B26A00' }} /></div><span className="mono">{p.rate}%</span></div>)}</div>
           <div className="caption" style={{ marginTop: 8 }}>薄弱项由题目得分率聚合；点击学生档案可查看明细。</div>
         </Card>

@@ -71,7 +71,8 @@ export function StudentExamPage() {
   const paper = useQuery({ queryKey: ['student-exam-paper', cid, eid], queryFn: () => api.assessment.examPaper(cid, eid) });
   const { run, busy } = useAsyncAction();
   const [ip, setIp] = useState('10.24.8.36'); const [code, setCode] = useState('384915'); const [started, setStarted] = useState(false); const [submitted, setSubmitted] = useState(false);
-  const [answers, setAnswers] = useState<Record<string, string>>({}); const [remaining, setRemaining] = useState(90 * 60); const [msg, setMsg] = useState('');
+  const [answers, setAnswers] = useState<Record<string, string>>({}); const [remaining, setRemaining] = useState(90 * 60); const [msg, setMsg] = useState(''); const [clock, setClock] = useState('');
+  useEffect(() => { if (exam.data?.demoNow) setClock(exam.data.demoNow); }, [exam.data]);
   useEffect(() => { if (!started || submitted) return; const t = setInterval(() => setRemaining((r) => Math.max(0, r - 1)), 1000); return () => clearInterval(t); }, [started, submitted]);
   useEffect(() => { if (started && !submitted) { const on = () => { if (document.hidden) api.assessment.addEvent(cid, eid, { type: '切屏', detail: '页面隐藏（演示记录）' }).catch(() => {}); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); } }, [started, submitted, cid, eid]);
   if (exam.isLoading || paper.isLoading) return <Loading />;
@@ -79,16 +80,16 @@ export function StudentExamPage() {
   const e = exam.data; const p = paper.data;
   async function start() {
     setMsg('');
-    try { await api.assessment.start(cid, eid, { ip, accessCode: code }); setStarted(true); setMsg('IP 与考试码校验通过，开始计时。'); }
+    try { await api.assessment.start(cid, eid, { ip, accessCode: code, now: clock || e.demoNow }); setStarted(true); setMsg(`IP、考试码与考试时间窗校验通过（演示时钟 ${clockLabel(clock || e.demoNow)}），开始计时。`); }
     catch (err: any) { setMsg(`开考被拦截：${err.message}`); }
   }
   async function submit() { await run(() => api.assessment.addEvent(cid, eid, { type: '提交', detail: `已作答 ${Object.keys(answers).length}/${p.items.length} 题` }), '答卷已提交（只读）'); setSubmitted(true); }
   return <div>
     <PageHeader eyebrow="学生端 · 考试作答" title={e.name} id={eid} sub={`${e.durationMin} 分钟 · ${p.items.length} 题 · IP 白名单 + 考试码；提交后只读，重复提交幂等`} actions={<><DemoBadge type="演示考试" />{started && !submitted && <span className={cx('tag', remaining < 300 ? 'red' : 'blue')}>剩余 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>}</>} />
     {!started ? <Card title="开考校验">
-      <div className="grid grid-3"><Field label="来源 IP"><select className="select" value={ip} onChange={(ev) => setIp(ev.target.value)}><option value="10.24.8.36">10.24.8.36（允许）</option><option value="203.0.113.9">203.0.113.9（非允许）</option></select></Field><Field label="考试码"><input className="input" value={code} onChange={(ev) => setCode(ev.target.value)} /></Field><div className="field"><span className="field-label">操作</span><button className="btn btn-primary" onClick={start}>校验并开始</button></div></div>
+      <div className="grid grid-4"><Field label="来源 IP"><select className="select" value={ip} onChange={(ev) => setIp(ev.target.value)}><option value="10.24.8.36">10.24.8.36（允许）</option><option value="203.0.113.9">203.0.113.9（非允许）</option></select></Field><Field label="考试码"><input className="input" value={code} onChange={(ev) => setCode(ev.target.value)} /></Field><Field label="演示时钟" hint="用于演示未开始/已结束/码过期"><select className="select" value={clock} onChange={(ev) => setClock(ev.target.value)}><option value={e.demoNow}>演示时钟 {clockLabel(e.demoNow)}（进行中）</option><option value={new Date(new Date(e.demoNow).getTime() + 115 * 60000).toISOString()}>10:25（考试已结束）</option><option value={new Date(new Date(e.demoNow).getTime() + 183 * 60000).toISOString()}>11:33（考试码已过期）</option></select></Field><div className="field"><span className="field-label">操作</span><button className="btn btn-primary" onClick={start}>校验并开始</button></div></div>
       {msg && <div className={cx('notice', msg.includes('拦截') ? 'danger' : 'success')} style={{ marginTop: 10 }}>{msg}</div>}
-      <div className="caption" style={{ marginTop: 8 }}>非指定 IP 被拦截；考试码错误/过期提示；允许范围 {e.ipAllowlist.join(', ')}。</div>
+      <div className="caption" style={{ marginTop: 8 }}>非指定 IP 被拦截；错误/过期考试码与未开始/已结束均给出明确提示；允许范围 {e.ipAllowlist.join(', ')}。考试窗口 {clockLabel(e.startAt)}–{clockLabel(e.endAt)}，考试码至 {clockLabel(e.codeExpiresAt)}（截至写入时以考试详情为准）。</div>
     </Card> : <>
       {msg && <div className="notice success" style={{ marginBottom: 12 }}>{msg}</div>}
       {submitted && <div className="notice success" style={{ marginBottom: 12 }}>答卷已提交，页面只读。重复提交不会产生重复记录。</div>}
@@ -119,4 +120,9 @@ export function StudentPracticePage() {
     </Card>)}</div>
     <div style={{ marginTop: 12 }}><InfoNote>不显示他人对话/评分；实践场景为演示生成/预置模板，评分不构成真实考核结论。</InfoNote></div>
   </div>;
+}
+
+function clockLabel(iso?: string) {
+  if (!iso) return '—';
+  try { return new Date(iso).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false, hour: '2-digit', minute: '2-digit' }); } catch { return iso; }
 }

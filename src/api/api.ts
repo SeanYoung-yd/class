@@ -33,7 +33,7 @@ export const api = {
   },
   graphs: {
     list: (cid: string) => get<any[]>(`${c(cid)}/graphs`),
-    get: (cid: string, gid: string) => get<Graph & { stats: any; mode: string }>(`${c(cid)}/graphs/${gid}`),
+    get: (cid: string, gid: string) => get<Graph & { stats: any; mode: string; references: { taskPointId: string; name: string; nodeId: string }[] }>(`${c(cid)}/graphs/${gid}`),
     generate: (cid: string, body: any) => post<{ graph: Graph; summary: any; notice: string }>(`${c(cid)}/graphs/generate`, body),
     import: (cid: string, body: any) => post<{ graph: Graph; summary: any; imported: number }>(`${c(cid)}/graphs/import`, body),
     fromChapters: (cid: string) => post<{ graph: Graph; summary: any; linkedResources: number }>(`${c(cid)}/graphs/from-chapters`),
@@ -63,7 +63,7 @@ export const api = {
     saveTiers: (cid: string, tiers: any[]) => put<{ tiers: TierRule[] }>(`${c(cid)}/tiers`, { tiers }),
     learningPath: (cid: string, sid: string) => get<any>(`${c(cid)}/learning-path/${sid}`),
     groupStatus: (cid: string, gid: string, studentId?: string) => get<any>(`${c(cid)}/groups/${gid}/status`, { studentId }),
-    complete: (cid: string, taskPointId: string) => post<any>(`${c(cid)}/progress`, { taskPointId })
+    complete: (cid: string, taskPointId: string, evidence: Record<string, unknown> = {}) => post<any>(`${c(cid)}/progress`, { taskPointId, ...evidence })
   },
   portal: {
     get: (cid: string) => get<any>(`${c(cid)}/portal`),
@@ -99,6 +99,10 @@ export const api = {
     quizResponse: (cid: string, did: string, answer: string) => post<any>(`${c(cid)}/decks/${did}/quiz-responses`, { answer }),
     microcourses: (cid: string) => get<any>(`${c(cid)}/media/microcourses`),
     spec: (cid: string, id: string) => get<any>(`${c(cid)}/media/${id}/spec`),
+    docs: (cid: string) => get<any[]>(`${c(cid)}/media-docs`),
+    doc: (cid: string, mdid: string) => get<any>(`${c(cid)}/media-docs/${mdid}`),
+    createDoc: (cid: string, body: any) => post<any>(`${c(cid)}/media-docs`, body),
+    saveDoc: (cid: string, mdid: string, body: any) => put<any>(`${c(cid)}/media-docs/${mdid}`, body),
     recording: (cid: string, body: any) => post<any>(`${c(cid)}/media/recordings`, body)
   },
   video: {
@@ -126,10 +130,11 @@ export const api = {
     list: (cid: string) => get<PracticeScenario[]>(`${c(cid)}/practice/scenarios`),
     get: (cid: string, sid: string) => get<any>(`${c(cid)}/practice/scenarios/${sid}`),
     create: (cid: string, body: any) => post<PracticeScenario>(`${c(cid)}/practice/scenarios`, body),
-    dialog: (cid: string, sid: string, content: string, mode = 'text') => post<any>(`${c(cid)}/practice/scenarios/${sid}/dialogs`, { content, mode }),
+    dialog: (cid: string, sid: string, content: string, mode = 'text', contextTag?: string) => post<any>(`${c(cid)}/practice/scenarios/${sid}/dialogs`, { content, mode, contextTag }),
     finish: (cid: string, sid: string) => post<any>(`${c(cid)}/practice/scenarios/${sid}/finish`),
     saveLayout: (cid: string, sid: string, layout: any[]) => put<any>(`${c(cid)}/practice/scenarios/${sid}/layout`, { layout }),
     addInteractive: (cid: string, sid: string, body: any) => post<any>(`${c(cid)}/practice/scenarios/${sid}/interactive-tasks`, body),
+    submitInteractive: (cid: string, sid: string, iid: string, answer: string) => post<any>(`${c(cid)}/practice/scenarios/${sid}/interactive-tasks/${iid}/submit`, { answer }),
     assets: (cid: string, query?: Q) => get<any>(`${c(cid)}/practice/assets`, query)
   },
   assessment: {
@@ -151,6 +156,7 @@ export const api = {
     sheet: (cid: string, sheetId: string) => get<any>(`${c(cid)}/answer-sheets/${sheetId}`),
     grade: (cid: string, sheetId: string, body: any) => put<any>(`${c(cid)}/answer-sheets/${sheetId}/grade`, body),
     annotate: (cid: string, sheetId: string, body: any) => post<any>(`${c(cid)}/answer-sheets/${sheetId}/annotations`, body),
+    gradeQuestion: (cid: string, sheetId: string, qid: string, score: number, comment?: string) => put<any>(`${c(cid)}/answer-sheets/${sheetId}/answers/${qid}`, { score, comment }),
     deleteAnnotation: (cid: string, sheetId: string, aid: string) => del<any>(`${c(cid)}/answer-sheets/${sheetId}/annotations/${aid}`)
   },
   peer: {

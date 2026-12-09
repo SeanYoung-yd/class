@@ -94,6 +94,9 @@ export function GroupRulePage() {
 export function TiersPage() {
   const cid = useCid();
   const q = useQuery({ queryKey: ['tiers', cid], queryFn: () => api.rules.tiers(cid) });
+  const s1 = useQuery({ queryKey: ['student-profile', cid, 'STU-01'], queryFn: () => api.analytics.student(cid, 'STU-01') });
+  const s2 = useQuery({ queryKey: ['student-profile', cid, 'STU-02'], queryFn: () => api.analytics.student(cid, 'STU-02') });
+  const s31 = useQuery({ queryKey: ['student-profile', cid, 'STU-31'], queryFn: () => api.analytics.student(cid, 'STU-31') });
   const { run, busy, error } = useAsyncAction();
   const [tiers, setTiers] = useState<any[]>([]);
   useEffect(() => { if (q.data) setTiers(q.data.tiers.map((t) => ({ ...t, taskPointIds: [...t.taskPointIds] }))); }, [q.data]);
@@ -128,10 +131,8 @@ export function TiersPage() {
       <div><b>保存分层</b><div className="caption">校验区间不重叠、不留空档、覆盖到 100；集合引用必须存在。</div></div>
       <div className="btn-row"><Link className="btn" to={`/c/${cid}/design/tasks`}>取消</Link><button className="btn btn-primary" disabled={busy || !!validation} onClick={() => run(() => api.rules.saveTiers(cid, tiers), '分层规则已保存，学生端即时生效')}>{busy ? '保存中…' : '保存分层'}</button></div>
     </div>
-    <div style={{ marginTop: 14 }}><Card title="学生分层结果"><DataTable rows={[
-      { id: 'STU-01', name: '陈雨', score: 88.5, tier: 'TIER-HIGH', set: 'TP-016 / TP-017 / TP-027' },
-      { id: 'STU-02', name: '李明', score: 55.2, tier: 'TIER-LOW', set: 'TP-015 / TP-025 / TP-026' },
-      { id: 'STU-31', name: '萧然', score: 57.8, tier: 'TIER-LOW', set: 'TP-015 / TP-025 / TP-026' }
-    ]} columns={[{ key: 'id', title: '学生 ID' }, { key: 'name', title: '姓名' }, { key: 'score', title: '综合成绩', align: 'right' }, { key: 'tier', title: '分层', render: (r) => <span className={cx('tag', r.tier === 'TIER-HIGH' ? 'blue' : 'orange')}>{r.tier}</span> }, { key: 'set', title: '任务集合' }]} /></Card></div>
+    <div style={{ marginTop: 14 }}><Card title="学生分层结果" meta="实时读取学生综合成绩与分层；完成任务点后自动变化"><DataTable rows={[s1.data, s2.data, s31.data].filter(Boolean).map((d: any) => ({
+      id: d.student.id, name: d.student.name, score: d.student.overallScore, tier: d.tier.tierId ?? 'GAP', set: d.tier.taskSet.join(' / ') || '基础集合'
+    }))} columns={[{ key: 'id', title: '学生 ID' }, { key: 'name', title: '姓名' }, { key: 'score', title: '综合成绩', align: 'right' }, { key: 'tier', title: '分层', render: (r: any) => <span className={cx('tag', r.tier === 'TIER-HIGH' ? 'blue' : 'orange')}>{r.tier}</span> }, { key: 'set', title: '任务集合' }]} /></Card></div>
   </div>;
 }

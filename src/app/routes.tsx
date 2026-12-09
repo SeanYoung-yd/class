@@ -31,6 +31,7 @@ const PublicLibraryPage = lazy(() => import('@/features/kb/KbPages').then((m) =>
 const MediaPage = lazy(() => import('@/features/media/MediaPages').then((m) => ({ default: m.MediaPage })));
 const DeckPage = lazy(() => import('@/features/media/MediaPages').then((m) => ({ default: m.DeckPage })));
 const MicrocoursePage = lazy(() => import('@/features/media/MediaPages').then((m) => ({ default: m.MicrocoursePage })));
+const MediaEditorPage = lazy(() => import('@/features/media/MediaPages').then((m) => ({ default: m.MediaEditorPage })));
 const VideoPage = lazy(() => import('@/features/video/VideoPage').then((m) => ({ default: m.VideoPage })));
 const ModelsPage = lazy(() => import('@/features/models3d/ModelPages').then((m) => ({ default: m.ModelsPage })));
 const ModelDetailPage = lazy(() => import('@/features/models3d/ModelPages').then((m) => ({ default: m.ModelDetailPage })));
@@ -104,6 +105,8 @@ export function AppRoutes() {
         <Route path="/c/:cid/content/kb/public" element={<P roles={T}><PublicLibraryPage /></P>} />
         <Route path="/c/:cid/content/media" element={<P roles={T}><MediaPage /></P>} />
         <Route path="/c/:cid/content/media/decks/:did" element={<DeckPage />} />
+        <Route path="/c/:cid/content/media/docs/new" element={<P roles={T}><MediaEditorPage /></P>} />
+        <Route path="/c/:cid/content/media/docs/:did" element={<P roles={T}><MediaEditorPage /></P>} />
         <Route path="/c/:cid/content/media/microcourse" element={<MicrocoursePage />} />
         <Route path="/c/:cid/content/media/video/:tpid" element={<P roles={T}><VideoPage /></P>} />
         <Route path="/c/:cid/content/models" element={<ModelsPage />} />

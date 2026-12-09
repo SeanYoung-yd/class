@@ -29,6 +29,7 @@ export function AppShell() {
   const fallback = useMemo(() => fallbackNav(cid, loc.pathname), [cid, loc.pathname]);
   const current = resolved.module ? resolved : fallback;
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -42,6 +43,8 @@ export function AppShell() {
     const w = current.workspace?.key ?? 'design';
     setOpenGroups((s) => ({ ...s, [w]: true }));
   }, [current.workspace?.key]);
+
+  useEffect(() => { setMobileNavOpen(false); }, [loc.pathname]);
 
   useEffect(() => {
     setPanelOpen(false);
@@ -106,7 +109,7 @@ export function AppShell() {
   return (
     <div className={cx('app-shell', collapsed && 'collapsed')}>
       <a className="skip-link" href="#main-content">跳到主内容</a>
-      <aside className="sidebar" aria-label="工作区导航">
+      <aside className={cx('sidebar', mobileNavOpen && 'mobile-open')} aria-label="工作区导航">
         <div className="brand">
           <div className="brand-mark">EC</div>
           <div><div className="brand-name">EduCourse</div><div className="brand-sub">智课平台 · 演示系统</div></div>
@@ -137,9 +140,11 @@ export function AppShell() {
         </div>
         <div className="sidebar-foot">EduCourse 智课平台<br />演示数据 · 本地 Mock · 非生产环境</div>
       </aside>
+      {mobileNavOpen && <button className="sidebar-mask" aria-label="关闭导航菜单" onClick={() => setMobileNavOpen(false)} />}
 
       <header className="topbar">
         <div className="topbar-left">
+          <button className="mobile-menu-btn" aria-label="打开导航菜单" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((v) => !v)}>☰</button>
           <button className="collapse-btn" aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed((v) => !v)}>{collapsed ? '»' : '«'}</button>
           <select className="course-switch" aria-label="切换课程" value={cid} onChange={(e) => switchCourse(e.target.value)}>
             <option value="COURSE-CSI-001">刑事侦查学</option>

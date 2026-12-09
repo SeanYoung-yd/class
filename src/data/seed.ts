@@ -6,7 +6,7 @@ import type {
 
 export const DEMO_SEED = 20261209;
 export const SCHEMA_VERSION = 1;
-export const SEED_VERSION = '2026.12.1';
+export const SEED_VERSION = '2026.12.3';
 export const DEMO_NOW = '2026-12-09T08:30:00+08:00';
 export const CLASS_ID = 'CLASS-01';
 export const COURSE_ID = 'COURSE-CSI-001';
@@ -191,7 +191,7 @@ export function createSeed(): DB {
     if (st.id === 'STU-01') completedIds = ['TP-001','TP-002', ...taskPoints.filter((tp) => Number(tp.id.split('-')[1]) >= 13 && Number(tp.id.split('-')[1]) <= 22).map((tp) => tp.id)];
     else completedIds = mandatory.slice(0, count).map((tp) => tp.id);
     completedIds.forEach((tpid, k) => {
-      progress.push({ id: `PRG-${st.id}-${tpid}`, courseId: COURSE_ID, studentId: st.id, taskPointId: tpid, status: 'completed', score: taskPoints.find((t) => t.id === tpid)?.type === 'video' ? Math.min(100, 70 + (k % 25)) : null, maxScore: 100, updatedAt: at(-(40 - si) * 180 + k) });
+      progress.push({ id: `PRG-${st.id}-${tpid}`, courseId: COURSE_ID, studentId: st.id, taskPointId: tpid, status: 'completed', score: null, maxScore: 100, updatedAt: at(-(40 - si) * 4320 + k) });
     });
     st.completionRate = Math.round((completedIds.length / 27) * 1000) / 10;
     if (st.id === 'STU-01') st.completionRate = 44.4;
@@ -213,7 +213,7 @@ export function createSeed(): DB {
   }));
   const scores: DB['scores'] = Array.from({ length: 8 }, (_, i) => ({
     id: `SCORE-${String(i + 1).padStart(4, '0')}`, courseId: COURSE_ID, studentId: students[i].id, taskPointId: 'TP-001',
-    score: [88.5, 55.2, 91.0, 84.0, 76.5, 68.0, 93.0, 81.5][i], maxScore: 100, gradedAt: at(-300 + i * 10)
+    score: students[i].overallScore, maxScore: 100, gradedAt: at(-300 + i * 10)
   }));
   const assetSpecs = [180, 480, 600].map((duration, i) => ({ assetId: `ASSET-00${i + 1}`, name: ['3 分钟视频', '8 分钟微课', '10 分钟视频'][i], declared: { durationSec: duration, width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: i === 1 }, measured: null, verifyStatus: 'not_run' as const, specValid: false, specValidReason: '未执行 ffprobe/字幕扫描；页面声明值不等于实测', evidencePath: null }));
 
@@ -246,12 +246,21 @@ export function createSeed(): DB {
     dialogTurns: [
       { turnNo: 1, role: 'agent' as const, content: '你到达现场后首先做什么？', mode: 'text' as const, contextTag: '现场保护' },
       { turnNo: 2, role: 'student' as const, content: '先划定警戒范围并确认人员安全。', mode: 'text' as const, contextTag: '现场保护' },
-      { turnNo: 3, role: 'agent' as const, content: '进入现场前还需要完成哪些记录？', mode: 'text' as const, contextTag: '原始状态' }
+      { turnNo: 3, role: 'agent' as const, content: '进入现场前还需要完成哪些记录？', mode: 'text' as const, contextTag: '原始状态' },
+      { turnNo: 4, role: 'student' as const, content: '记录到达时间、现场原始状态、天气与在场人员。', mode: 'text' as const, contextTag: '原始状态' },
+      { turnNo: 5, role: 'agent' as const, content: '现场访问应重点了解哪些内容？', mode: 'text' as const, contextTag: '现场访问' },
+      { turnNo: 6, role: 'student' as const, content: '了解发现经过、现场变动、可疑人员与物品。', mode: 'text' as const, contextTag: '现场访问' },
+      { turnNo: 7, role: 'agent' as const, content: '痕迹物证如何固定与提取？', mode: 'text' as const, contextTag: '痕迹提取' },
+      { turnNo: 8, role: 'student' as const, content: '先照相录像固定，再按类别提取、封装并制作提取笔录。', mode: 'text' as const, contextTag: '痕迹提取' },
+      { turnNo: 9, role: 'agent' as const, content: '如何保证证据保管链完整？', mode: 'text' as const, contextTag: '证据固定' },
+      { turnNo: 10, role: 'student' as const, content: '逐环节登记提取人、封装人、送检人与时间，避免断链。', mode: 'text' as const, contextTag: '证据固定' },
+      { turnNo: 11, role: 'agent' as const, content: '请复盘本次处置中最需要改进的环节。', mode: 'text' as const, contextTag: '复盘总结' },
+      { turnNo: 12, role: 'student' as const, content: '现场访问与勘验同步推进时，应补强笔录与见证人记录。', mode: 'text' as const, contextTag: '复盘总结' }
     ],
     rubric: [{ dimension: '程序规范', score: 21, comment: '程序基本完整' }, { dimension: '证据意识', score: 20, comment: '需加强保管链记录' }, { dimension: '处置决策', score: 19, comment: '处置顺序合理' }, { dimension: '沟通表达', score: 22, comment: '表达清楚' }],
     total: 82,
     layout: Array.from({ length: 60 }, (_, i) => ({ id: `BOOTH-${pad(i + 1)}`, assetId: practiceAssets[i].id, category: practiceAssets[i].category, name: practiceAssets[i].name, x: 40 + (i % 10) * 48, y: 40 + Math.floor(i / 10) * 60, scale: 1, rotation: 0 })),
-    interactive: [{ id: 'IT-001', type: 'quiz', question: '进入现场前首先应做什么？', options: ['直接进入', '划定警戒并记录原始状态', '先询问嫌疑人'], answer: '划定警戒并记录原始状态' }, { id: 'IT-002', type: 'match', question: '将“指纹刷”与“痕迹提取”连线', answer: '指纹刷-痕迹提取' }]
+    interactive: [{ id: 'IT-001', type: 'quiz', question: '进入现场前首先应做什么？', options: ['直接进入', '划定警戒并记录原始状态', '先询问嫌疑人'], answer: '划定警戒并记录原始状态' }, { id: 'IT-002', type: 'match', question: '将左侧工具与右侧用途一一连线', answer: '指纹刷-痕迹提取|物证袋-证据封装|相机-现场照相|记录板-原始记录', pairs: [{ left: '指纹刷', right: '痕迹提取' }, { left: '物证袋', right: '证据封装' }, { left: '相机', right: '现场照相' }, { left: '记录板', right: '原始记录' }] }]
   }];
   const models: Model3D[] = Array.from({ length: 120 }, (_, i) => ({ id: `MODEL-${pad(i + 1)}`, courseId: COURSE_ID, name: ['入户门锁痕迹模型','现场血迹分布模型','足迹提取模型'][i] ?? `侦查教学模型 ${i + 1}`, category: ['痕迹物证','现场重建','工具痕迹','生物物证'][i % 4], description: 'Canvas 2.5D 等效呈现的演示模型，非真实 3D 模型。', rich: i < 3, hotspots: i < 3 ? Array.from({ length: 8 }, (_, h) => ({ id: `HS-${i + 1}-${h + 1}`, name: ['门锁结构','锁芯痕迹','把手接触面','门框擦痕','地面足迹','入口方向','光照条件','提取要点'][h], x: Math.cos((h / 8) * Math.PI * 2) * 0.6, y: Math.sin((h / 8) * Math.PI * 2) * 0.4, z: 0.5, intro: `热点 ${h + 1}：${['门锁结构','锁芯痕迹','把手接触面','门框擦痕','地面足迹','入口方向','光照条件','提取要点'][h]}的知识说明。`, media: h % 2 === 0 ? '图文' : '音视频' })) : [] }));
 
@@ -268,10 +277,11 @@ export function createSeed(): DB {
     const ids = ['Q-0001','Q-0002','Q-0003','Q-0004', ...Array.from({ length: 16 }, (_, j) => `Q-${String(5 + i * 16 + j).padStart(4, '0')}`)];
     return { id, courseId: COURSE_ID, name: `刑事侦查学综合卷 ${String.fromCharCode(65 + i)}`, setNo: i + 1, questionCount: 20, repeatRateRequested: 0.2, repeatRateActual: 0.2, repeatRateBasis: 'cross_set' as const, crossSetRepeatRate: 0.2, intraSetRepeatRate: 0, sharedCount: 4, items: ids.map((qid, k) => ({ questionId: qid, orderNo: k + 1 })), seed: DEMO_SEED + i, createdAt: at(-300 + i) };
   });
-  const exams = [{ id: 'EXAM-001', courseId: COURSE_ID, name: '刑事侦查学期中考试', paperId: 'PAPER-A', startAt: at(15), endAt: at(105), ipAllowlist: ['10.0.0.0/8','127.0.0.1'], accessCode: '384915', codeExpiresAt: at(120), seed: DEMO_SEED, status: '进行中', durationMin: 90 }];
+  const exams = [{ id: 'EXAM-001', courseId: COURSE_ID, name: '刑事侦查学期中考试', paperId: 'PAPER-A', startAt: at(0), endAt: at(110), ipAllowlist: ['10.0.0.0/8','127.0.0.1'], accessCode: '384915', codeExpiresAt: at(120), seed: DEMO_SEED, status: '进行中', durationMin: 90 }];
   const proctorEvents = Array.from({ length: 8 }, (_, i) => ({ id: `PE-${pad(i + 1)}`, examId: 'EXAM-001', studentId: students[i % 3].id, type: ['切屏','抓拍','人脸识别','切屏','抓拍','人脸识别','切屏','抓拍'][i], at: at(20 + i * 5), detail: ['检测到切换窗口 2 秒','预置抓拍：演示数据','演示识别：匹配成功','检测到切换窗口 1 秒','预置抓拍：演示数据','演示识别：匹配成功','检测到切换窗口 3 秒','预置抓拍：演示数据'][i], source: 'simulated' }));
 
-  const answerSheets = Array.from({ length: 3 }, (_, i) => ({ id: `SHEET-00${i + 1}`, courseId: COURSE_ID, examId: 'EXAM-001', studentId: students[i].id, studentName: students[i].name, status: i === 0 ? '已阅' : '待阅', score: i === 0 ? 86.5 : null, comment: i === 0 ? '程序规范较好，证据链说明需补充。' : '', annotations: i === 0 ? [{ id: 'ANN-001', x: 0.18, y: 0.22, w: 0.24, h: 0.08, color: '#C62828', note: '此处缺少见证人签名说明' }] : [], image: svgData(`${students[i].name} · 手写答卷`, '#5B6675'), answers: questions.slice(0, 10).map((q) => ({ questionId: q.id, answer: 'A', score: i === 0 ? 8.6 : null })) }));
+  const PER_QUESTION_SCORES = [9.0, 8.5, 8.6, 8.7, 8.4, 8.8, 8.5, 8.6, 8.4, 9.0];
+  const answerSheets = Array.from({ length: 3 }, (_, i) => ({ id: `SHEET-00${i + 1}`, courseId: COURSE_ID, examId: 'EXAM-001', studentId: students[i].id, studentName: students[i].name, status: i === 0 ? '已阅' : '待阅', score: i === 0 ? 86.5 : null, comment: i === 0 ? '程序规范较好，证据链说明需补充。' : '', annotations: i === 0 ? [{ id: 'ANN-001', x: 0.18, y: 0.22, w: 0.24, h: 0.08, color: '#C62828', note: '此处缺少见证人签名说明', questionId: questions[0].id }] : [], image: svgData(`${students[i].name} · 手写答卷`, '#5B6675'), answers: questions.slice(0, 10).map((q, qi) => ({ questionId: q.id, answer: ['A','B','C','D','A','B','C','A','D','B'][qi], score: i === 0 ? PER_QUESTION_SCORES[qi] : null })) }));
   const peerAssignments = Array.from({ length: 3 }, (_, i) => ({ id: `PEER-00${i + 1}`, courseId: COURSE_ID, studentId: students[i].id, reviewerCount: 4, submittedCount: i === 0 ? 4 : i === 1 ? 3 : 2, score: [88.5, 55.2, 57.8][i], teacherScore: [90, 58, 60][i] }));
 
   const assignmentContents = [
@@ -288,8 +298,9 @@ export function createSeed(): DB {
       { id: `HIT-${i}-3`, library: 'LAW', sentence: '现场勘验应当依法制作笔录。', start: 58, end: 72, sourceType: '法律法规', sourceTitle: '刑事诉讼法', sourceSnippet: '勘验、检查应当制作笔录，由参加勘验、检查的人和见证人签名。', similarity: 0.76 },
       { id: `HIT-${i}-4`, library: 'SELF', sentence: '保证证据保管链完整。', start: 73, end: 82, sourceType: '自建库', sourceTitle: '本校课程作业库', sourceSnippet: '证据保管链应完整记录提取、封装、送检各环节。', similarity: 0.66 }
     ];
-    const overall = Math.round((hits.reduce((s, h) => s + h.similarity, 0) / hits.length) * 1000) / 10;
-    return { id: `DEDUP-00${i + 1}`, assignmentId: a.id, courseId: COURSE_ID, library: 'ALL', overallRate: overall, segmentRates: [{ label: '第一段', rate: 88.2 }, { label: '第二段', rate: 61.4 }, { label: '第三段', rate: 32.5 }], hits, createdAt: at(-100 + i), version: 1 };
+    const segmentRates = hits.map((h, idx) => ({ label: `第 ${idx + 1} 段 · ${h.sentence.slice(0, 10)}${h.sentence.length > 10 ? '…' : ''}`, rate: Math.round(h.similarity * 1000) / 10 }));
+    const overall = Math.round((segmentRates.reduce((s, x) => s + x.rate, 0) / segmentRates.length) * 10) / 10;
+    return { id: `DEDUP-00${i + 1}`, assignmentId: a.id, courseId: COURSE_ID, library: 'ALL', overallRate: overall, segmentRates, hits, createdAt: at(-100 + i), version: 1 };
   });
 
   const warnings = [
@@ -368,6 +379,17 @@ export function createSeed(): DB {
     const zones = ['现场勘查','侦查措施','讯问规范','证据审查'];
     return { id: `BRD-${pad(i + 1)}`, courseId: COURSE_ID, zone: pathOrder ? zones[i] : zones[i % 4], pathOrder, title: pathOrder ? `${zones[i]}导览展板` : `${zones[i % 4]}自由展板 ${i + 1}`, brief: `本展板展示${zones[i % 4]}的教学目标、关键知识点与实训成果。课程简介约 300 字，配套 3 张图片与 1 段片花占位，用于虚拟展厅演示。`, narration: `欢迎来到${zones[i % 4]}展区。本展板介绍该模块的核心知识、教学方法与评价方式。`, status: '已发布', imageHint: `展板示意图 ${i + 1}` };
   });
+  const mediaDocs = [{
+    id: 'MDOC-001', courseId: COURSE_ID, name: '现场保护图文混排演示', status: 'published' as const, updatedAt: at(-30),
+    blocks: [
+      { id: 'BLK-001', type: 'heading' as const, text: '现场保护：图文混排演示内容' },
+      { id: 'BLK-002', type: 'text' as const, text: '现场保护是勘查工作的第一步。到达现场后应立即划定保护范围、设置警戒，并记录现场原始状态。' },
+      { id: 'BLK-003', type: 'image' as const, url: svgData('现场保护示意图'), caption: '图 1 · 现场警戒范围示意图（演示占位图）' },
+      { id: 'BLK-004', type: 'video' as const, url: 'demo://video/scene-protection', caption: '视频 · 现场保护要点 03:00（演示占位媒体，不加载真实视频）' },
+      { id: 'BLK-005', type: 'audio' as const, url: 'demo://audio/narration', caption: '录音 · 展板讲解词（演示占位音频）' },
+      { id: 'BLK-006', type: 'quiz' as const, text: '现场保护的第一步是什么？', options: ['划定警戒范围并记录原始状态', '直接进入现场', '先清理现场'], answer: '划定警戒范围并记录原始状态' }
+    ]
+  }];
   const benchmarks = [
     { id: 'BM-01', name: '刑事侦查学', school: '中国人民公安大学', dimensions: { content: 95, resource: 92, teaching: 90, technology: 88 }, source: '公开课程资料（演示对标）', note: '内容维度领先' },
     { id: 'BM-02', name: '侦查学原理', school: '中国刑事警察学院', dimensions: { content: 92, resource: 88, teaching: 89, technology: 85 }, source: '公开课程资料（演示对标）', note: '实训体系完整' },
@@ -398,7 +420,7 @@ export function createSeed(): DB {
   return {
     courses, chapters: [...chapters, ...sections], kps, graphs, problems, jobGroups, jobs, projects, tasks, taskPoints, taskGroups, gates, tiers,
     students, progress, records, scores, resources, videoAssets, assetSpecs, documents, qaPairs, publicItems, decks, attendance, practice, models, practiceAssets,
-    questions, papers, exams, proctorEvents, answerSheets, peerWeights: [{ id: 'PW-001', courseId: COURSE_ID, teacherWeight: 40, studentWeight: 30, participationWeight: 30 }], peerAssignments,
+    questions, papers, exams, proctorEvents, answerSheets, mediaDocs, peerWeights: [{ id: 'PW-001', courseId: COURSE_ID, teacherWeight: 40, studentWeight: 30, participationWeight: 30 }], peerAssignments,
     assignments, dedupReports, warnings, notifications, dimensions, imports: [], literatures, chains, deliverables, researchJobs, boards, benchmarks, compliance, aiGenerations, tenderItems,
     notificationsRead: {},
     meta: { seedVersion: SEED_VERSION, schemaVersion: SCHEMA_VERSION, demoNow: DEMO_NOW, classId: CLASS_ID, lastSyncAt: null, syncMode: 'idle', kbVersion: 1, boardTarget: 40, microcourseEnabled: true }
