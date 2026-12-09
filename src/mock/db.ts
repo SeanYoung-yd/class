@@ -1,0 +1,104 @@
+import type { DB } from '@/types/domain';
+import { createSeed } from '@/data/seed';
+import { appendAudit, applyOverrides, buildDb, readStore, resetStore, writeStore, type DemoStore } from './persistence';
+import { broadcast } from './events';
+
+let current: DB = buildDb();
+let version = 1;
+
+export function getDb(): DB { return current; }
+export function getVersion() { return version; }
+export type CollectionKey = Exclude<keyof DB, 'meta' | 'notificationsRead'>;
+
+function store(): DemoStore { return readStore(); }
+function persist(store: DemoStore) { writeStore(store); }
+
+export function reloadDb() {
+  current = buildDb();
+  version += 1;
+}
+export function patchItem<K extends CollectionKey>(coll: K, id: string, patch: Record<string, unknown>, audit?: { actor: string; action: string; detail?: string }) {
+  const arr = current[coll] as unknown as any[];
+  const idx = arr.findIndex((x) => x.id === id || x.code === id);
+  if (idx < 0) throw new Error(`NOT_FOUND:${String(coll)}/${id}`);
+  const next = { ...arr[idx], ...patch };
+  arr[idx] = next;
+  const s = store();
+  s.overrides.entities[`${String(coll)}/${id}`] = next;
+  if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: `${String(coll)}/${id}`, detail: audit.detail ?? '' });
+  persist(s);
+  version += 1;
+  broadcast({ type: 'entity.updated', entity: String(coll), id });
+  return next;
+}
+export function createItem<K extends CollectionKey, T extends { id: string }>(coll: K, item: T, audit?: { actor: string; action: string; detail?: string }) {
+  const arr = current[coll] as unknown as any[];
+  arr.push(item);
+  const s = store();
+  s.overrides.created[String(coll)] = [...(s.overrides.created[String(coll)] ?? []), item];
+  if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: `${String(coll)}/${item.id}`, detail: audit.detail ?? '' });
+  persist(s);
+  version += 1;
+  broadcast({ type: 'entity.created', entity: String(coll), id: item.id });
+  return item;
+}
+export function deleteItem<K extends CollectionKey>(coll: K, id: string, audit?: { actor: string; action: string; detail?: string }) {
+  const arr = current[coll] as unknown as any[];
+  const idx = arr.findIndex((x) => x.id === id || x.code === id);
+  if (idx < 0) return;
+  arr.splice(idx, 1);
+  const s = store();
+  s.overrides.deleted[String(coll)] = [...(s.overrides.deleted[String(coll)] ?? []), id];
+  if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: `${String(coll)}/${id}`, detail: audit.detail ?? '' });
+  persist(s);
+  version += 1;
+  broadcast({ type: 'entity.deleted', entity: String(coll), id });
+}
+export function replaceCollection<K extends CollectionKey>(coll: K, items: { id: string }[], audit?: { actor: string; action: string; detail?: string }) {
+  const arr = current[coll] as unknown as any[];
+  const oldIds = arr.map((x) => x.id);
+  arr.splice(0, arr.length, ...items);
+  const s = store();
+  s.overrides.deleted[String(coll)] = [...new Set([...(s.overrides.deleted[String(coll)] ?? []), ...oldIds])];
+  s.overrides.created[String(coll)] = items as unknown[];
+  if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: String(coll), detail: audit.detail ?? '' });
+  persist(s);
+  version += 1;
+  broadcast({ type: 'collection.updated', entity: String(coll) });
+}
+export function patchMeta(patch: Record<string, unknown>) {
+  Object.assign(current.meta, patch);
+  const s = store();
+  s.overrides.meta = { ...(s.overrides.meta ?? {}), ...patch };
+  persist(s);
+  version += 1;
+  broadcast({ type: 'meta.updated' });
+}
+export function addAudit(actor: string, action: string, target: string, detail = '') {
+  const s = store(); appendAudit(s, { actor, action, target, detail }); persist(s);
+}
+export function getAudit() { return readStore().audit; }
+export function resetAll() {
+  resetStore();
+  current = createSeed();
+  version += 1;
+  broadcast({ type: 'data.reset' });
+  return current;
+}
+export function counts() {
+  const db = current;
+  return {
+    kps: db.kps.length, nodes: db.graphs[0]?.nodes.length ?? 0, edges: db.graphs[0]?.edges.length ?? 0,
+    projects: db.projects.length, tasks: db.tasks.length, taskPoints: db.taskPoints.length,
+    gatePoints: db.taskPoints.filter((t) => t.gateGroupIds.length > 0).length, groups: db.taskGroups.length,
+    tiers: db.tiers.length, chunks: db.documents.reduce((s, d) => s + d.chunks.length, 0), public: db.publicItems.length,
+    models: db.models.length, assets: db.practiceAssets.length, questions: db.questions.length, students: db.students.length,
+    warnings: db.warnings.length, literatures: db.literatures.length, chains: db.chains.length, boards: db.boards.length,
+    pathBoards: db.boards.filter((b) => b.pathOrder != null).length, records: db.records.length, scores: db.scores.length,
+    seeds: db.students.length, submitted: db.progress.filter((p) => p.status === 'completed').length
+  };
+}
+export function applyExternal(store: DemoStore) {
+  current = applyOverrides(createSeed(), store);
+  version += 1;
+}
