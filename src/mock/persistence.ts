@@ -1,0 +1,85 @@
+import type { DB } from '@/types/domain';
+import { createSeed, SCHEMA_VERSION, SEED_VERSION } from '@/data/seed';
+
+export const STORAGE_KEY = 'educourse.demo.v1';
+export const BACKUP_KEY = 'educourse.demo.backup';
+export interface AuditEvent { id: string; at: string; actor: string; action: string; target: string; detail: string }
+export interface DemoStore {
+  schemaVersion: number; seedVersion: string; savedAt: string;
+  overrides: {
+    entities: Record<string, unknown>;
+    created: Record<string, unknown[]>;
+    deleted: Record<string, string[]>;
+    meta?: Record<string, unknown>;
+  };
+  audit: AuditEvent[];
+}
+type Coll = Record<string, unknown[]>;
+
+let memoryOnly = false;
+export function isMemoryOnly() { return memoryOnly; }
+
+export function emptyStore(): DemoStore {
+  return { schemaVersion: SCHEMA_VERSION, seedVersion: SEED_VERSION, savedAt: new Date().toISOString(), overrides: { entities: {}, created: {}, deleted: {} }, audit: [] };
+}
+export function readStore(): DemoStore {
+  if (memoryOnly) return emptyStore();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return emptyStore();
+    const parsed = JSON.parse(raw) as DemoStore;
+    if (parsed.schemaVersion !== SCHEMA_VERSION || parsed.seedVersion !== SEED_VERSION) {
+      localStorage.setItem(BACKUP_KEY, raw);
+      return emptyStore();
+    }
+    const base = emptyStore();
+    return { ...base, ...parsed, overrides: { entities: parsed.overrides?.entities ?? {}, created: parsed.overrides?.created ?? {}, deleted: parsed.overrides?.deleted ?? {}, meta: parsed.overrides?.meta } };
+  } catch {
+    try { localStorage.setItem(BACKUP_KEY, localStorage.getItem(STORAGE_KEY) ?? ''); } catch { /* ignore */ }
+    return emptyStore();
+  }
+}
+export function writeStore(store: DemoStore) {
+  store.savedAt = new Date().toISOString();
+  if (memoryOnly) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    memoryOnly = true;
+  }
+}
+export function applyOverrides(db: DB, store: DemoStore): DB {
+  const collections = db as unknown as Coll;
+  for (const [coll, ids] of Object.entries(store.overrides.deleted ?? {})) {
+    const arr = collections[coll];
+    if (Array.isArray(arr)) collections[coll] = arr.filter((x: any) => !ids.includes(x.id));
+  }
+  for (const [coll, items] of Object.entries(store.overrides.created ?? {})) {
+    const arr = collections[coll];
+    if (!Array.isArray(arr)) collections[coll] = [];
+    (collections[coll] as unknown[]).push(...items);
+  }
+  for (const [key, item] of Object.entries(store.overrides.entities ?? {})) {
+    const [coll, id] = key.split('/');
+    const arr = collections[coll];
+    if (!Array.isArray(arr)) continue;
+    const idx = arr.findIndex((x: any) => x.id === id || x.code === id);
+    if (idx >= 0) arr[idx] = item as any;
+    else arr.push(item as any);
+  }
+  if (store.overrides.meta) Object.assign(db.meta, store.overrides.meta);
+  return db;
+}
+export function buildDb(): DB {
+  const store = readStore();
+  return applyOverrides(createSeed(), store);
+}
+export function resetStore() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+  memoryOnly = false;
+}
+export function backupRaw(): string | null { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } }
+export function exportStore(): string { return JSON.stringify(readStore(), null, 2); }
+export function appendAudit(store: DemoStore, ev: Omit<AuditEvent, 'id' | 'at'>) {
+  store.audit = [{ id: `AUD-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`, at: new Date().toISOString(), ...ev }, ...store.audit].slice(0, 500);
+}
