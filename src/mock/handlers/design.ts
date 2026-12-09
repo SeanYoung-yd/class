@@ -125,12 +125,12 @@ export const designRoutes: Route[] = [
     return ok({ applied: true, message: `已应用“${instruction}”；节点/关系数量未变更`, graph: { ...next, stats: statsOf(next) }, paletteCount: 3 });
   }},
   { method: 'GET', pattern: '/courses/:cid/graphs/:gid/problem', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); let p = db.problems.find((x) => x.courseId === cid);
+    const { db, cid } = courseOf(ctx); courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在'); let p = db.problems.find((x) => x.courseId === cid);
     if (!p) { p = { id: 'PROB-001', courseId: cid, coreQuestion: '如何构建以证据为核心的侦查证明体系？', children: [], version: 1 }; }
     return ok({ ...p, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/graphs/:gid/problem', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.problems.find((x) => x.courseId === cid);
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在'); const p = db.problems.find((x) => x.courseId === cid);
     if (!p) throw new MockError(404, 'NOT_FOUND', '问题图谱不存在');
     if (!ctx.body?.coreQuestion || !Array.isArray(ctx.body?.children) || ctx.body.children.length !== 5) throw new MockError(422, 'VALIDATION_FAILED', '问题图谱需 1 个核心问题与 5 个子问题');
     const next = { ...p, coreQuestion: String(ctx.body.coreQuestion), children: ctx.body.children.map((c: any, i: number) => ({ question: String(c.question ?? ''), answer: String(c.answer ?? ''), orderNo: i + 1 })), version: p.version + 1 };

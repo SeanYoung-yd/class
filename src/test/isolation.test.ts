@@ -33,6 +33,7 @@ describe('R-09 课程对象隔离：课程壳不能读写主课对象', () => {
     expect404(await call('GET', `/courses/${SHELL}/models/MODEL-001`));
     expect404(await call('GET', `/courses/${SHELL}/attendance/records/ATT-001/image`));
     expect404(await call('GET', `/courses/${SHELL}/graphs/G-001`));
+    expect404(await call('GET', `/courses/${SHELL}/graphs/G-001/problem`));
     expect404(await call('GET', `/courses/${SHELL}/taskpoints/TP-001`));
     expect404(await call('GET', `/courses/${SHELL}/research/literatures/LIT-001`));
   });
@@ -70,6 +71,7 @@ describe('R-09 课程对象隔离：课程壳不能读写主课对象', () => {
     expect((await call('GET', `/courses/${MAIN}/attendance/records/ATT-001/image`) as any).data.image).toContain('data:image');
     expect((await call('GET', `/courses/${MAIN}/research/literatures/LIT-001`) as any).data.id).toBe('LIT-001');
     expect((await call('GET', `/courses/${MAIN}/research/chains/CHAIN-01`) as any).data.id).toBe('CHAIN-01');
+    expect((await call('GET', `/courses/${MAIN}/graphs/G-001/problem`) as any).data.courseId).toBe(MAIN);
     expect((await call('POST', `/courses/${MAIN}/graphs/G-001/sync/preview`) as any).data.targetCourseId).toBe(SHELL);
     expect((await call('POST', `/courses/${MAIN}/graphs/G-001/sync`) as any).data.ok).toBe(true);
     expect((await call('GET', `/courses/${SHELL}/graphs/G-SHELL`) as any).data.id).toBe('G-SHELL');
