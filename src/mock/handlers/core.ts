@@ -74,13 +74,14 @@ export const coreRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/overview', handler: (ctx) => {
     const { db, cid, course, session } = courseOf(ctx);
+    const emptyCounts = { kps: 0, nodes: 0, edges: 0, projects: 0, tasks: 0, taskPoints: 0, gatePoints: 0, groups: 0, tiers: 0, chunks: 0, public: db.publicItems.length, models: 0, assets: 0, questions: 0, students: 0, warnings: 0, literatures: 0, chains: 0, boards: 0, pathBoards: 0, records: 0, scores: 0, seeds: 0, submitted: 0 };
     return ok({
       course,
-      counts: counts(),
+      counts: course.shell ? emptyCounts : counts(),
       capability: CAPABILITY,
       role: session.role,
       lastUpdated: db.meta.demoNow,
-      links: [
+      links: course.shell ? [] : [
         { name: '知识图谱', path: `#/c/${cid}/design/graph`, stat: `${counts().nodes} 节点` },
         { name: '岗位能力图谱', path: `#/c/${cid}/design/competency`, stat: '3/9/27' },
         { name: '任务与闯关', path: `#/c/${cid}/design/tasks`, stat: '3 组 · 12 门禁点' },

@@ -4,6 +4,7 @@ export interface NavModule { key: string; name: string; path: string; demo: bool
 export interface NavWorkspace { key: string; name: string; modules: NavModule[]; independent?: boolean }
 
 export function workspaces(cid: string): NavWorkspace[] {
+  if (cid === 'COURSE-CSI-SHELL') return [];
   return [
     { key: 'design', name: '课程设计', modules: [
       { key: 'graph', name: '知识图谱', path: `/c/${cid}/design/graph`, demo: true },

@@ -11,7 +11,7 @@ import type { GraphForm, GraphNode, GraphEdge } from '@/types/domain';
 const LAST_FORM = 'educourse.ui.graph.form';
 
 export function GraphListPage() {
-  const cid = useCid(); const user = useSession((s) => s.user); const isStudent = user?.role === 'student';
+  const cid = useCid(); const user = useSession((s) => s.user); const isStudent = user?.role === 'student'; const isShell = cid === 'COURSE-CSI-SHELL';
   const q = useQuery({ queryKey: ['graphs', cid], queryFn: () => api.graphs.list(cid) });
   const { run, busy, error } = useAsyncAction();
   const [modal, setModal] = useState<'ai' | 'import' | 'chapters' | null>(null);
@@ -23,9 +23,10 @@ export function GraphListPage() {
     if (r) { setModal(null); q.refetch(); setNotice((r as any).notice ?? '创建成功'); go(`/c/${cid}/design/graph/${(r as any).graph.id}`); }
   }
   return <div>
-    <PageHeader eyebrow="课程设计 · ● 演示项 01" title="知识图谱" sub="8 种形态共用一套图数据；支持 AI 生成、导入、章节转化；节点可生成任务点并反查来源。" actions={isStudent ? <><DemoBadge type="学生只读" /><span className="tag">只读</span></> : <><DemoBadge type="AI 缓存结果" /><button className="btn" onClick={() => setModal('import')}>导入</button><button className="btn" onClick={() => setModal('chapters')}>章节转化</button><button className="btn btn-primary" onClick={() => setModal('ai')}>新建 AI 图谱</button></>} />
+    <PageHeader eyebrow="课程设计 · ● 演示项 01" title="知识图谱" sub="8 种形态共用一套图数据；支持 AI 生成、导入、章节转化；节点可生成任务点并反查来源。" actions={isStudent || isShell ? <><DemoBadge type={isShell ? '章节壳 · 条件项' : '学生只读'} /><span className="tag">只读</span></> : <><DemoBadge type="AI 缓存结果" /><button className="btn" onClick={() => setModal('import')}>导入</button><button className="btn" onClick={() => setModal('chapters')}>章节转化</button><button className="btn btn-primary" onClick={() => setModal('ai')}>新建 AI 图谱</button></>} />
     {notice && <div className="notice success" style={{ marginBottom: 12 }}>{notice}</div>}
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
+    {isShell && <div className="notice warn" style={{ marginBottom: 12 }}>章节壳仅用于跨课程同步目标，不承载图谱内容；AC-09 为条件项。</div>}
     {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" /> : <div className="grid grid-2">{q.data?.map((g: any) => <article key={g.id} className="card card-pad">
       <div className="between"><span className="tag blue">{g.source === 'ai' ? 'AI 生成' : g.source === 'import' ? '导入' : g.source === 'chapters' ? '章节转化' : '同步'}</span><span className="caption">{g.updatedAt?.slice(0, 10)}</span></div>
       <h2 style={{ marginTop: 8 }}>{g.name}</h2>

@@ -28,9 +28,9 @@ function gateStatusFor(db: ReturnType<typeof getDb>, sid: string, groupId: strin
 
 export const designRoutes: Route[] = [
   // Graphs
-  { method: 'GET', pattern: '/courses/:cid/graphs', handler: (ctx) => { const { db } = courseOf(ctx); return ok(db.graphs.map(graphSummary)); }},
+  { method: 'GET', pattern: '/courses/:cid/graphs', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(db.graphs.filter((g) => g.courseId === cid).map(graphSummary)); }},
   { method: 'POST', pattern: '/courses/:cid/graphs/generate', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const base = db.graphs[0];
+    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx); if (course.shell) throw new MockError(422, 'VALIDATION_FAILED', '章节壳不支持生成图谱；请选择主课'); const base = db.graphs[0];
     const source = ['ai','chapters','import'].includes(ctx.body?.source) ? ctx.body.source : 'ai';
     const id = newGraphId(source === 'ai' ? 'G-AI' : source === 'import' ? 'G-IMP' : 'G-CH');
     const graph: Graph = { id, courseId: cid, name: ctx.body?.name || (source === 'ai' ? 'AI 生成图谱（缓存结果）' : source === 'import' ? '导入图谱' : '章节转化图谱'), source, sourceKpId: null, nodes: base.nodes.map((n) => ({ ...n })), edges: base.edges.map((e) => ({ ...e })), form: 'tree', version: 1, updatedAt: new Date().toISOString(), aiGenerated: source === 'ai', reviewStatus: source === 'ai' ? 'pending' : undefined };
@@ -51,13 +51,13 @@ export const designRoutes: Route[] = [
     return ok({ graph, summary: graphSummary(graph), imported: nodes.length });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/from-chapters', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const base = db.graphs[0];
+    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx); if (course.shell) throw new MockError(422, 'VALIDATION_FAILED', '章节壳不支持章节转化'); const base = db.graphs[0];
     const graph: Graph = { ...base, id: newGraphId('G-CH'), courseId: cid, name: '章节一键转化图谱', source: 'chapters', version: 1, updatedAt: new Date().toISOString(), nodes: base.nodes.map((n) => ({ ...n })), edges: base.edges.map((e) => ({ ...e })) };
     createItem('graphs', graph, { actor: ctx.session?.userId ?? 'unknown', action: '章节转化图谱', detail: graph.name });
     return ok({ graph, summary: graphSummary(graph), linkedResources: db.kps.reduce((s, k) => s + k.resourceIds.length, 0) });
   }},
   { method: 'GET', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid);
+    const { db, cid } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid && x.courseId === cid);
     if (!g) throw new MockError(404, 'NOT_FOUND', '图谱不存在');
     return ok({ ...g, stats: statsOf(g), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
