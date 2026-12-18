@@ -1,6 +1,6 @@
 import type { Route } from '../router';
 import { getDb, counts, patchItem, patchMeta, getAudit, resetAll } from '../db';
-import { ok, requireSession, courseOf, paginate, 本地Error, requireTeacher } from './util';
+import { ok, requireSession, courseOf, paginate, MockError, requireTeacher } from './util';
 import { CAPABILITY } from '@/data/capability';
 
 const ACCOUNTS: Record<string, { password: string; role: 'teacher' | 'student'; name: string; studentId: string | null }> = {
@@ -15,7 +15,7 @@ export const coreRoutes: Route[] = [
     const account = String(ctx.body?.account ?? '').trim();
     const password = String(ctx.body?.password ?? '');
     const found = ACCOUNTS[account];
-    if (!found || found.password !== password) throw new 本地Error(401, 'AUTH_REQUIRED', '账号或密码错误，请使用登录页登录账号');
+    if (!found || found.password !== password) throw new MockError(401, 'AUTH_REQUIRED', '账号或密码错误，请使用登录页登录账号');
     const expiresAt = new Date(Date.now() + 8 * 3600_000).toISOString();
     const user = { userId: account, account, name: found.name, role: found.role, courseIds: COURSE_IDS, studentId: found.studentId, expiresAt };
     return ok(user);
@@ -105,7 +105,7 @@ export const coreRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/notifications/:nid/read', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const n = db.notifications.find((x) => x.id === ctx.params.nid && x.courseId === cid);
-    if (!n) throw new 本地Error(404, 'NOT_FOUND', '通知不存在');
+    if (!n) throw new MockError(404, 'NOT_FOUND', '通知不存在');
     patchItem('notifications', n.id, { read: true }, { actor: ctx.session?.userId ?? 'unknown', action: '通知已读', detail: n.title });
     return ok({ ...n, read: true });
   }},

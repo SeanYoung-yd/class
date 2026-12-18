@@ -1,7 +1,7 @@
 import type { Route } from '../router';
 import type { ChainMessage, ChainResource, Deliverable, Job } from '@/types/domain';
 import { getDb, patchItem, createItem, deleteItem } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, num, paginate, 本地Error, courseObject } from './util';
+import { ok, courseOf, requireTeacher, requireSession, num, paginate, MockError, courseObject } from './util';
 
 export const researchRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/research/literatures', handler: (ctx) => {
@@ -15,7 +15,7 @@ export const researchRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/research/literatures/:lid/ask', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
-    const q = String(ctx.body?.question ?? '').trim(); if (!q) throw new 本地Error(422, 'VALIDATION_FAILED', '请输入问题');
+    const q = String(ctx.body?.question ?? '').trim(); if (!q) throw new MockError(422, 'VALIDATION_FAILED', '请输入问题');
     const preset = l.defaultQuestions.find((x) => x === q) ?? l.defaultQuestions.find((x) => q.includes(x.slice(0, 6)) || x.includes(q.slice(0, 6)));
     const page = preset ? l.pages[Math.min(l.pages.length - 1, 2)] : l.pages[Math.min(l.pages.length - 1, 4)];
     const isCompare = /对比|比较|差异|异同/.test(q);
@@ -39,7 +39,7 @@ export const researchRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pages/:pageNo', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
-    const page = l.pages[num(ctx.params.pageNo, 1) - 1]; if (!page) throw new 本地Error(404, 'NOT_FOUND', '页码超出范围');
+    const page = l.pages[num(ctx.params.pageNo, 1) - 1]; if (!page) throw new MockError(404, 'NOT_FOUND', '页码超出范围');
     return ok({ page, pageCount: l.pageCount, note: 'HTML 分页文献文本；非真实 PDF' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/search', handler: (ctx) => {
@@ -77,7 +77,7 @@ export const researchRoutes: Route[] = [
   { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/messages', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const c = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
     const msg: ChainMessage = { id: `CM-${Date.now().toString(36)}`, author: ctx.session?.userId ?? 'T-01', content: String(ctx.body?.content ?? ''), at: new Date().toISOString() };
-    if (!msg.content.trim()) throw new 本地Error(422, 'VALIDATION_FAILED', '消息不能为空');
+    if (!msg.content.trim()) throw new MockError(422, 'VALIDATION_FAILED', '消息不能为空');
     return ok(patchItem('chains', c.id, { messages: [...c.messages, msg] }, { actor: ctx.session?.userId ?? 'unknown', action: '星链对话', detail: msg.content.slice(0, 40) }));
   }},
   { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/resources', handler: (ctx) => {

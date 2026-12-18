@@ -8,43 +8,43 @@ export interface Ctx {
   session: SessionUser | null;
   idempotencyKey?: string;
 }
-export class 本地Error extends Error {
+export class MockError extends Error {
   status: number; code: string; details?: unknown;
   constructor(status: number, code: string, message?: string, details?: unknown) { super(message ?? code); this.status = status; this.code = code; this.details = details; }
   toJSON(): ApiErrorShape { return { status: this.status, code: this.code, message: this.message, details: this.details, traceId: `mock-${Date.now().toString(36)}` }; }
 }
 export function ok<T>(data: T, meta?: Record<string, unknown>) { return meta ? { data, meta } : { data }; }
 export function requireSession(ctx: Ctx): SessionUser {
-  if (!ctx.session) throw new 本地Error(401, 'AUTH_REQUIRED', '请先登录');
+  if (!ctx.session) throw new MockError(401, 'AUTH_REQUIRED', '请先登录');
   return ctx.session;
 }
 export function requireTeacher(ctx: Ctx): SessionUser {
   const s = requireSession(ctx);
-  if (s.role !== 'teacher' && s.role !== 'maintenance') throw new 本地Error(403, 'FORBIDDEN', '当前角色无此操作权限，需要教师角色');
+  if (s.role !== 'teacher' && s.role !== 'maintenance') throw new MockError(403, 'FORBIDDEN', '当前角色无此操作权限，需要教师角色');
   return s;
 }
 export function requireRole(ctx: Ctx, roles: string[]): SessionUser {
   const s = requireSession(ctx);
-  if (!roles.includes(s.role)) throw new 本地Error(403, 'FORBIDDEN', '当前角色无此操作权限');
+  if (!roles.includes(s.role)) throw new MockError(403, 'FORBIDDEN', '当前角色无此操作权限');
   return s;
 }
 export function requireMaintenance(ctx: Ctx): SessionUser {
   const s = requireSession(ctx);
-  if (s.role !== 'maintenance') throw new 本地Error(403, 'FORBIDDEN', '需要本地维护模式');
+  if (s.role !== 'maintenance') throw new MockError(403, 'FORBIDDEN', '需要本地维护模式');
   return s;
 }
 export function courseOf(ctx: Ctx) {
   const db = getDb();
   const cid = ctx.params.cid;
   const course = db.courses.find((c) => c.id === cid);
-  if (!course) throw new 本地Error(404, 'NOT_FOUND', '课程不存在');
+  if (!course) throw new MockError(404, 'NOT_FOUND', '课程不存在');
   const s = requireSession(ctx);
-  if (!s.courseIds.includes(cid)) throw new 本地Error(404, 'NOT_FOUND', '课程不存在或无权访问');
+  if (!s.courseIds.includes(cid)) throw new MockError(404, 'NOT_FOUND', '课程不存在或无权访问');
   return { db, cid, course, session: s };
 }
 export function studentSelf(ctx: Ctx, sid: string) {
   const s = requireSession(ctx);
-  if (s.role === 'student' && s.studentId !== sid) throw new 本地Error(404, 'NOT_FOUND', '对象不存在或无权访问');
+  if (s.role === 'student' && s.studentId !== sid) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
   return s;
 }
 /**
@@ -53,17 +53,17 @@ export function studentSelf(ctx: Ctx, sid: string) {
  */
 export function courseObject<T extends { id: string; courseId?: string }>(items: T[], id: string, cid: string, notFound = '对象不存在'): T {
   const item = items.find((x) => x.id === id && x.courseId === cid);
-  if (!item) throw new 本地Error(404, 'NOT_FOUND', notFound);
+  if (!item) throw new MockError(404, 'NOT_FOUND', notFound);
   return item;
 }
 export function assertCourse<T extends { courseId?: string }>(item: T | undefined, cid: string, notFound = '对象不存在'): T {
-  if (!item || item.courseId !== cid) throw new 本地Error(404, 'NOT_FOUND', notFound);
+  if (!item || item.courseId !== cid) throw new MockError(404, 'NOT_FOUND', notFound);
   return item;
 }
 export function studentOrTeacher(ctx: Ctx, sid: string) {
   const s = requireSession(ctx);
-  if (s.role === 'student' && s.studentId !== sid) throw new 本地Error(404, 'NOT_FOUND', '对象不存在或无权访问');
-  if (s.role !== 'student' && s.role !== 'teacher' && s.role !== 'maintenance') throw new 本地Error(403, 'FORBIDDEN', '无权限');
+  if (s.role === 'student' && s.studentId !== sid) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
+  if (s.role !== 'student' && s.role !== 'teacher' && s.role !== 'maintenance') throw new MockError(403, 'FORBIDDEN', '无权限');
   return s;
 }
 export function num(v: unknown, fallback = 0) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }

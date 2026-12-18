@@ -1,7 +1,7 @@
 import type { Route } from '../router';
 import type { ImportBatch, Notification, Warning } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, studentSelf, num, paginate, 本地Error, courseObject } from './util';
+import { ok, courseOf, requireTeacher, requireSession, studentSelf, num, paginate, MockError, courseObject } from './util';
 import { overview, resolveTier, warningItems } from '../rules';
 
 export const analyticsRoutes: Route[] = [
@@ -19,7 +19,7 @@ export const analyticsRoutes: Route[] = [
     return ok({ ...data, note: '与 overview 同一课程/范围/时间窗口；KPI、名单、通知对象同源' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/analytics/warnings/threshold', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const threshold = num(ctx.body?.threshold, 60); if (threshold < 0 || threshold > 100) throw new 本地Error(422, 'VALIDATION_FAILED', '阈值必须在 0–100');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const threshold = num(ctx.body?.threshold, 60); if (threshold < 0 || threshold > 100) throw new MockError(422, 'VALIDATION_FAILED', '阈值必须在 0–100');
     patchMeta({ warningThreshold: threshold });
     const recalculated = db.students.filter((s) => s.courseId === cid && s.overallScore < threshold).map((s) => ({ studentId: s.id, studentName: s.name, score: s.overallScore }));
     return ok({ threshold, warnings: recalculated, count: recalculated.length, note: '阈值已保存；看板与预警名单使用同一阈值与筛选条件' });
@@ -50,8 +50,8 @@ export const analyticsRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/analytics/students/:sid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); studentSelf(ctx, ctx.params.sid);
     const s = requireSession(ctx);
-    if (s.role === 'course_admin') throw new 本地Error(403, 'FORBIDDEN', '课程管理员不查看学生个人明细');
-    const stu = db.students.find((x) => x.id === ctx.params.sid && x.courseId === cid); if (!stu) throw new 本地Error(404, 'NOT_FOUND', '学生不存在或无权访问');
+    if (s.role === 'course_admin') throw new MockError(403, 'FORBIDDEN', '课程管理员不查看学生个人明细');
+    const stu = db.students.find((x) => x.id === ctx.params.sid && x.courseId === cid); if (!stu) throw new MockError(404, 'NOT_FOUND', '学生不存在或无权访问');
     const progress = db.progress.filter((p) => p.studentId === stu.id).map((p) => ({ ...p, taskPoint: db.taskPoints.find((t) => t.id === p.taskPointId) ?? null }));
     const scores = db.scores.filter((sc) => sc.studentId === stu.id);
     const tier = resolveTier(db, stu.overallScore);
@@ -66,9 +66,9 @@ export const analyticsRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/analytics/dimensions', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(db.dimensions.filter((d) => d.courseId === cid)); }},
   { method: 'POST', pattern: '/courses/:cid/analytics/dimensions', handler: (ctx) => {
     requireTeacher(ctx); const { cid } = courseOf(ctx); const name = String(ctx.body?.name ?? '').trim(); const expression = String(ctx.body?.expression ?? '');
-    if (!name) throw new 本地Error(422, 'VALIDATION_FAILED', '维度名称不能为空');
+    if (!name) throw new MockError(422, 'VALIDATION_FAILED', '维度名称不能为空');
     const whitelist = ['video_completion','homework_avg','quiz_avg','attendance_rate','dedup_rate'];
-    if (!whitelist.includes(expression)) throw new 本地Error(422, 'VALIDATION_FAILED', `表达式必须为白名单项：${whitelist.join(', ')}`);
+    if (!whitelist.includes(expression)) throw new MockError(422, 'VALIDATION_FAILED', `表达式必须为白名单项：${whitelist.join(', ')}`);
     const d = { id: `DIM-${Date.now().toString(36)}`, courseId: cid, name, expression, enabled: true, value: ['78.5%','81.2','76.8','93.1%','12.4%'][whitelist.indexOf(expression)] };
     createItem('dimensions', d, { actor: ctx.session?.userId ?? 'unknown', action: '新增自定义维度', detail: name });
     return ok(d);
@@ -81,7 +81,7 @@ export const analyticsRoutes: Route[] = [
       else if (!r?.name) rowErrors.push({ row: i + 2, reason: '姓名为空' });
       else if (!Number.isFinite(Number(r?.score)) || Number(r.score) < 0 || Number(r.score) > 100) rowErrors.push({ row: i + 2, reason: '成绩必须为 0–100 的数字' });
     });
-    if (rowErrors.length) throw new 本地Error(422, 'IMPORT_ROW_ERROR', `导入存在 ${rowErrors.length} 行错误，已全量回滚，原数据不变`, { rowErrors, importedCount: 0 });
+    if (rowErrors.length) throw new MockError(422, 'IMPORT_ROW_ERROR', `导入存在 ${rowErrors.length} 行错误，已全量回滚，原数据不变`, { rowErrors, importedCount: 0 });
     const db = getDb(); let importedCount = 0;
     rows.forEach((r: any) => { const stu = db.students.find((s) => s.studentNo === String(r.studentNo) || s.id === String(r.studentNo)); if (stu) { patchItem('students', stu.id, { overallScore: Math.round(Number(r.score) * 10) / 10 }); importedCount += 1; } });
     const batch: ImportBatch = { id: `IMP-${Date.now().toString(36)}`, courseId: cid, fileName: String(ctx.body?.fileName ?? '成绩导入.xlsx'), status: 'success', rowErrors: [], importedCount, createdAt: new Date().toISOString() };

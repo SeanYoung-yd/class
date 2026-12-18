@@ -1,5 +1,5 @@
 import type { Ctx } from './handlers/util';
-import { 本地Error } from './handlers/util';
+import { MockError } from './handlers/util';
 import { coreRoutes } from './handlers/core';
 import { designRoutes } from './handlers/design';
 import { contentRoutes } from './handlers/content';
@@ -43,7 +43,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
       const result = await route.handler({ params, query: q, body, session, idempotencyKey });
       return result;
     } catch (e) {
-      if (e instanceof 本地Error) return { error: e.toJSON() };
+      if (e instanceof MockError) return { error: e.toJSON() };
       const err = e as Error;
       return { error: { status: 500, code: 'INTERNAL_ERROR', message: err.message || '课程数据层异常', traceId: `mock-${Date.now().toString(36)}` } };
     }

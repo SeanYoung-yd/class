@@ -1,6 +1,6 @@
 import type { Route } from '../router';
 import { getDb, patchItem, patchMeta, createItem, getAudit, counts } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, requireMaintenance, num, paginate, 本地Error } from './util';
+import { ok, courseOf, requireTeacher, requireSession, requireMaintenance, num, paginate, MockError } from './util';
 import { SCORE_SHEET, CAPABILITY, NIS_ITEMS } from '@/data/capability';
 
 export const adminRoutes: Route[] = [
@@ -10,9 +10,9 @@ export const adminRoutes: Route[] = [
     return ok({ items: db.compliance, completeness: provided / Math.max(1, provided + pending), provided, pending, note: '默认 pending；未取得真实证据不写“已通过”' });
   }},
   { method: 'PUT', pattern: '/admin/compliance/evidence/:code', handler: (ctx) => {
-    requireMaintenance(ctx); const db = getDb(); const c = db.compliance.find((x) => x.code === ctx.params.code); if (!c) throw new 本地Error(404, 'NOT_FOUND', '证据项不存在');
-    const status = String(ctx.body?.status ?? c.status); if (!['provided','pending','not_applicable'].includes(status)) throw new 本地Error(422, 'VALIDATION_FAILED', '状态不合法');
-    if (status === 'provided' && !ctx.body?.evidencePath) throw new 本地Error(422, 'VALIDATION_FAILED', '登记 provided 必须提供真实证据路径');
+    requireMaintenance(ctx); const db = getDb(); const c = db.compliance.find((x) => x.code === ctx.params.code); if (!c) throw new MockError(404, 'NOT_FOUND', '证据项不存在');
+    const status = String(ctx.body?.status ?? c.status); if (!['provided','pending','not_applicable'].includes(status)) throw new MockError(422, 'VALIDATION_FAILED', '状态不合法');
+    if (status === 'provided' && !ctx.body?.evidencePath) throw new MockError(422, 'VALIDATION_FAILED', '登记 provided 必须提供真实证据路径');
     return ok(patchItem('compliance', c.code, { status, evidencePath: ctx.body?.evidencePath ?? null, note: ctx.body?.note ?? c.note, updatedAt: new Date().toISOString() }, { actor: ctx.session?.userId ?? 'unknown', action: '登记合规证据', detail: c.code }));
   }},
   { method: 'GET', pattern: '/admin/tender-response', handler: (ctx) => {
@@ -33,8 +33,8 @@ export const adminRoutes: Route[] = [
     return ok({ items: db.aiGenerations, rate: approved / Math.max(1, db.aiGenerations.length), pending: db.aiGenerations.filter((a) => a.reviewStatus === 'pending').length });
   }},
   { method: 'POST', pattern: '/admin/ai-generations/:id/review', handler: (ctx) => {
-    requireTeacher(ctx); const db = getDb(); const a = db.aiGenerations.find((x) => x.id === ctx.params.id); if (!a) throw new 本地Error(404, 'NOT_FOUND', 'AI 内容不存在');
-    const status = String(ctx.body?.reviewStatus ?? 'approved'); if (!['approved','rejected','pending'].includes(status)) throw new 本地Error(422, 'VALIDATION_FAILED', '审核状态不合法');
+    requireTeacher(ctx); const db = getDb(); const a = db.aiGenerations.find((x) => x.id === ctx.params.id); if (!a) throw new MockError(404, 'NOT_FOUND', 'AI 内容不存在');
+    const status = String(ctx.body?.reviewStatus ?? 'approved'); if (!['approved','rejected','pending'].includes(status)) throw new MockError(422, 'VALIDATION_FAILED', '审核状态不合法');
     return ok(patchItem('aiGenerations', a.id, { reviewStatus: status, reviewer: ctx.session?.userId ?? 'T-01', reviewedAt: new Date().toISOString(), note: String(ctx.body?.note ?? a.note) }, { actor: ctx.session?.userId ?? 'unknown', action: 'AI 内容审核', detail: `${a.id} -> ${status}` }));
   }},
   { method: 'GET', pattern: '/admin/integration', handler: (ctx) => {
