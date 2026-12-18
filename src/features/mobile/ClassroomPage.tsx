@@ -1,0 +1,135 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { api } from '@/api/api';
+import { httpMode, request } from '@/api/client';
+import { useSession } from '@/app/session';
+import { Card, Field, Loading, PageHeader, StateView, StatusTag } from '@/components/ui';
+import { useAsyncAction, useCid } from '../common';
+import type { ClassroomActivity, ClassroomMessage, ClassroomResponse } from '@/types/domain';
+import { LiveClassroom } from './LiveClassroom';
+
+const activityLabels = {
+  resource: '资料推送', checkin: '签到', question: '问答', rapid: '抢答', vote: '投票'
+} as const;
+type ActivityView = ClassroomActivity & { responses: ClassroomResponse[] };
+interface ClassroomView {
+  activities: ActivityView[];
+  messages: ClassroomMessage[];
+  roster: { id: string; name: string; completionRate: number }[];
+}
+
+export function ClassroomPage() {
+  const cid = useCid();
+  const user = useSession((state) => state.user);
+  const teacher = user?.role !== 'student';
+  const base = `/courses/${cid}/classroom`;
+  const classroom = useQuery({ queryKey: ['classroom', cid, user?.userId], queryFn: () => request<ClassroomView>('GET', base), refetchInterval: httpMode === 'http' ? 1500 : false });
+  const result = classroom.data;
+  const { run, busy } = useAsyncAction();
+  const [kind, setKind] = useState<ClassroomActivity['kind']>('resource');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [options, setOptions] = useState('');
+  const [resourceUrl, setResourceUrl] = useState('');
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState('');
+
+  async function publish(event: React.FormEvent) {
+    event.preventDefault();
+    const saved = await run(() => request('POST', `${base}/activities`, {
+      kind, title, body, resourceUrl, options: options.split('\n')
+    }), '活动已发布');
+    if (saved) {
+      setTitle('');
+      setBody('');
+      setOptions('');
+      setResourceUrl('');
+    }
+  }
+
+  return <>
+    <PageHeader title="课堂活动" actions={<>
+      <Link className="btn" to={`/m/c/${cid}/graph`}>移动学习</Link>
+      <Link className="btn" to={`/c/${cid}/notifications`}>通知中心</Link>
+      <Link className="btn" to={teacher ? `/c/${cid}/assessment/exams/EXAM-001/monitor` : `/c/${cid}/student/exams`}>{teacher ? '发布考试' : '参加考试'}</Link>
+    </>} />
+    {classroom.isLoading ? <Loading /> : !result ? <StateView kind="error" /> : <div className="grid grid-2 classroom-layout">
+      <div className="stack">
+        {teacher && <Card title="发起活动">
+          <form className="stack" onSubmit={publish}>
+            <Field label="活动类型"><select className="select" value={activityLabels[kind]} onChange={(event) => {
+              const selectedKind = (Object.keys(activityLabels) as ClassroomActivity['kind'][]).find((key) => activityLabels[key] === event.target.value);
+              if (selectedKind) setKind(selectedKind);
+            }}>{Object.values(activityLabels).map((label) => <option key={label}>{label}</option>)}</select></Field>
+            <Field label="标题"><input className="input" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+            <Field label="活动内容"><textarea className="textarea" maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} /></Field>
+            {kind === 'resource' && <Field label="资料链接"><input className="input" type="url" value={resourceUrl} onChange={(event) => setResourceUrl(event.target.value)} /></Field>}
+            {kind === 'vote' && <Field label="投票选项" hint="每行一个，至少两个选项"><textarea className="textarea" required value={options} onChange={(event) => setOptions(event.target.value)} /></Field>}
+            <button type="submit" className="btn btn-primary" disabled={busy}>发布活动</button>
+          </form>
+        </Card>}
+        {result.activities.length === 0 && <Card title="活动列表"><StateView title="暂无课堂活动" description="活动发布后将在这里显示。" /></Card>}
+        {result.activities.map((activity) => {
+          const own = activity.responses.find((response) => response.studentId === user?.studentId);
+          const answer = answers[activity.id] ?? '';
+          return <Card key={activity.id} title={activity.title} meta={activityLabels[activity.kind]}
+            actions={<StatusTag status={activity.closed ? 'completed' : 'in_progress'} label={activity.closed ? '已结束' : '开放中'} />}>
+            <div className="stack">
+              {activity.body && <p className="prewrap">{activity.body}</p>}
+              {activity.resourceUrl && <a className="link-btn" href={activity.resourceUrl} target="_blank" rel="noreferrer">打开资料</a>}
+              {teacher ? <>
+                <p>{activity.responses.length} / {result.roster.length} 人已参与</p>
+                {activity.kind === 'vote' && <ul>{activity.options.map((option) => <li key={option}>{option} · {activity.responses.filter((response) => response.answer === option).length} 票</li>)}</ul>}
+                {activity.responses.map((response, index) => <div key={response.id} className="rp-stat">
+                  <b>{activity.kind === 'rapid' && index === 0 ? '首位 · ' : ''}{result.roster.find((student) => student.id === response.studentId)?.name}</b>
+                  <span>{response.answer}</span>
+                </div>)}
+                {!activity.closed && <button className="btn" disabled={busy} onClick={() => run(() => request('PUT', `${base}/activities/${activity.id}/close`), '活动已结束')}>结束活动</button>}
+              </> : own ? <p className="notice success">已提交 · {own.answer}</p> : !activity.closed && <>
+                {activity.kind === 'vote' && <Field label="请选择"><select className="select" value={answer} onChange={(event) => setAnswers((values) => ({ ...values, [activity.id]: event.target.value }))}>
+                  <option value="">选择投票选项</option>{activity.options.map((option) => <option key={option}>{option}</option>)}
+                </select></Field>}
+                {(activity.kind === 'question' || activity.kind === 'rapid') && <Field label="我的答案"><textarea className="textarea" maxLength={2000} value={answer} onChange={(event) => setAnswers((values) => ({ ...values, [activity.id]: event.target.value }))} /></Field>}
+                <button className="btn btn-primary" disabled={busy} onClick={() => run(() => request('POST', `${base}/activities/${activity.id}/respond`, { answer }), '已提交')}>
+                  {activity.kind === 'checkin' ? '签到' : activity.kind === 'resource' ? '确认已读' : '提交'}
+                </button>
+              </>}
+            </div>
+          </Card>;
+        })}
+      </div>
+      <div className="stack"><LiveClassroom cid={cid} teacher={teacher} />
+      <Card title="课程交流群" meta={httpMode === 'http' ? '同一平台内的师生可收发消息' : '同一浏览器的教师与学生窗口可同步消息'}>
+        <div className="classroom-messages stack" aria-live="polite">
+          {result.messages.length === 0 && <p className="caption">暂无消息</p>}
+          {result.messages.map((entry) => <div key={entry.id} className="classroom-message">
+            <b>{entry.author}</b><p className="prewrap">{entry.body}</p>
+          </div>)}
+        </div>
+        <form className="stack" onSubmit={async (event) => {
+          event.preventDefault();
+          const saved = await run(() => request('POST', `${base}/messages`, { body: message }));
+          if (saved) setMessage('');
+        }}>
+          <Field label="消息"><textarea className="textarea" maxLength={2000} value={message} onChange={(event) => setMessage(event.target.value)} /></Field>
+          <button className="btn btn-primary" disabled={busy || !message.trim()}>发送</button>
+        </form>
+      </Card></div>
+    </div>}
+  </>;
+}
+
+export function ExamListPage() {
+  const cid = useCid();
+  const q = useQuery({ queryKey: ['published-exam', cid], queryFn: () => api.assessment.exam(cid, 'EXAM-001') });
+  if (q.isLoading) return <Loading />;
+  if (q.isError || !q.data) return <StateView kind="error" title="暂无已开放考试" description="请查看课程通知或联系任课教师。" />;
+  const exam = q.data;
+  return <>
+    <PageHeader title="我的考试" />
+    <Card title={exam.name} meta={`${exam.durationMin} 分钟`}>
+      <Link className="btn btn-primary" to={`/c/${cid}/student/exams/EXAM-001`}>{exam.submitted ? '查看答卷' : exam.started ? '继续作答' : '参加考试'}</Link>
+    </Card>
+  </>;
+}

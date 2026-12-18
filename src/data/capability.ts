@@ -1,4 +1,4 @@
-export const BRAND_NAME = 'EduCourse 智课平台';
+export const BRAND_NAME = '智慧课程平台';
 export const CAPABILITY = {
   demo: 14,
   nonDemo: 1,

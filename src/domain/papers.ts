@@ -48,7 +48,14 @@ export interface GeneratedPapers {
 
 export function generateAdaptivePapers(db: DB, input: { courseId: string; ratePercent: number; setCount?: number; seed?: number; idPrefix?: string; kpIds?: string[] }): { ok: true; data: GeneratedPapers } | { ok: false; code: string; message: string; details?: Record<string, unknown> } {
   const setCount = input.setCount ?? 3;
-  const bank = db.questions.filter((q) => q.courseId === input.courseId && (!input.kpIds?.length || input.kpIds.includes(q.kpId)));
+  const stems = new Set<string>();
+  const bank = db.questions.filter((q) => {
+    if (q.courseId !== input.courseId || (input.kpIds?.length && !input.kpIds.includes(q.kpId))) return false;
+    const stem = q.stem.normalize('NFKC').replace(/\s+/g, '').trim();
+    if (stems.has(stem)) return false;
+    stems.add(stem);
+    return true;
+  });
   const planResult = derivePaperPlan({ bankAvailable: bank.length, ratePercent: input.ratePercent, setCount });
   if (!planResult.ok) return { ok: false, code: planResult.code, message: planResult.message, details: planResult.details };
   const plan = planResult.plan;
@@ -63,7 +70,7 @@ export function generateAdaptivePapers(db: DB, input: { courseId: string; ratePe
     const unique = rest.slice(s * plan.diff, (s + 1) * plan.diff);
     const qs = [...shared, ...unique];
     papers.push({
-      id: `${input.idPrefix ?? 'PAPER'}-${String.fromCharCode(65 + s)}-${seed}`, courseId: input.courseId,
+      id: `${input.idPrefix ?? 'PAPER'}-R${plan.ratePercent}-${String.fromCharCode(65 + s)}-${seed}`, courseId: input.courseId,
       name: `刑事侦查学综合卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
       questionCount: plan.n, repeatRateRequested: plan.ratePercent / 100, repeatRateActual: plan.k / plan.n,
       repeatRateBasis: 'cross_set', crossSetRepeatRate: plan.k / plan.n, intraSetRepeatRate: 0,

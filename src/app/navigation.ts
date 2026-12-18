@@ -20,7 +20,9 @@ export function workspaces(cid: string): NavWorkspace[] {
     ]},
     { key: 'teaching', name: '教学运行', modules: [
       { key: 'attendance', name: '课堂与考勤', path: `/c/${cid}/teaching/attendance` },
-      { key: 'practice', name: 'AI 实践空间', path: `/c/${cid}/teaching/practice` }
+      { key: 'practice', name: 'AI 实践空间', path: `/c/${cid}/teaching/practice` },
+      { key: 'activities', name: '课堂活动', path: `/c/${cid}/teaching/activities` },
+      { key: 'notices', name: '通知中心', path: `/c/${cid}/notifications` }
     ]},
     { key: 'assessment', name: '考核评价', modules: [
       { key: 'questions', name: '题库', path: `/c/${cid}/assessment/questions` },
@@ -28,23 +30,23 @@ export function workspaces(cid: string): NavWorkspace[] {
       { key: 'dedup', name: '作业智能查重', path: `/c/${cid}/assessment/dedup` }
     ]},
     { key: 'analytics', name: '学习分析', modules: [
-      { key: 'dashboard', name: '学情看板', path: `/c/${cid}/analytics/dashboard` }
+      { key: 'dashboard', name: '学情看板', path: `/c/${cid}/analytics/dashboard` },
+      { key: 'literature', name: '文献阅读', path: `/c/${cid}/research/literature` },
+      { key: 'chains', name: '知识星链', path: `/c/${cid}/research/chains` }
     ]},
     { key: 'student', name: '我的学习', modules: [
       { key: 'student-tasks', name: '我的任务', path: `/c/${cid}/student/tasks` },
       { key: 'student-grades', name: '我的成绩', path: `/c/${cid}/student/grades` },
       { key: 'student-practice', name: '实践入口', path: `/c/${cid}/student/practice` },
-      { key: 'student-exams', name: '考试作答', path: `/c/${cid}/student/exams/EXAM-001` }
-    ]},
-    { key: 'research', name: 'AI 科研助手', independent: true, modules: [
-      { key: 'literature', name: '文献阅读', path: `/c/${cid}/research/literature` },
-      { key: 'chains', name: '知识星链与文献管理', path: `/c/${cid}/research/chains` }
+      { key: 'student-exams', name: '考试作答', path: `/c/${cid}/student/exams` },
+      { key: 'peer', name: '作业互评', path: `/c/${cid}/assessment/peer` },
+      { key: 'recommendations', name: '资源推荐', path: `/c/${cid}/student/recommendations` }
     ]}
   ];
 }
 export function studentWorkspaces(cid: string): NavWorkspace[] {
   const all = workspaces(cid);
-  const allowed: Record<string, string[]> = { design: ['graph', 'portal'], content: ['models'], teaching: ['attendance', 'practice'], student: ['student-tasks', 'student-grades', 'student-practice', 'student-exams'] };
+  const allowed: Record<string, string[]> = { design: ['graph', 'competency', 'portal'], content: ['models'], teaching: ['attendance', 'practice', 'activities', 'notices'], student: ['student-tasks', 'student-grades', 'student-practice', 'student-exams', 'peer', 'recommendations'] };
   return all.map((w) => ({ ...w, modules: w.modules.filter((m) => (allowed[w.key] ?? []).includes(m.key)) })).filter((w) => w.modules.length)
     .sort((a, b) => (a.key === 'student' ? -1 : b.key === 'student' ? 1 : 0));
 }
@@ -84,7 +86,6 @@ export const BRAND = PRODUCT.name;
 export const TRIAL_ACCOUNTS = [
   { account: 'T-01', role: '教师', name: '张老师', note: '建课、内容、教学、考核与学习分析' },
   { account: 'STU-01', role: '学生', name: '陈雨', note: '高阶拓展；综合成绩 88.5' },
-  { account: 'STU-02', role: '学生', name: '李明', note: '基础强化；综合成绩 55.2' },
-  { account: 'STU-31', role: '学生', name: '萧然', note: '基础强化；综合成绩 57.8' }
+  { account: 'STU-02', role: '学生', name: '李明', note: '基础强化；综合成绩 55.2' }
 ];
 export const DEMO_ACCOUNTS = TRIAL_ACCOUNTS;

@@ -7,6 +7,8 @@ import { assessmentRoutes } from './handlers/assessment';
 import { analyticsRoutes } from './handlers/analytics';
 import { researchRoutes } from './handlers/research';
 import { adminRoutes } from './handlers/admin';
+import { classroomRoutes } from './handlers/classroom';
+import { liveRoutes } from './handlers/live';
 import type { SessionUser } from '@/types/domain';
 
 export interface Route {
@@ -14,7 +16,7 @@ export interface Route {
   pattern: string;
   handler: (ctx: Ctx) => unknown | Promise<unknown>;
 }
-export const routes: Route[] = [...coreRoutes, ...designRoutes, ...contentRoutes, ...assessmentRoutes, ...analyticsRoutes, ...researchRoutes, ...adminRoutes];
+export const routes: Route[] = [...coreRoutes, ...designRoutes, ...contentRoutes, ...assessmentRoutes, ...analyticsRoutes, ...researchRoutes, ...adminRoutes, ...classroomRoutes, ...liveRoutes];
 
 function match(pattern: string, path: string): Record<string, string> | null {
   const p = pattern.split('/').filter(Boolean);
@@ -32,7 +34,7 @@ function normalizeQuery(query: Record<string, unknown>) {
   Object.entries(query).forEach(([k, v]) => { out[k] = Array.isArray(v) ? v.join(',') : v; });
   return out;
 }
-export async function mockRequest(method: string, rawPath: string, body: unknown, query: Record<string, unknown>, session: SessionUser | null, idempotencyKey?: string) {
+export async function mockRequest(method: string, rawPath: string, body: unknown, query: Record<string, unknown>, session: SessionUser | null, idempotencyKey?: string, clientIp?: string) {
   const [path, qs] = rawPath.split('?');
   const q = { ...normalizeQuery(query), ...(qs ? Object.fromEntries(new URLSearchParams(qs)) : {}) };
   for (const route of routes) {
@@ -40,7 +42,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     const params = match(route.pattern, path);
     if (!params) continue;
     try {
-      const result = await route.handler({ params, query: q, body, session, idempotencyKey });
+      const result = await route.handler({ params, query: q, body, session, idempotencyKey, clientIp });
       return result;
     } catch (e) {
       if (e instanceof MockError) return { error: e.toJSON() };

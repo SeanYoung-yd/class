@@ -18,9 +18,10 @@ export function stopStream(stream: MediaStream | null) {
 }
 
 export function captureFrame(video: HTMLVideoElement): string {
+  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) throw new Error('摄像头画面尚未就绪，请稍后重试');
   const canvas = document.createElement('canvas');
   const w = video.videoWidth || 640; const h = video.videoHeight || 480;
-  canvas.width = Math.min(960, w); canvas.height = Math.round(canvas.width * (h / w));
+  canvas.width = Math.min(640, w); canvas.height = Math.round(canvas.width * (h / w));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('无法读取摄像头画面');
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);

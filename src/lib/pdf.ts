@@ -65,7 +65,7 @@ function drawPage(page: LiteraturePage, total: number): string {
     }
   }
   ctx.fillStyle = '#6B7280'; ctx.font = '20px "Microsoft YaHei", sans-serif';
-  ctx.fillText('EduCourse 智课平台 · 刑事侦查学课程讲义', 88, H - 80);
+  ctx.fillText('智慧课程平台 · 刑事侦查学课程讲义', 88, H - 80);
   ctx.textAlign = 'right'; ctx.fillText(`第 ${page.pageNo} / ${total} 页`, W - 88, H - 80); ctx.textAlign = 'left';
   return canvas.toDataURL('image/jpeg', 0.86);
 }
@@ -74,7 +74,7 @@ function drawPage(page: LiteraturePage, total: number): string {
 export async function generatePdf(pages: LiteraturePage[], fileName: string, title = '刑事侦查学课程讲义'): Promise<{ blob: Blob; fileName: string }> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(title);
-  pdf.setProducer('EduCourse 智课平台');
+  pdf.setProducer('智慧课程平台');
   for (const page of pages) {
     const dataUrl = drawPage(page, pages.length);
     const jpg = await pdf.embedJpg(dataUrl);

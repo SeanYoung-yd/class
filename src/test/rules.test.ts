@@ -24,21 +24,21 @@ describe('v2 种子基线', () => {
     expect(db.models).toHaveLength(120);
     expect(db.practiceAssets).toHaveLength(520);
     expect(db.questions).toHaveLength(360);
-    expect(db.students).toHaveLength(3);
-    expect(db.students.map((s) => s.id)).toEqual(['STU-01', 'STU-02', 'STU-31']);
-    expect(db.warnings).toHaveLength(2);
+    expect(db.students).toHaveLength(2);
+    expect(db.students.map((s) => s.id)).toEqual(['STU-01', 'STU-02']);
+    expect(db.warnings).toHaveLength(1);
     expect(db.literatures).toHaveLength(2);
     expect(db.boards).toHaveLength(40);
     expect(db.boards.filter((b) => b.pathOrder != null)).toHaveLength(4);
     expect(db.meta.teachingNow).toBe(TEACHING_NOW);
   });
-  it('3 名学生：平均分 67.2、完成率 37.0%、2 条预警、分布 [2,0,0,1,0]', () => {
+  it('2 名学生的均分、完成率及预警与名册一致', () => {
     const db = createSeed();
     const o = overview(db);
-    expect(o.avgScore).toBe(67.2);
-    expect(o.completionRate).toBe(37.0);
-    expect(o.warningCount).toBe(2);
-    expect(o.distribution.map((d) => d.count)).toEqual([2, 0, 0, 1, 0]);
+    expect(o.avgScore).toBe(71.9);
+    expect(o.completionRate).toBe(38.9);
+    expect(o.warningCount).toBe(1);
+    expect(o.distribution.map((d) => d.count)).toEqual([1, 0, 0, 1, 0]);
   });
   it('题目题干与指纹唯一，题型分布 180/90/84/6', () => {
     const db = createSeed();
@@ -148,7 +148,7 @@ describe('单一数据源与教学日历', () => {
       expect(profile.student.name).toBe(student.name);
     }
     expect(db.students.find((s) => s.id === 'STU-02')!.weakPoint).toBe('现场勘验');
-    expect(db.students.find((s) => s.id === 'STU-31')!.name).toBe('萧然');
+    expect(db.students.find((s) => s.id === 'STU-01')!.name).toBe('陈雨');
   });
   it('统一教学日历时间默认可开考', () => {
     const db = createSeed();
@@ -179,7 +179,7 @@ describe('片段、互评、查重', () => {
     const after = recomputeStudentScore(db, 'STU-02');
     expect(after).toBe(62.7);
     expect(resolveTier(db, after).tierId).toBe('TIER-HIGH');
-    expect(overview(db).warningCount).toBe(1);
+    expect(overview(db).warningCount).toBe(0);
   });
   it('查重各库总体=分段均值', () => {
     const db = createSeed();

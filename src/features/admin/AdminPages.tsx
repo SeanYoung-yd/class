@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, DataTable, StatCard, Toggle, Field, ConfirmDialog, cx } from '@/components/ui';
@@ -116,15 +116,14 @@ export function DemoSettingsPage() {
   const { run, busy } = useAsyncAction();
   const [s, setS] = useState<any>(null);
   const [resetOpen, setResetOpen] = useState(false);
-  const logout = useSession((x) => x.logout); const user = useSession((x) => x.user); const setUser = useSession((x) => x.setUser);
-  const nav = useNavigate();
+  const user = useSession((x) => x.user); const setUser = useSession((x) => x.setUser);
   useEffect(() => { if (q.data) setS(q.data.settings); }, [q.data]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !s) return <StateView kind="error" />;
   const c = q.data?.counts ?? {};
   async function doReset() {
     const r = await run(() => api.admin.reset(), '数据已重置');
-    if (r) { logout(); window.location.hash = '#/login'; window.location.reload(); }
+    if (r) { setResetOpen(false); await q.refetch(); }
   }
   return <div>
     <PageHeader eyebrow="平台设置" title="平台设置" sub="课程数据、AI 与考勤模式、数据重置；重置仅教师可见。" />
@@ -142,16 +141,22 @@ export function DemoSettingsPage() {
           <div className="form-actions" style={{ marginTop: 12 }}><span className="caption">设置保存在本地，不改变外部服务配置。</span><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.admin.saveSettings(s), '已保存')}>保存设置</button></div>
         </Card>
         <Card title="数据重置" meta="仅教师可见" className="danger-zone">
-          <div className="between"><div><b>重置课程数据</b><div className="caption">清除本轮学习记录、考勤画面、规则改动、试卷、答卷批注、查重报告与设置，恢复初始课程数据；完成后需重新登录。</div></div><button className="btn btn-danger" onClick={() => setResetOpen(true)}>重置数据</button></div>
+          <div className="between"><div><b>重置课程数据</b><div className="caption">恢复学习、考试、考勤和通知的初始状态，保留课程结构及已上传素材。</div></div><button className="btn btn-danger" onClick={() => setResetOpen(true)}>一键重置</button></div>
         </Card>
       </div>
       <div className="stack">
-        <Card title="当前数据基线"><div className="rp-stat"><span>知识点 / 节点 / 关系</span><b>{c.kps} / {c.nodes} / {c.edges}</b></div><div className="rp-stat"><span>任务点 / 门禁点</span><b>{c.taskPoints} / {c.gatePoints}</b></div><div className="rp-stat"><span>题库 / 学生 / 预警</span><b>{c.questions} / {c.students} / {c.warnings}</b></div><div className="rp-stat"><span>知识切片 / 公共库</span><b>{c.chunks} / {c.public}</b></div><div className="rp-stat"><span>展板 / 路径展板</span><b>{c.boards} / {c.pathBoards}</b></div><div className="caption">重置后回到以上基线；连续两次重置结果一致。</div></Card>
-        <Card title="本地维护"><div className="rp-stat"><span>当前角色</span><b>{user?.role === 'maintenance' ? '维护人员' : '教师'}</b></div>{user?.role === 'maintenance' ? <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={() => { if (user) setUser({ ...user, role: 'teacher' }); }}>退出维护模式</button> : <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={() => { if (user) setUser({ ...user, role: 'maintenance' }); }}>进入维护模式</button>}<div className="caption" style={{ marginTop: 6 }}>维护模式用于登记合规材料，不改变真实权限边界。</div></Card>
+        <Card title="管理入口"><div className="stack">
+          <Link className="btn" to="/admin/compliance">合规材料</Link>
+          <Link className="btn" to="/admin/ai-review">生成内容审核</Link>
+          <Link className="btn" to="/admin/integration">统一认证与教务同步</Link>
+          <Link className="btn" to="/admin/asset-spec">素材检测</Link>
+        </div></Card>
+        <Card title="数据概况"><div className="rp-stat"><span>知识点 / 节点 / 关系</span><b>{c.kps} / {c.nodes} / {c.edges}</b></div><div className="rp-stat"><span>任务点 / 门禁点</span><b>{c.taskPoints} / {c.gatePoints}</b></div><div className="rp-stat"><span>题库 / 学生 / 预警</span><b>{c.questions} / {c.students} / {c.warnings}</b></div><div className="rp-stat"><span>知识切片 / 公共库</span><b>{c.chunks} / {c.public}</b></div><div className="rp-stat"><span>展板 / 路径展板</span><b>{c.boards} / {c.pathBoards}</b></div></Card>
+        <Card title="本地维护"><div className="rp-stat"><span>当前角色</span><b>{user?.role === 'maintenance' ? '维护人员' : '教师'}</b></div>{user?.role === 'maintenance' ? <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={async () => { const updated = await run(() => api.auth.maintenance(false)); if (updated) setUser(updated); }}>退出维护模式</button> : <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={async () => { const updated = await run(() => api.auth.maintenance(true)); if (updated) setUser(updated); }}>进入维护模式</button>}<div className="caption" style={{ marginTop: 6 }}>维护模式用于登记合规材料，不改变真实权限边界。</div></Card>
         <Card title="导出数据"><button className="btn" style={{ width: '100%' }} onClick={async () => { const r = await api.admin.exportStore(); const a = document.createElement('a'); a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(r, null, 2))}`; a.download = r.fileName ?? 'educourse-data.json'; a.click(); }}>导出课程数据</button><div className="caption" style={{ marginTop: 6 }}>导出不含密码与访问令牌。</div></Card>
       </div>
     </div>
-    <ConfirmDialog open={resetOpen} title="确认重置课程数据" danger confirmText="确认重置" impact={<div>将清除本轮学习记录、考勤画面、规则改动、试卷、答卷批注、查重报告与平台设置，并恢复初始课程数据；完成后需要重新登录。此操作不可撤销。</div>} onCancel={() => setResetOpen(false)} onConfirm={doReset} busy={busy} />
+    <ConfirmDialog open={resetOpen} title="确认重置课程数据" danger confirmText="确认重置" impact={<div>将恢复初始学习记录、成绩、考勤、考试、查重报告和通知。已配置课程结构、知识库、课件、视频和三维素材保留。</div>} onCancel={() => setResetOpen(false)} onConfirm={doReset} busy={busy} />
   </div>;
 }
 

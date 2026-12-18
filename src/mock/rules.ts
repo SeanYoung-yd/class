@@ -159,7 +159,7 @@ export function scopeStudents(db: DB, scope = '班级', range = '本学期', cou
   let students = courseId ? db.students.filter((s) => s.courseId === courseId) : db.students;
   if (scope === '分组') students = students.filter((_, i) => i % 2 === 0);
   const days = range === '近 7 天' ? 7 : range === '近 30 天' ? 30 : null;
-  const cutoff = days == null ? null : new Date(db.meta.teachingNow || db.meta.demoNow || new Date().toISOString()).getTime() - days * 86_400_000;
+  const cutoff = days == null ? null : new Date(db.meta.teachingNow).getTime() - days * 86_400_000;
   if (cutoff != null) {
     const active = new Set<string>();
     db.progress.forEach((p) => { if ((!courseId || p.courseId === courseId) && new Date(p.updatedAt).getTime() >= cutoff) active.add(p.studentId); });
@@ -197,10 +197,23 @@ export function overview(db: DB, scope = '班级', range = '本学期', courseId
     { band: '80–89', count: students.filter((s) => s.overallScore >= 80 && s.overallScore < 90).length },
     { band: '90–100', count: students.filter((s) => s.overallScore >= 90).length }
   ];
-  const delta = (avg - 76.4) * 0.6;
-  const weak = ['KP-001','KP-002','KP-003','KP-004','KP-005'].map((kp, i) => ({ kpId: kp, name: db.kps.find((k) => k.id === kp)?.name ?? kp, rate: Math.round(Math.max(0, Math.min(100, [58.2, 61.5, 64.8, 67.3, 70.1][i] + delta)) * 10) / 10 })).sort((a, b) => a.rate - b.rate);
+  const pointKps = new Map(db.taskPoints.map((point) => [point.id, point.sourceKpId]));
+  const totals = new Map<string, { earned: number; maximum: number }>();
+  for (const score of db.scores) {
+    if ((courseId && score.courseId !== courseId) || !studentIds.has(score.studentId) || (cutoff != null && Date.parse(score.gradedAt) < cutoff)) continue;
+    const kpId = pointKps.get(score.taskPointId);
+    if (!kpId || score.maxScore <= 0) continue;
+    const total = totals.get(kpId) ?? { earned: 0, maximum: 0 };
+    total.earned += score.score;
+    total.maximum += score.maxScore;
+    totals.set(kpId, total);
+  }
+  const weak = [...totals.entries()].map(([kpId, total]) => ({
+    kpId, name: db.kps.find((point) => point.id === kpId)?.name ?? kpId,
+    rate: Math.round(total.earned / total.maximum * 1000) / 10
+  })).sort((a, b) => a.rate - b.rate).slice(0, 5);
   const threshold = Number((db.meta as any).warningThreshold ?? 60);
-  return { avgScore: avg, completionRate, distribution: dist, weakPoints: weak, studentCount: students.length, warningCount: students.filter((s) => s.overallScore < threshold).length, scope, timeRange: range, empty: students.length === 0, calculatedAt: new Date().toISOString() };
+  return { avgScore: avg, completionRate, distribution: dist, weakPoints: weak, studentCount: students.length, warningCount: students.filter((s) => s.overallScore < threshold).length, scope, timeRange: range, empty: students.length === 0, calculatedAt: db.meta.teachingNow };
 }
 export function gateSummary(db: DB, courseId?: string) {
   const points = db.taskPoints.filter((tp) => !courseId || tp.courseId === courseId);

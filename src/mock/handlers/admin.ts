@@ -1,12 +1,13 @@
 import type { Route } from '../router';
+import { exportStore } from '../persistence';
 import { getDb, patchItem, patchMeta, createItem, getAudit, counts } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, requireMaintenance, num, paginate, MockError } from './util';
+import { ok, courseOf, requireTeacher, requireMaintenance, num, paginate, MockError } from './util';
 import { SCORE_SHEET, CAPABILITY, NIS_ITEMS } from '@/data/capability';
 import { reviewLabel } from '@/data/labels';
 
 export const adminRoutes: Route[] = [
   { method: 'GET', pattern: '/admin/compliance/evidence', handler: (ctx) => {
-    requireSession(ctx); const db = getDb();
+    requireTeacher(ctx); const db = getDb();
     const provided = db.compliance.filter((c) => c.status === 'provided').length; const pending = db.compliance.filter((c) => c.status === 'pending').length;
     return ok({ items: db.compliance, completeness: provided / Math.max(1, provided + pending), provided, pending, note: '未取得证据的事项保持待补充，不记为已完成' });
   }},
@@ -58,5 +59,5 @@ export const adminRoutes: Route[] = [
     requireTeacher(ctx); patchMeta({ demoSettings: ctx.body }); return ok({ settings: ctx.body, note: '平台设置保存在本地，不改变外部服务配置' });
   }},
   { method: 'GET', pattern: '/admin/audit', handler: (ctx) => { requireTeacher(ctx); return ok(paginate(getAudit(), ctx.query)); }},
-  { method: 'GET', pattern: '/admin/demo/export', handler: (ctx) => { requireTeacher(ctx); return ok({ fileName: 'educourse-data.json', note: '导出不含密码或访问令牌；由前端触发下载' }); }},
+  { method: 'GET', pattern: '/admin/demo/export', handler: (ctx) => { requireTeacher(ctx); return ok({ fileName: 'educourse-data.json', data: JSON.parse(exportStore()) }); }},
 ];

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { useSession } from '@/app/session';
+import { request } from '@/api/client';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, DataTable, FilterBar, Field, MiniBars, Sparkline, StatusTag, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { DIMENSION_EXPRESSION_LABEL, businessValueLabel, dimensionExpressionLabel, keyOfLabel } from '@/data/labels';
@@ -25,23 +27,20 @@ export function DashboardPage() {
     <FilterBar actions={<Link className="btn" to={`/c/${cid}/analytics/import`}>自定义维度/导入</Link>}>
       <Field label="范围"><select className="select" value={scope} onChange={(e) => setScope(e.target.value)}><option>班级</option><option>课程</option><option>分组</option></select></Field>
       <Field label="时间范围"><select className="select" value={range} onChange={(e) => setRange(e.target.value)}><option>本学期</option><option>近 30 天</option><option>近 7 天</option></select></Field>
-      <span className="caption">口径：成绩为综合成绩；完成率 = 已完成必做任务点 / 必做任务点；不含选学。</span>
     </FilterBar>
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
-      <StatCard label="平均分" value={d.avgScore} unit="分" note={`Σ综合成绩 ÷ ${d.studentCount}（${range}）`} accent />
-      <StatCard label="任务完成率" value={d.completionRate} unit="%" note="不含选学 · 本次范围" />
-      <StatCard label="学生数" value={d.studentCount} unit="人" note={`${scope} · ${range}`} />
+      <StatCard label="平均分" value={d.avgScore} unit="分" note={<span title="本范围内学生的综合成绩算术平均值">统计口径</span>} accent />
+      <StatCard label="任务完成率" value={d.completionRate} unit="%" note={<span title="已完成必做任务点除以必做任务点总数">统计口径</span>} />
+      <StatCard label="学生数" value={d.studentCount} unit="人" note={`课程共 ${d.taskPointCount} 个任务点`} />
       <StatCard label="预警名单" value={d.warningCount} unit="人" note={`阈值 < ${d.threshold}（可配）`} />
     </div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
       <div className="stack">
-        <Card title="成绩分布" meta={`口径：综合成绩 · 范围：${scope} · 时间：${range} · 人数`} actions={<button className="btn btn-sm" onClick={() => setChartTable((v) => !v)}>{chartTable ? '图表' : '数据表'}</button>}>
+        <Card title="成绩分布" meta="单位：人" actions={<button className="btn btn-sm" onClick={() => setChartTable((v) => !v)}>{chartTable ? '图表' : '数据表'}</button>}>
           {chartTable ? <DataTable rows={d.distribution} rowKey={(r: any) => r.band} columns={[{ key: 'band', title: '分数段' }, { key: 'count', title: '人数', align: 'right' }]} /> : <MiniBars data={d.distribution.map((x: any) => ({ label: x.band, value: x.count, max: Math.max(1, d.studentCount) }))} />}
-          <div className="chart-meta">样本 {d.studentCount} 人；分布 {d.distribution.map((x: any) => x.count).join("/")}；时间范围 {range}；图表非唯一信息载体（可切数据表）。</div>
         </Card>
         <Card title="知识点薄弱项前 5 项" meta={`范围 ${scope} · ${range} · 得分率升序`}>
           <div className="chart-fallback">{d.weakPoints.map((p: any) => <div className="meter-row" key={p.kpId}><span className="truncate" title={p.name}>{p.name}</span><div className="bar"><span style={{ width: `${p.rate}%`, background: p.rate < 62 ? '#C62828' : '#B26A00' }} /></div><span className="mono">{p.rate}%</span></div>)}</div>
-          <div className="caption" style={{ marginTop: 8 }}>薄弱项由题目得分率聚合；点击学生档案可查看明细。</div>
         </Card>
         <Card title="预警名单" meta={`${w.data?.items?.length ?? 0} 人 · 阈值 < ${w.data?.threshold ?? 60} · ${scope} · ${range}`} actions={<><input className="input" style={{ width: 84 }} type="number" value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} aria-label="预警阈值" /><button className="btn btn-sm" disabled={busy} onClick={async () => { await run(() => api.analytics.setThreshold(cid, threshold), `阈值已更新为 ${threshold}，名单实时重算`); w.refetch(); q.refetch(); }}>应用阈值</button></>}>
           <DataTable rows={w.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
@@ -49,13 +48,12 @@ export function DashboardPage() {
             { key: 'studentName', title: '姓名' }, { key: 'score', title: '综合成绩', align: 'right' },
             { key: 'weakPoint', title: '主要薄弱项' }, { key: 'status', title: '通知状态', render: (r: any) => <StatusTag status={r.status} /> }
           ]} />
-          <div className="btn-row" style={{ marginTop: 10 }}><button className="btn btn-primary" disabled={busy || !(w.data?.items?.length)} onClick={async () => { const ids = (w.data?.items ?? []).map((x: any) => x.id); await run(() => api.analytics.notify(cid, { warningIds: ids, scope, range }), `督导通知已下发（${ids.length} 人，${scope} · ${range}），学生端可查看`); w.refetch(); }}>一键下发督学通知</button><span className="caption">生成站内信与下发记录/状态。</span></div>
+          <div className="btn-row" style={{ marginTop: 10 }}><button className="btn" disabled={busy} onClick={() => run(() => request<{ count: number }>('POST', `/courses/${cid}/analytics/progress/notify`), '学习进度督学已处理')}>批量督学低进度学生</button><button className="btn btn-primary" disabled={busy || !(w.data?.items?.length)} onClick={async () => { const ids = (w.data?.items ?? []).map((x: any) => x.id); await run(() => api.analytics.notify(cid, { warningIds: ids, scope, range }), `督导通知已下发（${ids.length} 人，${scope} · ${range}），学生端可查看`); w.refetch(); }}>一键下发督学通知</button></div>
         </Card>
       </div>
       <div className="stack">
         <Card title="预警与通知状态" meta={`${scope} · ${range}`}><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>{w.data?.items?.length ? w.data.items.map((x: any) => x.studentId).join(' / ') : '无'}</b></div><div className="caption">核心指标、名单、待/已下发与通知对象使用同一课程、范围与时间窗口。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
         <Card title="自定义维度" meta="白名单表达式，禁止任意脚本"><div className="stack" style={{ gap: 6 }}>{dims.data?.map((x: any) => <div key={x.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 4 }}><span className="caption">{x.name}</span><b>{x.value}</b></div>)}</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/import`}>新增维度 / 导入成绩</Link></Card>
-        <Card title="口径与边界"><InfoNote>时间范围无数据时显示空态，不显示误导性的 0；核心指标、名单与通知使用同一课程与时间窗口。</InfoNote></Card>
       </div>
     </div>
   </div>;
@@ -76,7 +74,7 @@ export function StudentProfilePage() {
         <Card title="任务完成与作答记录" meta={`${d.progress.length} 条记录`}><DataTable rows={d.progress.slice(0, 15)} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'name', title: '名称', render: (r: any) => r.taskPoint?.name ?? '—' }, { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status === 'completed' ? '已完成' : '进行中'} /> }, { key: 'score', title: '得分', align: 'right', render: (r: any) => r.score ?? '—' }]} /><div className="caption" style={{ marginTop: 6 }}>与看板同源；复算一致。</div></Card>
       </div>
       <div className="stack">
-        <Card title="档案信息"><div className="rp-stat"><span>学号</span><b>{d.student.studentNo}</b></div><div className="rp-stat"><span>班级</span><b>{d.student.classId}</b></div><div className="rp-stat"><span>分层集合</span><b>{d.tier.taskSet.join(' / ') || '—'}</b></div><div className="rp-stat"><span>预警</span><b>{d.warnings.length ? d.warnings[0].status : '无'}</b></div></Card>
+        <Card title="档案信息" actions={<SingleReminder cid={cid} sid={sid} />}><div className="rp-stat"><span>学号</span><b>{d.student.studentNo}</b></div><div className="rp-stat"><span>班级</span><b>{d.student.classId}</b></div><div className="rp-stat"><span>分层集合</span><b>{d.tier.taskSet.join(' / ') || '—'}</b></div><div className="rp-stat"><span>预警</span><b>{d.warnings.length ? d.warnings[0].status : '无'}</b></div></Card>
         <Card title="预警与通知">{d.warnings.length ? d.warnings.map((x: any) => <div key={x.id} className="notice warn">{x.weakPoint} · {x.score} 分 · {businessValueLabel(x.status)}<div className="caption">{x.notifiedAt ? `下发 ${fmtDate(x.notifiedAt)}` : '尚未下发'}</div></div>) : <div className="caption">无本人预警。</div>}</Card>
         <Card title="权限"><InfoNote>教师可查看本课程全部学生；学生仅本人；越权统一提示对象不存在或无权访问。</InfoNote></Card>
       </div>
@@ -89,10 +87,10 @@ export function ImportPage() {
   const dims = useQuery({ queryKey: ['dimensions', cid], queryFn: () => api.analytics.dimensions(cid) });
   const { run, busy, error } = useAsyncAction();
   const [name, setName] = useState('课堂参与度'); const [expr, setExpr] = useState('attendance_rate');
-  const [csv, setCsv] = useState('20261001,陈雨,88.5\n20261002,李明,abc\n20261031,萧然,57.8');
+  const [csv, setCsv] = useState('20261001,陈雨,88.5\n20261002,李明,abc');
   const [result, setResult] = useState<any>(null); const [rowErr, setRowErr] = useState<any>(null);
   function downloadTemplate() {
-    const content = '学号,姓名,成绩\n20261001,陈雨,88.5\n20261002,李明,55.2\n20261031,萧然,57.8\n';
+    const content = '学号,姓名,成绩\n20261001,陈雨,88.5\n20261002,李明,55.2\n';
     const a = document.createElement('a'); a.href = `data:text/csv;charset=utf-8,${encodeURIComponent(content)}`; a.download = '成绩导入模板.csv'; a.click();
   }
   async function submitImport() {
@@ -114,16 +112,25 @@ export function ImportPage() {
         </Card>
         <Card title="导入外部成绩" meta="模板：学号,姓名,成绩；错误行定位；失败全量回滚">
           <Field label="CSV 内容（每行：学号,姓名,成绩）"><textarea className="textarea" style={{ minHeight: 140 }} value={csv} onChange={(e) => setCsv(e.target.value)} /></Field>
-          <div className="row" style={{ marginTop: 8 }}><button className="btn btn-primary" disabled={busy} onClick={submitImport}>{busy ? '导入中…' : '校验并导入'}</button><button className="btn" onClick={() => setCsv('20261001,陈雨,90.0\n20261002,李明,60.0')}>载入成功样例</button></div>
+          <div className="row" style={{ marginTop: 8 }}><button className="btn btn-primary" disabled={busy} onClick={submitImport}>{busy ? '导入中…' : '校验并导入'}</button><button className="btn" onClick={() => setCsv('20261001,陈雨,90.0\n20261002,李明,60.0')}>填入有效记录</button></div>
           {rowErr && <div className="notice danger" style={{ marginTop: 10 }}><b>导入失败：{rowErr.message}</b>{rowErr.details?.rowErrors && <table className="data" style={{ marginTop: 8 }}><thead><tr><th scope="col">行号</th><th scope="col">原因</th></tr></thead><tbody>{rowErr.details.rowErrors.map((e: any, i: number) => <tr key={i}><td>{e.row}</td><td>{e.reason}</td></tr>)}</tbody></table>}<div className="caption">已全量回滚，原数据不变。</div></div>}
           {result && <div className="notice success" style={{ marginTop: 10 }}>导入成功：{result.importedCount} 行；看板指标已更新。{result.duplicateWarning && <div>{result.duplicateWarning}</div>}<div className="caption">批次 {result.batch?.id}</div></div>}
         </Card>
       </div>
       <div className="stack">
-        <Card title="导入规则"><div className="caption">模板列校验；行号/原因；全量事务；重复导入提示覆盖/跳过；错误行可下载（示例提供表格）。</div><div className="caption" style={{ marginTop: 6 }}>样例中“李明,abc”为错误行，提交后应行级定位且不写入。</div></Card>
+        <Card title="导入规则"><div className="caption">模板列校验；行号/原因；全量事务；重复导入提示覆盖/跳过；错误行可下载（提供错误表格）。</div><div className="caption" style={{ marginTop: 6 }}>把成绩填写为 0–100 的数字。</div></Card>
         <Card title="与看板联动"><div className="caption">成功导入会更新对应学生综合成绩，看板/档案同一数据源；不维护第二套展示数据。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/dashboard`}>返回学情看板</Link></Card>
         <Card title="边界"><InfoNote>导入在本地事务中完成，未连接真实教务系统。</InfoNote></Card>
       </div>
     </div>
   </div>;
+}
+
+function SingleReminder({ cid, sid }: { cid: string; sid: string }) {
+  const { run, busy } = useAsyncAction();
+  const student = useSession((state) => state.user?.role === 'student');
+  if (student) return null;
+  return <button className="btn btn-sm" disabled={busy} onClick={() =>
+    run(() => request('POST', `/courses/${cid}/analytics/progress/notify`, { studentIds: [sid] }), '已发送督学通知')
+  }>发督学通知</button>;
 }

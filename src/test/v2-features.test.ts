@@ -65,7 +65,7 @@ describe('查重闭环', () => {
     expect(exportRes.data.fileName).toContain('查重报告');
   });
   it('无命中返回 0.0% 空态', async () => {
-    const res: any = await call('POST', `/courses/${MAIN}/dedup/detect`, { content: '这是一段与课程资料完全无关的原创文字，用于验证无命中时报告为空态而不会报错。', title: '原创', studentId: 'STU-01', library: 'ALL' });
+    const res: any = await call('POST', `/courses/${MAIN}/dedup/detect`, { content: '这是一段与课程资料完全无关的原创文字，用于验证无命中时报告为空态而不会报错。这段文字与现有全文库中的任何文档没有关系。', title: '原创', studentId: 'STU-01', library: 'ALL' });
     expect(res.data.report.overallRate).toBe(0);
     expect(res.data.report.hits).toHaveLength(0);
   });

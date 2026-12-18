@@ -1,5 +1,6 @@
 import type { DB } from '@/types/domain';
 import { createSeed, SCHEMA_VERSION, SEED_VERSION } from '@/data/seed';
+import { withBundledMedia } from '@/data/course-media';
 
 export const STORAGE_KEY = 'educourse.demo.v1';
 export const BACKUP_KEY = 'educourse.demo.backup';
@@ -17,13 +18,14 @@ export interface DemoStore {
 type Coll = Record<string, unknown[]>;
 
 let memoryOnly = false;
+let memoryStore: DemoStore | undefined;
 export function isMemoryOnly() { return memoryOnly; }
 
 export function emptyStore(): DemoStore {
   return { schemaVersion: SCHEMA_VERSION, seedVersion: SEED_VERSION, savedAt: new Date().toISOString(), overrides: { entities: {}, created: {}, deleted: {} }, audit: [] };
 }
 export function readStore(): DemoStore {
-  if (memoryOnly) return emptyStore();
+  if (memoryOnly) return memoryStore ?? emptyStore();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptyStore();
@@ -41,6 +43,7 @@ export function readStore(): DemoStore {
 }
 export function writeStore(store: DemoStore) {
   store.savedAt = new Date().toISOString();
+  memoryStore = store;
   if (memoryOnly) return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
@@ -67,6 +70,14 @@ export function applyOverrides(db: DB, store: DemoStore): DB {
     if (idx >= 0) arr[idx] = item as any;
     else arr.push(item as any);
   }
+  db.videoAssets = db.videoAssets.map((asset) => {
+    if (asset.file || asset.bundledUrl) return asset;
+    const bundled = withBundledMedia(asset);
+    if (!bundled.bundledUrl) return asset;
+    const endSec = Math.min(asset.endSec, bundled.durationSec);
+    const startSec = Math.min(asset.startSec, Math.max(0, endSec - 5));
+    return { ...bundled, startSec, endSec };
+  });
   if (store.overrides.meta) Object.assign(db.meta, store.overrides.meta);
   return db;
 }
@@ -77,6 +88,7 @@ export function buildDb(): DB {
 export function resetStore() {
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
   memoryOnly = false;
+  memoryStore = undefined;
 }
 export function backupRaw(): string | null { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } }
 export function exportStore(): string { return JSON.stringify(readStore(), null, 2); }

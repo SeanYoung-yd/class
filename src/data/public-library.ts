@@ -29,10 +29,10 @@ export function buildPublicLibrary(): PublicItem[] {
           title: `${topic}${form}`,
           subject,
           major: MAJORS[subject],
-          sourceType: i % 2 === 0 ? '单位库' : '公共库',
-          year: 2019 + (i % 8),
+          sourceType: i <= 13 ? '单位库' : '公共库',
+          year: 2026,
           subscribed: i <= 3,
-          unit: i % 2 === 0 ? '云南警官学院' : '公安部统建资源'
+          unit: '课程资料目录'
         });
       }
     }

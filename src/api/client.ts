@@ -3,10 +3,19 @@ import { getSession, clearSession } from './session';
 import { mockRequest } from '@/mock/router';
 import { ApiError } from './errors';
 
-const MODE = (import.meta.env.VITE_API_MODE as string) || 'mock';
+const MODE = (typeof document !== 'undefined' ? document.querySelector('meta[name="educourse-api"]')?.getAttribute('content') : null)
+  || (import.meta.env.VITE_API_MODE as string) || 'mock';
 const BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 const TRACE = () => `trace-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 8)}`;
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function expireSession(path: string) {
+  if (path === '/auth/login') return;
+  clearSession();
+  window.dispatchEvent(new Event('educourse:logout'));
+  const redirect = encodeURIComponent(window.location.hash.replace(/^#/, '') || '/courses');
+  window.location.hash = `#/login?redirect=${redirect}`;
+}
 
 export interface RequestOptions { query?: Record<string, unknown>; signal?: AbortSignal; idempotencyKey?: string; timeoutMs?: number }
 export async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
@@ -16,12 +25,7 @@ export async function request<T>(method: string, path: string, body?: unknown, o
     const result = await mockRequest(method, path, body, options.query ?? {}, getSession(), options.idempotencyKey);
     if (result && typeof result === 'object' && 'error' in (result as object)) {
       const err = (result as { error: ApiErrorShape }).error;
-      if (err.status === 401 && path !== '/auth/login') {
-        clearSession();
-        window.dispatchEvent(new Event('educourse:logout'));
-        const redirect = encodeURIComponent(window.location.hash.replace(/^#/, '') || '/courses');
-        window.location.hash = `#/login?redirect=${redirect}`;
-      }
+      if (err.status === 401) expireSession(path);
       throw new ApiError(err);
     }
     return (result as { data: T }).data;
@@ -30,14 +34,20 @@ export async function request<T>(method: string, path: string, body?: unknown, o
   Object.entries(options.query ?? {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') qs.set(k, String(v)); });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15000);
+  const token = getSession()?.token;
   try {
     const res = await fetch(`${BASE}${path}${qs.toString() ? `?${qs.toString()}` : ''}`, {
       method, credentials: 'include', signal: options.signal ?? controller.signal,
-      headers: { 'Content-Type': 'application/json', ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {})
+      },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
     const json = await res.json().catch(() => null);
     if (!res.ok) {
+      if (res.status === 401) expireSession(path);
       const err = (json as { error?: ApiErrorShape })?.error;
       throw new ApiError(err ?? { status: res.status, code: res.status === 401 ? 'AUTH_REQUIRED' : 'INTERNAL_ERROR', message: `请求失败（${res.status}）`, traceId: TRACE() });
     }

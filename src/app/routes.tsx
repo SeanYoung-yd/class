@@ -69,6 +69,9 @@ const AssetSpecPage = lazy(() => import('@/features/admin/AdminPages').then((m) 
 const DemoSettingsPage = lazy(() => import('@/features/admin/AdminPages').then((m) => ({ default: m.DemoSettingsPage })));
 const DemoResetPage = lazy(() => import('@/features/admin/AdminPages').then((m) => ({ default: m.DemoResetPage })));
 const MobileLearnPage = lazy(() => import('@/features/mobile/MobilePages').then((m) => ({ default: m.MobileLearnPage })));
+const ClassroomPage = lazy(() => import('@/features/mobile/ClassroomPage').then((m) => ({ default: m.ClassroomPage })));
+const ExamListPage = lazy(() => import('@/features/mobile/ClassroomPage').then((m) => ({ default: m.ExamListPage })));
+const RecommendationsPage = lazy(() => import('@/features/student/RecommendationsPage').then((m) => ({ default: m.RecommendationsPage })));
 
 const T = ['teacher', 'maintenance'];
 const TS = ['teacher', 'student', 'maintenance'];
@@ -108,12 +111,13 @@ export function AppRoutes() {
         <Route path="/c/:cid/content/media" element={<P roles={T}><MediaPage /></P>} />
         <Route path="/c/:cid/content/media/decks/:did" element={<DeckPage />} />
         <Route path="/c/:cid/content/media/docs/new" element={<P roles={T}><MediaEditorPage /></P>} />
-        <Route path="/c/:cid/content/media/docs/:did" element={<P roles={T}><MediaEditorPage /></P>} />
+        <Route path="/c/:cid/content/media/docs/:did" element={<P roles={TS}><MediaEditorPage /></P>} />
         <Route path="/c/:cid/content/media/microcourse" element={<MicrocoursePage />} />
         <Route path="/c/:cid/content/media/video/:tpid" element={<P roles={T}><VideoPage /></P>} />
         <Route path="/c/:cid/content/models" element={<ModelsPage />} />
         <Route path="/c/:cid/content/models/:mid" element={<ModelDetailPage />} />
         <Route path="/c/:cid/teaching/attendance" element={<AttendancePage />} />
+        <Route path="/c/:cid/teaching/activities" element={<P roles={TS}><ClassroomPage /></P>} />
         <Route path="/c/:cid/teaching/practice" element={<PracticeListPage />} />
         <Route path="/c/:cid/teaching/practice/:sid" element={<PracticeScenePage />} />
         <Route path="/c/:cid/assessment/questions" element={<P roles={T}><QuestionsPage /></P>} />
@@ -137,6 +141,8 @@ export function AppRoutes() {
         <Route path="/c/:cid/student/tasks" element={<P roles={TS}><StudentTasksPage /></P>} />
         <Route path="/c/:cid/student/grades" element={<P roles={TS}><StudentGradesPage /></P>} />
         <Route path="/c/:cid/student/exams/:eid" element={<P roles={TS}><StudentExamPage /></P>} />
+        <Route path="/c/:cid/student/exams" element={<P roles={TS}><ExamListPage /></P>} />
+        <Route path="/c/:cid/student/recommendations" element={<P roles={TS}><RecommendationsPage /></P>} />
         <Route path="/c/:cid/student/practice" element={<P roles={TS}><StudentPracticePage /></P>} />
         <Route path="/c/:cid/admin/data-reset" element={<Navigate to="/settings#reset" replace />} />
         <Route path="/admin" element={<Navigate to="/admin/compliance" replace />} />

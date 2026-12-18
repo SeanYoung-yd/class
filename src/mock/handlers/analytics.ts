@@ -3,14 +3,15 @@ import type { ImportBatch, Notification, Warning } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem } from '../db';
 import { ok, courseOf, requireTeacher, requireSession, studentSelf, num, paginate, MockError, courseObject } from './util';
 import { overview, resolveTier, warningItems } from '../rules';
-import { studentProfile } from '../selectors/student';
+import { computeCompletion, studentProfile } from '../selectors/student';
+import { studentCanAccess } from './design';
 
 export const analyticsRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/analytics/overview', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const scope = String(ctx.query.scope ?? '班级'); const range = String(ctx.query.range ?? '本学期');
     const data = overview(db, scope, range, cid);
-    return ok({ ...data, threshold: Number((db.meta as any).warningThreshold ?? 60) });
+    return ok({ ...data, taskPointCount: db.taskPoints.filter((point) => point.courseId === cid).length, threshold: Number((db.meta as any).warningThreshold ?? 60) });
   }},
   { method: 'GET', pattern: '/courses/:cid/analytics/weak-points', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(overview(db, '班级', '本学期', cid).weakPoints); }},
   { method: 'GET', pattern: '/courses/:cid/analytics/warnings', handler: (ctx) => {
@@ -41,19 +42,35 @@ export const analyticsRoutes: Route[] = [
       } else {
         stored = { ...stored, ...w, courseId: cid };
       }
-      const n: Notification = { id: `NOTICE-${Date.now().toString(36)}-${created.length}`, courseId: cid, userId: w.studentId, title: '督学通知：成绩预警', body: `${w.studentName} 同学，你的综合成绩 ${w.score} 低于预警阈值，主要薄弱项为${w.weakPoint}，请按要求完成补学任务。`, at: new Date().toISOString(), read: false, warningId: w.id };
+      const n: Notification = { id: crypto.randomUUID(), courseId: cid, userId: w.studentId, title: '督学通知：成绩预警', body: `${w.studentName} 同学，你的综合成绩 ${w.score} 低于预警阈值，主要薄弱项为${w.weakPoint}，请按要求完成补学任务。`, at: db.meta.teachingNow, read: false, warningId: w.id };
       createItem('notifications', n, { actor: ctx.session?.userId ?? 'unknown', action: '下发督学通知', detail: w.studentId });
       created.push(n);
       patchItem('warnings', w.id, { status: '已下发', notifiedAt: n.at }, { actor: ctx.session?.userId ?? 'unknown', action: '预警通知', detail: w.studentId });
     }
     return ok({ created, count: created.length, scope, range, skipped: requested.length - targets.length, note: created.length ? '站内信已生成；学生端可在通知中心查看' : '当前筛选窗口内没有预警学生，未下发通知' });
   }},
+  { method: 'POST', pattern: '/courses/:cid/analytics/progress/notify', handler: (ctx) => {
+    requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const requested = Array.isArray(ctx.body?.studentIds) ? new Set<string>(ctx.body.studentIds.map(String)) : null;
+    const targets = db.students.filter((student) => student.courseId === cid)
+      .map((student) => ({ student, rate: computeCompletion(db, cid, student.id).rate }))
+      .filter(({ student, rate }) => requested ? requested.has(student.id) : rate < 60);
+    const created = targets.map(({ student, rate }) => createItem('notifications', {
+      id: crypto.randomUUID(), courseId: cid, userId: student.id, title: '督学通知：学习进度',
+      body: `${student.name}同学，当前任务完成率为 ${rate}%，请查看待办任务并安排学习。`,
+      at: db.meta.teachingNow, read: false, warningId: null
+    }));
+    return ok({ count: created.length });
+  }},
   { method: 'GET', pattern: '/courses/:cid/analytics/students/:sid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); studentSelf(ctx, ctx.params.sid);
     const s = requireSession(ctx);
     if (s.role === 'course_admin') throw new MockError(403, 'FORBIDDEN', '课程管理员不查看学生个人明细');
     const profile = studentProfile(db, cid, ctx.params.sid);
-    const progress = db.progress.filter((p) => p.studentId === profile.student.id).map((p) => ({ ...p, taskPoint: db.taskPoints.find((t) => t.id === p.taskPointId) ?? null }));
+    const progress = db.progress.filter((p) => p.courseId === cid && p.studentId === profile.student.id)
+      .map((p) => ({ ...p, taskPoint: db.taskPoints.find((t) => t.id === p.taskPointId) ?? null }))
+      .filter((entry) => s.role !== 'student' || (entry.taskPoint && studentCanAccess(db, profile.student.id, entry.taskPoint)));
     return ok({ ...profile, progress });
   }},
   { method: 'GET', pattern: '/courses/:cid/analytics/dimensions', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(db.dimensions.filter((d) => d.courseId === cid)); }},

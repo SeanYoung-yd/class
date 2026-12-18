@@ -1,7 +1,12 @@
 import type { Route } from '../router';
-import type { ChainMessage, ChainResource, Deliverable, Job } from '@/types/domain';
+import type { ChainMessage, ChainResource, Deliverable, Job, Literature, StarChain } from '@/types/domain';
 import { getDb, patchItem, createItem, deleteItem } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, num, paginate, MockError, courseObject } from './util';
+import { ok, courseOf, requireTeacher, requireSession, num, paginate, MockError, courseObject, type Ctx } from './util';
+
+import { extractDigest, literaturePassages, relevantPassages, safeUrl } from '@/features/research/literatureTools';
+
+const joinModes = [{ key: 'file', name: '本地文件' }, { key: 'url', name: '网页全文' }, { key: 'academic', name: '学术检索' }, { key: 'tool', name: 'Zotero 导入' }];
+const deliverableTypes = ['报告', '幻灯片', '教案'];
 
 export const researchRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/research/literatures', handler: (ctx) => {
@@ -16,11 +21,8 @@ export const researchRoutes: Route[] = [
   { method: 'POST', pattern: '/courses/:cid/research/literatures/:lid/ask', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
     const q = String(ctx.body?.question ?? '').trim(); if (!q) throw new MockError(422, 'VALIDATION_FAILED', '请输入问题');
-    const preset = l.defaultQuestions.find((x) => x === q) ?? l.defaultQuestions.find((x) => q.includes(x.slice(0, 6)) || x.includes(q.slice(0, 6)));
-    const page = preset ? l.pages[Math.min(l.pages.length - 1, 2)] : l.pages[Math.min(l.pages.length - 1, 4)];
-    const isCompare = /对比|比较|差异|异同/.test(q);
-    const answer = preset ? `依据《${l.title}》第 ${page.pageNo} 页：${page.paragraphs[0]}` : `未在文献中找到直接依据，以下为基于第 ${page.pageNo} 页相关段落的谨慎归纳：${page.paragraphs[1] ?? page.paragraphs[0]}`;
-    return ok({ question: q, answer, citations: [{ page: page.pageNo, quote: page.paragraphs[0].slice(0, 80) }], table: isCompare ? [{ 维度: '现场保护', 要点: '划定范围、记录原始状态' }, { 维度: '证据审查', 要点: '合法性、真实性、关联性' }] : null, aiGenerated: true, source: 'cached', reviewStatus: 'pending', noEvidence: !preset, latencyMs: 540 });
+    const matches = relevantPassages(q, literaturePassages(l));
+    return ok({ question: q, answer: matches.length ? matches.map((match) => match.text).join('\n') : '当前文献没有检索到与问题匹配的段落，请调整关键词。', citations: matches.map((match) => ({ page: match.page, quote: match.text.slice(0, 180) })), table: null, aiGenerated: false, source: 'cached', reviewStatus: 'pending', noEvidence: matches.length === 0 });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pdf-info', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
@@ -58,72 +60,206 @@ export const researchRoutes: Route[] = [
     return ok({ segments: l.translation, language: l.language, note: '逐段对照；翻译服务不可用时保留原文' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/chains', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    return ok(db.chains.filter((c) => c.courseId === cid).map((c) => ({ ...c, resourceCount: c.resources.length, messageCount: c.messages.length })));
+    requireTeacher(ctx); const { db, cid, session } = courseOf(ctx);
+    return ok(db.chains.filter((chain) => chain.courseId === cid && canReadChain(chain, session.userId)).map((chain) => describeChain(chain, session.userId)));
   }},
   { method: 'POST', pattern: '/courses/:cid/research/chains', handler: (ctx) => {
-    requireTeacher(ctx); const { cid } = courseOf(ctx);
-    const chain = { id: `CHAIN-${Date.now().toString(36)}`, courseId: cid, name: String(ctx.body?.name ?? '新建知识星链'), type: (ctx.body?.type === 'personal' ? 'personal' : 'team') as 'personal' | 'team', owner: ctx.session?.userId ?? 'T-01', published: false, subscribers: 0, description: String(ctx.body?.description ?? ''), resources: [], messages: [] };
-    createItem('chains', chain, { actor: ctx.session?.userId ?? 'unknown', action: '新建星链', detail: chain.name });
-    return ok(chain);
+    requireTeacher(ctx); const { cid, session } = courseOf(ctx);
+    const name = String(ctx.body?.name ?? '').trim().slice(0, 120);
+    if (!name) throw new MockError(422, 'VALIDATION_FAILED', '请输入星链名称');
+    const chain: StarChain = { id: crypto.randomUUID(), courseId: cid, name, type: ctx.body?.type === 'personal' ? 'personal' : 'team', owner: session.userId, published: false, subscribers: 0, subscriberIds: [], description: String(ctx.body?.description ?? '').trim().slice(0, 800), resources: [], messages: [] };
+    return ok(createItem('chains', chain, { actor: session.userId, action: '新建星链', detail: chain.name }));
   }},
   { method: 'GET', pattern: '/courses/:cid/research/chains/:chainId', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const c = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
-    return ok({ ...c, joinModes: [{ key: 'file', name: '本地文件' }, { key: 'url', name: '网址解析' }, { key: 'academic', name: '学术检索（本地）' }, { key: 'tool', name: '文献工具 BibTeX/RIS' }] });
+    const { chain, session } = readChain(ctx);
+    return ok({ ...describeChain(chain, session.userId), joinModes });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/publish', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const c = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
-    return ok(patchItem('chains', c.id, { published: !c.published }, { actor: ctx.session?.userId ?? 'unknown', action: '发布/取消发布星链', detail: c.name }));
+    const { chain, session } = readChain(ctx, true);
+    if (chain.type !== 'team') throw new MockError(422, 'VALIDATION_FAILED', '个人链不能发布');
+    return ok(patchItem('chains', chain.id, { published: !chain.published }, { actor: session.userId, action: chain.published ? '取消发布星链' : '发布星链', detail: chain.name }));
   }},
   { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/subscribe', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const c = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
-    return ok(patchItem('chains', c.id, { subscribers: c.subscribers + 1 }, { actor: ctx.session?.userId ?? 'unknown', action: '订阅星链', detail: c.name }));
+    const { chain, session } = readChain(ctx);
+    if (!chain.published || chain.type !== 'team' || chain.owner === session.userId) throw new MockError(422, 'VALIDATION_FAILED', '仅可订阅其他教师已发布的团队链');
+    const ids = chain.subscriberIds ?? [];
+    if (ids.includes(session.userId)) return ok(describeChain(chain, session.userId));
+    const updated = patchItem('chains', chain.id, { subscriberIds: [...ids, session.userId], subscribers: chain.subscribers + 1 }, { actor: session.userId, action: '订阅星链', detail: chain.name });
+    return ok(describeChain(updated, session.userId));
   }},
   { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/messages', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const c = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
-    const msg: ChainMessage = { id: `CM-${Date.now().toString(36)}`, author: ctx.session?.userId ?? 'T-01', content: String(ctx.body?.content ?? ''), at: new Date().toISOString() };
-    if (!msg.content.trim()) throw new MockError(422, 'VALIDATION_FAILED', '消息不能为空');
-    return ok(patchItem('chains', c.id, { messages: [...c.messages, msg] }, { actor: ctx.session?.userId ?? 'unknown', action: '星链对话', detail: msg.content.slice(0, 40) }));
+    const { chain, session, db } = readChain(ctx);
+    if (chain.owner !== session.userId && !chain.subscriberIds?.includes(session.userId)) throw new MockError(403, 'FORBIDDEN', '订阅团队链后可以发布消息');
+    const content = String(ctx.body?.content ?? '').trim();
+    if (!content || content.length > 2000) throw new MockError(422, 'VALIDATION_FAILED', '请输入 1–2000 字消息');
+    const message: ChainMessage = { id: crypto.randomUUID(), author: session.name, content, at: db.meta.teachingNow };
+    return ok(patchItem('chains', chain.id, { messages: [...chain.messages, message] }, { actor: session.userId, action: '星链对话', detail: chain.name }));
   }},
   { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/resources', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const c = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
-    const r: ChainResource = { id: `CR-${Date.now().toString(36)}`, resourceType: String(ctx.body?.resourceType ?? '本地文件'), title: String(ctx.body?.title ?? '新加入资源'), meta: String(ctx.body?.meta ?? '元数据') };
-    return ok(patchItem('chains', c.id, { resources: [...c.resources, r] }, { actor: ctx.session?.userId ?? 'unknown', action: '加入星链资源', detail: r.title }));
+    const { chain, session } = readChain(ctx, true);
+    const mode = joinModes.find((item) => item.key === ctx.body?.mode);
+    if (!mode) throw new MockError(422, 'VALIDATION_FAILED', '请选择资源来源');
+    const values: unknown[] = Array.isArray(ctx.body?.items) ? ctx.body.items : [ctx.body];
+    if (!values.length || values.length > 50) throw new MockError(422, 'VALIDATION_FAILED', '每次可加入 1–50 项资源');
+    const resources = values.map((value) => {
+      const row = value as { title?: string; content?: string; meta?: string; url?: string; storageKey?: string };
+      const title = String(row.title ?? '').trim().slice(0, 300);
+      const content = String(row.content ?? '').trim().slice(0, 20000);
+      const url = safeUrl(row.url);
+      if (!title || (!content && !url && mode.key !== 'tool')) throw new MockError(422, 'VALIDATION_FAILED', '资源需包含有效标题及正文或链接');
+      return { id: crypto.randomUUID(), resourceType: mode.name, title, meta: String(row.meta ?? '').trim().slice(0, 600), content, url, storageKey: mode.key === 'file' ? row.storageKey : undefined };
+    });
+    const newResources = resources.filter((resource) => !chain.resources.some((item) => item.title === resource.title && item.url === resource.url));
+    return ok(patchItem('chains', chain.id, { resources: [...chain.resources, ...newResources] }, { actor: session.userId, action: '加入星链资源', detail: chain.name }));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/ask', handler: (ctx) => {
+    const { chain } = readChain(ctx);
+    const question = String(ctx.body?.question ?? '').trim().slice(0, 1500);
+    if (!question) throw new MockError(422, 'VALIDATION_FAILED', '请输入问题或指令');
+    const mode = String(ctx.body?.mode ?? 'chain');
+    const sources = mode === 'chain' ? chain.resources.flatMap((resource) => resource.content ? [{ title: resource.title, text: resource.content.slice(0, 1200) }] : []) : selectedLiterature(ctx).flatMap(literaturePassages);
+    const matches = relevantPassages(question, sources);
+    return ok({ question, matches });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/digests', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const ids = Array.isArray(ctx.body?.literatureIds) ? ctx.body.literatureIds : [];
-    const items = db.literatures.filter((l) => l.courseId === cid && (ids.length === 0 || ids.includes(l.id)));
-    return ok({ items: items.map((l) => ({ id: l.id, title: l.title, summary: l.summaries.map((s) => s.text).join(' '), pages: l.pageCount })), mode: ctx.body?.mode ?? 'multi', note: '结构摘要与多篇速览' });
+    const items = selectedLiterature(ctx);
+    return ok({ items: items.map((item) => ({ id: item.id, title: item.title, chapters: extractDigest(item), pages: item.pageCount })) });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/graphs', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const ids = Array.isArray(ctx.body?.literatureIds) ? ctx.body.literatureIds : ['LIT-001','LIT-002'];
-    const nodes = db.literatures.filter((l) => l.courseId === cid && ids.includes(l.id)).map((l) => ({ id: l.id, label: l.title, type: 'literature' }));
-    const concepts = [...new Set(db.literatures.filter((l) => l.courseId === cid && ids.includes(l.id)).flatMap((l) => l.wordCloud.slice(0, 3).map((w) => w.term)))];
-    concepts.forEach((c, i) => nodes.push({ id: `CONCEPT-${i + 1}`, label: c, type: 'concept' } as any));
-    const edges = concepts.map((_, i) => ({ source: ids[i % ids.length], target: `CONCEPT-${i + 1}`, relation: '共现' }));
-    return ok({ nodes, edges, traceable: true, note: '多篇文献知识图谱（自动抽取），节点可追溯' });
+    const items = selectedLiterature(ctx);
+    const nodes = items.map((item) => ({ id: item.id, label: item.title, type: '文献' }));
+    const concepts = new Map<string, string>();
+    const edges: { source: string; target: string; pages: number[] }[] = [];
+    for (const item of items) {
+      for (const term of item.wordCloud.slice(0, 6)) {
+        const pages = item.pages.filter((page) => page.title.includes(term.term) || page.paragraphs.some((text) => text.includes(term.term))).map((page) => page.pageNo);
+        if (!pages.length) continue;
+        if (!concepts.has(term.term)) {
+          const id = `TERM-${concepts.size + 1}`;
+          concepts.set(term.term, id);
+          nodes.push({ id, label: term.term, type: '概念' });
+        }
+        edges.push({ source: item.id, target: concepts.get(term.term)!, pages });
+      }
+      if (!edges.some((edge) => edge.source === item.id)) item.pages.slice(0, 4).forEach((page) => {
+        const id = `${item.id}-${page.pageNo}`;
+        nodes.push({ id, label: page.title, type: '章节' });
+        edges.push({ source: item.id, target: id, pages: [page.pageNo] });
+      });
+    }
+    return ok({ nodes, edges });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/posters', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx);
-    return ok({ id: `POSTER-${Date.now().toString(36)}`, title: String(ctx.body?.title ?? '刑事侦查学研究成果海报'), authors: '云南警官学院侦查学院', abstract: '围绕现场勘查与证据审查的教学研究成果。', template: String(ctx.body?.template ?? '警务蓝'), aiGenerated: true, reviewStatus: 'approved', exportFormats: ['PNG','PDF'], note: '导出：前端 Canvas 生成 PNG；PDF 通过打印' });
+    requireTeacher(ctx); courseOf(ctx);
+    const title = String(ctx.body?.title ?? '').trim();
+    const authors = String(ctx.body?.authors ?? '').trim();
+    const abstract = String(ctx.body?.abstract ?? '').trim();
+    if (!title || !abstract) throw new MockError(422, 'VALIDATION_FAILED', '请输入海报标题和摘要');
+    return ok({ id: crypto.randomUUID(), title, authors, abstract, template: String(ctx.body?.template ?? '蓝色') });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/deliverables', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(db.deliverables.filter((d) => d.courseId === cid)); }},
   { method: 'POST', pattern: '/courses/:cid/research/deliverables', handler: (ctx) => {
-    requireTeacher(ctx); const { cid } = courseOf(ctx);
-    const d: Deliverable = { id: `DEL-${Date.now().toString(36)}`, courseId: cid, name: String(ctx.body?.name ?? '新建成果'), type: String(ctx.body?.type ?? '报告'), status: '草稿', updatedAt: new Date().toISOString() };
-    createItem('deliverables', d, { actor: ctx.session?.userId ?? 'unknown', action: '新建成果', detail: d.name }); return ok(d);
+    requireTeacher(ctx); const { cid, session } = courseOf(ctx);
+    const record = readDeliverable(ctx);
+    return ok(createItem('deliverables', { id: crypto.randomUUID(), courseId: cid, ...record, updatedAt: new Date().toISOString() }, { actor: session.userId, action: '新建成果', detail: record.name }));
   }},
   { method: 'PUT', pattern: '/courses/:cid/research/deliverables/:did', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在');
-    return ok(patchItem('deliverables', d.id, { name: ctx.body?.name ?? d.name, type: ctx.body?.type ?? d.type, status: ctx.body?.status ?? d.status, updatedAt: new Date().toISOString() }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑成果', detail: d.name }));
+    requireTeacher(ctx); const { db, cid, session } = courseOf(ctx);
+    const deliverable = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在');
+    return ok(patchItem('deliverables', deliverable.id, { ...readDeliverable(ctx, deliverable), updatedAt: new Date().toISOString() }, { actor: session.userId, action: '编辑成果', detail: deliverable.name }));
   }},
-  { method: 'DELETE', pattern: '/courses/:cid/research/deliverables/:did', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); deleteItem('deliverables', d.id, { actor: ctx.session?.userId ?? 'unknown', action: '删除成果', detail: d.id }); return ok({ ok: true }); }},
-  { method: 'GET', pattern: '/courses/:cid/research/deliverables/:did/download', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); return ok({ deliverableId: d.id, name: d.name, url: null, note: '下载内容由浏览器生成' }); }},
-  { method: 'GET', pattern: '/courses/:cid/research/jobs', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(paginate(db.researchJobs.filter((j) => j.courseId === cid), ctx.query)); }},
+  { method: 'DELETE', pattern: '/courses/:cid/research/deliverables/:did', handler: (ctx) => { requireTeacher(ctx); const { db, cid, session } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); deleteItem('deliverables', d.id, { actor: session.userId, action: '删除成果', detail: d.name }); return ok({ ok: true }); }},
+  { method: 'GET', pattern: '/courses/:cid/research/deliverables/:did/download', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const deliverable = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); return ok(deliverable); }},
+  { method: 'GET', pattern: '/courses/:cid/research/jobs', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    const jobs = db.researchJobs.filter((job) => job.courseId === cid) as ResearchJob[];
+    jobs.filter((job) => job.literatureIds && (job.status === 'queued' || job.status === 'running')).forEach(scheduleJob);
+    return ok(paginate(jobs, ctx.query));
+  }},
   { method: 'POST', pattern: '/courses/:cid/research/jobs', handler: (ctx) => {
-    requireTeacher(ctx); const { cid } = courseOf(ctx); const j: Job = { id: `JOB-${Date.now().toString(36)}`, courseId: cid, name: String(ctx.body?.name ?? '新建并行任务'), status: 'queued', progress: 0, createdAt: new Date().toISOString(), message: '等待执行' };
-    createItem('researchJobs', j, { actor: ctx.session?.userId ?? 'unknown', action: '新建并行任务', detail: j.name }); return ok(j);
+    const items = selectedLiterature(ctx);
+    const { cid, session } = courseOf(ctx);
+    const type = String(ctx.body?.type ?? '报告');
+    if (!deliverableTypes.includes(type)) throw new MockError(422, 'VALIDATION_FAILED', '请选择成果类型');
+    const name = String(ctx.body?.name ?? '').trim().slice(0, 150) || `${items[0].title} · ${type}`;
+    const job: ResearchJob = { id: crypto.randomUUID(), courseId: cid, name, status: 'queued', progress: 0, createdAt: new Date().toISOString(), message: '等待整理文献', type, literatureIds: items.map((item) => item.id) };
+    createItem('researchJobs', job, { actor: session.userId, action: '新建成果任务', detail: name });
+    scheduleJob(job);
+    return ok(job);
   }},
-  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/retry', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'running', progress: 10, message: '重试中' }, { actor: ctx.session?.userId ?? 'unknown', action: '重试任务', detail: j.name })); }},
-  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/cancel', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'failed', message: '已取消' }, { actor: ctx.session?.userId ?? 'unknown', action: '取消任务', detail: j.name })); }},
+  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/retry', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    const job: ResearchJob = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在');
+    if (!job.literatureIds || job.status !== 'failed') throw new MockError(422, 'VALIDATION_FAILED', '只能重试已取消或失败的成果任务');
+    const next = patchItem('researchJobs', job.id, { status: 'queued', progress: 0, message: '等待重新整理' }) as ResearchJob;
+    scheduleJob(next);
+    return ok(next);
+  }},
+  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/cancel', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    const job = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在');
+    if (job.status !== 'running' && job.status !== 'queued') throw new MockError(422, 'VALIDATION_FAILED', '该任务已结束');
+    const handle = activeJobs.get(job.id);
+    if (handle) clearTimeout(handle);
+    activeJobs.delete(job.id);
+    return ok(patchItem('researchJobs', job.id, { status: 'failed', message: '已取消' }));
+  }},
 ];
+
+function canReadChain(chain: StarChain, userId: string) { return chain.owner === userId || (chain.type === 'team' && chain.published); }
+
+function describeChain(chain: StarChain, userId: string) {
+  const { subscriberIds, ...item } = chain;
+  return { ...item, canEdit: item.owner === userId, subscribed: subscriberIds?.includes(userId) ?? false, resourceCount: item.resources.length, messageCount: item.messages.length };
+}
+
+function readChain(ctx: Ctx, editable = false) {
+  requireTeacher(ctx); const { db, cid, session } = courseOf(ctx);
+  const chain = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
+  if (!canReadChain(chain, session.userId)) throw new MockError(404, 'NOT_FOUND', '星链不存在或无权访问');
+  if (editable && chain.owner !== session.userId) throw new MockError(403, 'FORBIDDEN', '只有所有者可以编辑星链');
+  return { db, cid, session, chain };
+}
+
+function selectedLiterature(ctx: Ctx): Literature[] {
+  requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+  const ids = Array.isArray(ctx.body?.literatureIds) ? ctx.body.literatureIds : [];
+  const items = db.literatures.filter((item) => item.courseId === cid && ids.includes(item.id));
+  if (!items.length) throw new MockError(422, 'VALIDATION_FAILED', '请至少选择一篇文献');
+  return items;
+}
+
+function readDeliverable(ctx: Ctx, previous?: Deliverable) {
+  const name = String(ctx.body?.name ?? previous?.name ?? '').trim().slice(0, 150);
+  const type = String(ctx.body?.type ?? previous?.type ?? '报告');
+  const content = String(ctx.body?.content ?? previous?.content ?? '').trim().slice(0, 30000);
+  if (!name || !deliverableTypes.includes(type)) throw new MockError(422, 'VALIDATION_FAILED', '请输入成果名称并选择类型');
+  return { name, type, content, status: ctx.body?.status === '已完成' ? '已完成' : '草稿' };
+}
+
+type ResearchJob = Job & { type?: string; literatureIds?: string[]; resultId?: string };
+const activeJobs = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleJob(job: ResearchJob) {
+  if (activeJobs.has(job.id)) return;
+  const handle = setTimeout(() => {
+    activeJobs.delete(job.id);
+    const db = getDb();
+    const current = db.researchJobs.find((item) => item.id === job.id);
+    if (!current || (current.status !== 'queued' && current.status !== 'running')) return;
+    patchItem('researchJobs', job.id, { status: 'running', progress: 30, message: '正在整理章节引用' });
+    try {
+      const items = db.literatures.filter((item) => item.courseId === job.courseId && job.literatureIds?.includes(item.id));
+      if (!items.length) throw new Error('未找到所选文献');
+      const body = items.map((item) => {
+        const chapters = extractDigest(item).slice(0, job.type === '幻灯片' ? 5 : 8);
+        return `## ${item.title}\n` + chapters.map((chapter) => `### ${chapter.chapter} · 第 ${chapter.page} 页\n${chapter.text}`).join('\n\n');
+      }).join('\n\n');
+      const resultId = `DEL-${job.id}`;
+      const content = job.type === '教案' ? `## 学习目标\n根据章节材料梳理关键概念，比较程序与证据要求。\n\n## 阅读与讨论\n${body}\n\n## 学习任务\n任选一节，引用原文并说明其关键要求。` : body;
+      if (!db.deliverables.some((item) => item.id === resultId)) createItem('deliverables', { id: resultId, courseId: job.courseId, name: job.name, type: job.type ?? '报告', content, status: '草稿', updatedAt: new Date().toISOString() });
+      patchItem('researchJobs', job.id, { status: 'succeeded', progress: 100, message: '成果已生成', resultId });
+    } catch { patchItem('researchJobs', job.id, { status: 'failed', message: '文献整理失败，可重试' }); }
+  }, 450);
+  activeJobs.set(job.id, handle);
+}

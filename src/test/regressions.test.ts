@@ -88,9 +88,9 @@ describe('AI 批阅规则评分', () => {
 });
 
 describe('跨页单一数据源接口', () => {
-  it('学生档案趋势点数=明细条数，STU-31 姓名一致', async () => {
-    const res: any = await call('GET', `/courses/${MAIN}/analytics/students/STU-31`);
-    expect(res.data.student.name).toBe('萧然');
+  it('学生档案趋势点数=明细条数，STU-02 姓名一致', async () => {
+    const res: any = await call('GET', `/courses/${MAIN}/analytics/students/STU-02`);
+    expect(res.data.student.name).toBe('李明');
     expect(res.data.trendPointCount).toBe(res.data.scoresCount);
     expect(res.data.trend.length).toBe(res.data.scores.length);
     expect(res.data.trendIsSample).toBe(false);

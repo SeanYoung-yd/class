@@ -70,7 +70,7 @@ export function ReviewBadge({ status, reviewer, reviewedAt }: { status: string; 
   return <span className={cx('tag', cls)} title={reviewer ? `审核人：${reviewer} ${reviewedAt ?? ''}` : '等待责任教师审核'}>{reviewLabel(status)}</span>;
 }
 export function NonDemoTag() { return null; }
-const STATUS_TEXT: Record<string, string> = { not_started: '未开始', in_progress: '进行中', completed: '已完成', failed: '未通过', queued: '未开始', running: '进行中', succeeded: '已完成', success: '已完成', pending: '待审核', approved: '已审核通过', rejected: '已驳回', draft: '草稿', published: '已发布' };
+const STATUS_TEXT: Record<string, string> = { not_started: '未开始', in_progress: '进行中', completed: '已完成', failed: '未通过', locked: '已锁定', unavailable: '不可用', queued: '未开始', running: '进行中', succeeded: '已完成', success: '已完成', pending: '待审核', approved: '已审核通过', rejected: '已驳回', draft: '草稿', published: '已发布' };
 export function StatusTag({ status, label }: { status: string; label?: string }) {
   const text = label ?? STATUS_TEXT[status] ?? status;
   return <span className={cx('tag', statusTone(status))}>{text}</span>;
@@ -202,17 +202,32 @@ export function Sparkline({ values, width = 240, height = 54 }: { values: number
 
 export function FileDropzone({ accept, maxSize, label, hint, onFile, progress, error }: { accept: string; maxSize: number; label?: string; hint?: string; onFile: (file: File) => void; progress?: number; error?: string }) {
   const [drag, setDrag] = useState(false);
+  const [fileError, setFileError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   function pick(file?: File | null) {
     if (!file) return;
-    if (file.size > maxSize) { onFile(file); return; }
+    if (file.size > maxSize) {
+      setFileError(`文件超过 ${Math.round(maxSize / 1024 / 1024)} MB，请选择较小的文件`);
+      return;
+    }
+    const formats = accept.toLowerCase().split(',').map((format) => format.trim()).filter(Boolean);
+    const name = file.name.toLowerCase();
+    const mime = file.type.toLowerCase();
+    if (formats.length && !formats.some((format) =>
+      format.startsWith('.') ? name.endsWith(format) :
+        format.endsWith('/*') ? mime.startsWith(format.slice(0, -1)) : mime === format
+    )) {
+      setFileError(`文件格式不支持，可选择 ${accept}`);
+      return;
+    }
+    setFileError('');
     onFile(file);
   }
   return <div className={cx('drop-zone', drag && 'drag')} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }} onClick={() => inputRef.current?.click()} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click(); }} role="button" tabIndex={0} aria-label={label ?? '上传文件'}>
     <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>{label ?? '拖拽文件到此处，或点击选择'}</div>
     <div className="caption" style={{ marginTop: 4 }}>{hint ?? `支持 ${accept}；单个文件不超过 ${Math.round(maxSize / 1024 / 1024)}MB`}</div>
-    <input ref={inputRef} type="file" accept={accept} className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+    <input ref={inputRef} type="file" accept={accept} className="sr-only" onClick={(event) => event.stopPropagation()} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
     {progress != null && <div className="progress" style={{ marginTop: 8 }} role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>}
-    {error && <div className="field-error" role="alert" style={{ marginTop: 6 }}>{error}</div>}
+    {(fileError || error) && <div className="field-error" role="alert" style={{ marginTop: 6 }}>{fileError || error}</div>}
   </div>;
 }

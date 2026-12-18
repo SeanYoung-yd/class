@@ -1,7 +1,14 @@
+import { getSession } from '@/api/session';
+
 const DB_NAME = 'educourse-media-v2';
 const STORE = 'files';
 const memory = new Map<string, Blob>();
 let unavailable = false;
+
+function serviceToken() {
+  return typeof document !== 'undefined' && document.querySelector('meta[name="educourse-api"][content="http"]')
+    ? getSession()?.token : undefined;
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -14,6 +21,15 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 export async function putMedia(key: string, blob: Blob): Promise<{ storageKey: string; persisted: boolean }> {
+  const token = serviceToken();
+  if (token) {
+    const response = await fetch(`/api/files/media?key=${encodeURIComponent(key)}`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': blob.type || 'application/octet-stream' }, body: blob
+    }).catch(() => null);
+    if (!response?.ok) return { storageKey: key, persisted: false };
+    memory.set(key, blob);
+    return { storageKey: key, persisted: true };
+  }
   memory.set(key, blob);
   if (unavailable) return { storageKey: key, persisted: false };
   try {
@@ -30,6 +46,21 @@ export async function putMedia(key: string, blob: Blob): Promise<{ storageKey: s
 
 export async function getMedia(key: string): Promise<Blob | null> {
   if (memory.has(key)) return memory.get(key)!;
+  if (key.startsWith('public-media:')) {
+    const path = key.slice('public-media:'.length);
+    if (!/^course-media\/[a-z.-]+$/i.test(path)) return null;
+    const response = await fetch(`${import.meta.env.BASE_URL}${path}`).catch(() => null);
+    return response?.ok ? response.blob() : null;
+  }
+  const token = serviceToken();
+  if (token) {
+    const response = await fetch(`/api/files/media?key=${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+    if (response?.ok) {
+      const blob = await response.blob();
+      memory.set(key, blob);
+      return blob;
+    }
+  }
   if (unavailable) return null;
   try {
     const db = await openDb();

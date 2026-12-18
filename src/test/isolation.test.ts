@@ -64,7 +64,7 @@ describe('R-09 课程对象隔离：课程壳不能读写主课对象', () => {
     expect((await call('GET', `/courses/${MAIN}/practice/scenarios/SCN-001`) as any).data.id).toBe('SCN-001');
     expect((await call('GET', `/courses/${MAIN}/kb/documents/DOC-001`) as any).data.id).toBe('DOC-001');
     expect((await call('GET', `/courses/${MAIN}/models/MODEL-001`) as any).data.id).toBe('MODEL-001');
-    expect((await call('GET', `/courses/${MAIN}/attendance/records/ATT-001/image`) as any).data.image).toContain('data:image');
+    expect((await call('GET', `/courses/${MAIN}/attendance/records/ATT-001/image`) as any).data.image).toBe('');
     expect((await call('GET', `/courses/${MAIN}/research/literatures/LIT-001`) as any).data.id).toBe('LIT-001');
     const shellOverview = await call('GET', `/courses/${SHELL}/analytics/overview?scope=班级&range=本学期`) as any;
     expect(shellOverview.data.studentCount).toBe(0);
@@ -107,26 +107,25 @@ describe('R-11 看板与预警同源筛选', () => {
         expect(warningItems(db, { courseId: MAIN, scope, range }).total).toBe(overview(db, scope, range, MAIN).warningCount);
       }
     }
-    expect(warningItems(db, { courseId: MAIN, scope: '班级', range: '本学期' }).items.map((x) => x.studentId)).toEqual(['STU-02', 'STU-31']);
+    expect(warningItems(db, { courseId: MAIN, scope: '班级', range: '本学期' }).items.map((x) => x.studentId)).toEqual(['STU-02']);
   });
   it('STU-02 成绩提升后退出预警名单', () => {
     const db = getDb();
     db.scores.push({ id: 'SCORE-STU-02-TP-014', courseId: MAIN, studentId: 'STU-02', taskPointId: 'TP-014', score: 100, maxScore: 100, gradedAt: db.meta.teachingNow });
     expect(recomputeStudentScore(db, 'STU-02')).toBe(62.7);
-    expect(warningItems(db, { courseId: MAIN, scope: '班级', range: '本学期' }).items.map((x) => x.studentId)).toEqual(['STU-31']);
+    expect(warningItems(db, { courseId: MAIN, scope: '班级', range: '本学期' }).items.map((x) => x.studentId)).toEqual([]);
   });
   it('近 7 天一键下发不通知窗口外学生；本学期按当前名单下发', async () => {
     const db = getDb();
-    db.scores.push({ id: 'SCORE-STU-02-TP-014', courseId: MAIN, studentId: 'STU-02', taskPointId: 'TP-014', score: 100, maxScore: 100, gradedAt: db.meta.teachingNow });
-    recomputeStudentScore(db, 'STU-02');
+    for (const score of db.scores) {
+      if (score.studentId === 'STU-02') score.gradedAt = '2026-11-20T00:00:00+08:00';
+    }
     const before = db.notifications.length;
     const week = await call('POST', `/courses/${MAIN}/analytics/warnings/notify`, { scope: '班级', range: '近 7 天' }) as any;
-    expect(week.data.count).toBe(1);
-    expect(week.data.created.map((n: any) => n.userId)).toEqual(['STU-31']);
-    expect(getDb().notifications.length).toBe(before + 1);
+    expect(week.data.count).toBe(0);
+    expect(getDb().notifications.length).toBe(before);
     const term = await call('POST', `/courses/${MAIN}/analytics/warnings/notify`, { scope: '班级', range: '本学期' }) as any;
-    expect(term.data.count).toBe(1);
-    expect(term.data.created.map((n: any) => n.userId)).toEqual(['STU-31']);
+    expect(term.data.created.map((n: any) => n.userId)).toEqual(['STU-02']);
   });
 });
 
@@ -180,7 +179,7 @@ describe('R-09 课程作用域数据隔离：组卷 / 门户 / 题库统计', ()
     expect(shellStats.data).toMatchObject({ total: 0, kpCount: 0 });
     const mainStats = await call('GET', `/courses/${MAIN}/questions/stats`) as any;
     expect(mainStats.data.total).toBe(360);
-    expect(mainStats.data.kpCount).toBe(5);
+    expect(mainStats.data.kpCount).toBe(64);
     expect(mainStats.data.byType).toEqual({ single: 180, multiple: 90, judge: 84, short_answer: 6 });
   });
 });

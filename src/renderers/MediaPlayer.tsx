@@ -1,69 +1,99 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { VideoAsset } from '@/types/domain';
 import { getMedia } from '@/lib/mediaStore';
-import { MaterialBadge } from '@/components/ui';
 
 export interface MeasuredMeta { durationSec: number; width: number; height: number; bitrateKbps: number }
+export type PlaybackEvent = 'start' | 'playing' | 'resume' | 'end' | 'pause';
 
-export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta }: {
+export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, onPlaybackEvent }: {
   asset: VideoAsset; title?: string; startSec?: number; endSec?: number;
   onTime?: (t: number) => void; onMeta?: (m: MeasuredMeta) => void;
+  onPlaybackEvent?: (event: PlaybackEvent) => void;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [measured, setMeasured] = useState<MeasuredMeta | null>(asset.measured ? { durationSec: asset.measured.durationSec, width: asset.measured.width, height: asset.measured.height, bitrateKbps: asset.measured.bitrateKbps } : null);
+  const [media, setMedia] = useState<{ video: string; captions?: string }>();
+  const [measured, setMeasured] = useState<MeasuredMeta | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const phase = useRef<'ready' | 'playing' | 'paused' | 'ended'>('ready');
   const start = startSec ?? asset.startSec;
   const end = endSec ?? asset.endSec;
 
   useEffect(() => {
-    let alive = true; let objectUrl: string | null = null;
-    setLoading(true); setError('');
-    (async () => {
-      const blob = await getMedia(asset.id);
+    let alive = true;
+    const objectUrls: string[] = [];
+    function urlFor(file: Blob) {
+      const objectUrl = URL.createObjectURL(file);
+      objectUrls.push(objectUrl);
+      return objectUrl;
+    }
+    function publicUrl(path: string) { return `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`; }
+    async function read() {
+      setLoading(true); setError(''); setMeasured(asset.measured);
+      const assetKey = asset.file?.storageKey;
+      const bundled = asset.bundledUrl && (!assetKey || assetKey.startsWith('public-media:'));
+      const subtitleKey = asset.subtitles?.storageKey;
+      const blob = bundled ? null : await getMedia(assetKey || asset.id);
+      const subtitleBlob = subtitleKey && !subtitleKey.startsWith('public-media:') ? await getMedia(subtitleKey) : null;
       if (!alive) return;
-      if (!blob) { setUrl(null); setLoading(false); return; }
-      objectUrl = URL.createObjectURL(blob);
-      setUrl(objectUrl); setLoading(false);
-    })();
-    return () => { alive = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [asset.id, asset.currentVersionId]);
+      const video = bundled ? publicUrl(asset.bundledUrl!) : blob ? urlFor(blob) : '';
+      const captions = subtitleKey?.startsWith('public-media:') ? publicUrl(subtitleKey.slice('public-media:'.length)) : subtitleBlob ? urlFor(subtitleBlob) : undefined;
+      setMedia(video ? { video, captions } : undefined);
+      setLoading(false);
+    }
+    void read();
+    return () => { alive = false; objectUrls.forEach((url) => URL.revokeObjectURL(url)); };
+  }, [asset.id, asset.file?.storageKey, asset.bundledUrl, asset.currentVersionId, asset.subtitles?.storageKey]);
+  useEffect(() => { phase.current = 'ready'; }, [media?.video, start, end]);
 
   if (loading) return <div className="state-view" aria-busy="true"><div className="skeleton sk-line" style={{ width: '42%', margin: '0 auto' }} /><div className="caption" style={{ marginTop: 8 }}>正在读取素材</div></div>;
-  if (!url) {
-    return <div className="material-empty">
-      <div className="material-icon" aria-hidden="true">▶</div>
-      <b>素材待上传</b>
-      <p className="caption">任务点视频由内容方提供后上传；当前不显示时长、分辨率或码率。</p>
-      <div className="row" style={{ justifyContent: 'center' }}><MaterialBadge status="empty" /><span className="caption">{title ?? asset.name}</span></div>
-      <p className="caption" style={{ marginTop: 8 }}>上传后播放器会读取文件的实测时长、分辨率与平均码率。</p>
-    </div>;
+  if (!media) return <div className="material-empty"><b>素材待上传</b><p className="caption">{title ?? asset.name}</p></div>;
+
+  function finish(video: HTMLVideoElement) {
+    if (phase.current === 'ended') return;
+    phase.current = 'ended';
+    video.pause();
+    if (video.currentTime > end) video.currentTime = end;
+    onPlaybackEvent?.('end');
   }
   return <div className="media-player">
     <video
-      key={url}
+      key={`${media.video}-${start}-${end}`}
       controls
       preload="metadata"
-      src={`${url}#t=${start},${end}`}
+      playsInline
+      src={media.video}
       aria-label={title ?? asset.name}
       onLoadedMetadata={(e) => {
         const v = e.currentTarget;
         const duration = Number.isFinite(v.duration) ? v.duration : asset.durationSec;
-        const bitrateKbps = asset.file?.size ? Math.round((asset.file.size * 8) / Math.max(1, duration) / 1000) : 0;
-        const m = { durationSec: duration, width: v.videoWidth, height: v.videoHeight, bitrateKbps };
-        setMeasured(m); onMeta?.(m);
+        const bitrateKbps = asset.file?.size ? Math.round((asset.file.size * 8) / Math.max(1, duration) / 1000) : asset.measured?.bitrateKbps ?? 0;
+        const metadata = { durationSec: duration, width: v.videoWidth, height: v.videoHeight, bitrateKbps };
+        if (start > 0 && start < duration) v.currentTime = start;
+        setMeasured(metadata); onMeta?.(metadata);
       }}
-      onTimeUpdate={(e) => onTime?.(e.currentTarget.currentTime)}
+      onSeeking={(e) => { const video = e.currentTarget; if (video.currentTime < start) video.currentTime = start; if (video.currentTime > end) video.currentTime = end; }}
+      onPlay={(e) => {
+        const video = e.currentTarget;
+        if (video.currentTime >= end) video.currentTime = start;
+        const previous = phase.current;
+        phase.current = 'playing';
+        if (previous === 'paused') onPlaybackEvent?.('resume');
+        else if (previous !== 'playing') onPlaybackEvent?.('start');
+      }}
+      onPlaying={() => onPlaybackEvent?.('playing')}
+      onPause={() => { if (phase.current === 'playing') { phase.current = 'paused'; onPlaybackEvent?.('pause'); } }}
+      onEnded={(e) => finish(e.currentTarget)}
+      onTimeUpdate={(e) => { const video = e.currentTarget; if (video.currentTime >= end && phase.current === 'playing') finish(video); onTime?.(video.currentTime); }}
       onError={() => setError('视频无法播放，文件可能损坏或编码不受支持')}
-    />
+    >{media.captions && <track src={media.captions} kind="subtitles" label="中文字幕" srcLang="zh" default />}</video>
     {error && <div className="notice danger" role="alert">{error}</div>}
     <div className="media-meta">
-      <MaterialBadge status={measured ? 'passed' : 'pending'} />
-      <span>实测时长 <b>{measured ? fmt(measured.durationSec) : '—'}</b></span>
+      <span>时长 <b>{measured ? fmt(measured.durationSec) : '—'}</b></span>
       <span>分辨率 <b>{measured ? `${measured.width}×${measured.height}` : '—'}</b></span>
       <span>平均码率 <b>{measured?.bitrateKbps ? `${measured.bitrateKbps} kbps` : '—'}</b></span>
+      {asset.specValid && <><span>{asset.declared.fps} 帧/秒</span><span>{asset.declared.videoCodec} / {asset.declared.audioCodec}</span></>}
     </div>
-    <div className="caption">编码与帧率由内容方核验；播放器读取浏览器可提供的文件元数据。片段 {fmt(start)}–{fmt(end)}。</div>
+    <div className="caption">播放片段 {fmt(start)}–{fmt(end)}{asset.subtitles ? ` · 字幕每行最多 ${asset.subtitles.maxCharsPerLine} 字` : ''}</div>
   </div>;
 }
 

@@ -15,9 +15,11 @@ const c = (cid: string) => `/courses/${cid}`;
 
 export const api = {
   auth: {
-    login: (account: string, password: string) => post<SessionUser>('/auth/login', { account, password }),
+    captcha: () => get<{ id: string; prompt: string }>('/auth/captcha'),
+    login: (account: string, password: string, captcha: { id: string; answer: string }) => post<SessionUser>('/auth/login', { account, password, captcha }),
     me: () => get<SessionUser>('/auth/me'),
     logout: () => post<{ ok: boolean }>('/auth/logout'),
+    maintenance: (enabled: boolean) => post<SessionUser>('/auth/maintenance', { enabled }),
     ssoStart: () => get<{ mode: string; notice: string }>('/auth/sso/start'),
     ssoCallback: () => get<{ mode: string; mapped: boolean; notice: string }>('/auth/sso/callback')
   },
@@ -164,7 +166,8 @@ export const api = {
     start: (cid: string, eid: string, body: any) => post<any>(`${c(cid)}/exams/${eid}/start`, body),
     addEvent: (cid: string, eid: string, body: any) => post<any>(`${c(cid)}/exams/${eid}/events`, body),
     events: (cid: string, eid: string) => get<any>(`${c(cid)}/exams/${eid}/events`),
-    examPaper: (cid: string, eid: string) => get<any>(`${c(cid)}/exams/${eid}/paper`)
+    examPaper: (cid: string, eid: string) => get<any>(`${c(cid)}/exams/${eid}/paper`),
+    submitExam: (cid: string, eid: string, answers: Record<string, string>) => post<{ id: string; score: number | null; status: string }>(`${c(cid)}/exams/${eid}/submit`, { answers })
   },
   grading: {
     sheets: (cid: string, query?: Q) => get<{ items: AnswerSheet[]; total: number }>(`${c(cid)}/answer-sheets`, query),
@@ -192,7 +195,7 @@ export const api = {
     libraries: (cid: string) => get<any[]>(`${c(cid)}/dedup/libraries`)
   },
   analytics: {
-    overview: (cid: string, query?: Q) => get<MetricOverview & { threshold: number; nonDemo: boolean }>(`${c(cid)}/analytics/overview`, query),
+    overview: (cid: string, query?: Q) => get<MetricOverview & { threshold: number; taskPointCount: number }>(`${c(cid)}/analytics/overview`, query),
     weak: (cid: string) => get<any[]>(`${c(cid)}/analytics/weak-points`),
     warnings: (cid: string, query?: Q) => get<{ items: Warning[]; threshold: number; total: number; scope: string; timeRange: string; studentCount: number }>(`${c(cid)}/analytics/warnings`, query),
     setThreshold: (cid: string, threshold: number) => put<any>(`${c(cid)}/analytics/warnings/threshold`, { threshold }),

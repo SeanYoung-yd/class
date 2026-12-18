@@ -1,0 +1,200 @@
+import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { convertLegacyFile } from './extract-legacy.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const dist = resolve(root, 'dist');
+const routerFile = resolve(root, 'dist-server', 'router.js');
+if (!existsSync(routerFile) || !existsSync(resolve(dist, 'index.html'))) {
+  process.exitCode = 1;
+  console.error('请先运行 npm run build:local。');
+} else {
+  await start();
+}
+
+async function start() {
+  const dataDir = resolve(process.env.EDUCOURSE_DATA_DIR || resolve(root, '.educourse-data'));
+  const storageFile = resolve(dataDir, 'storage.json');
+  mkdirSync(dataDir, { recursive: true });
+  const mediaDir = resolve(dataDir, 'media');
+  mkdirSync(mediaDir, { recursive: true });
+  const values = existsSync(storageFile) ? JSON.parse(readFileSync(storageFile, 'utf8')) : {};
+  const storage = new Map(Object.entries(values));
+  const persist = () => {
+    const temporary = storageFile + '.tmp';
+    writeFileSync(temporary, JSON.stringify(Object.fromEntries(storage)), { mode: 0o600 });
+    renameSync(temporary, storageFile);
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => { storage.set(key, String(value)); persist(); },
+      removeItem: (key) => { storage.delete(key); persist(); }
+    }
+  });
+
+  const { mockRequest } = await import('../dist-server/router.js');
+  const sessions = new Map();
+  const types = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+    '.jpg': 'image/jpeg', '.json': 'application/json', '.woff2': 'font/woff2',
+    '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav', '.pdf': 'application/pdf',
+    '.wasm': 'application/wasm', '.vtt': 'text/vtt; charset=utf-8'
+  };
+  const host = process.env.EDUCOURSE_HOST || '127.0.0.1';
+  const port = Number(process.env.EDUCOURSE_PORT || 8095);
+  const key = process.env.EDUCOURSE_TLS_KEY;
+  const cert = process.env.EDUCOURSE_TLS_CERT;
+  const handler = async (req, res) => {
+    try {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'same-origin');
+      const url = new URL(req.url, 'http://localhost');
+      if (url.pathname.startsWith('/api/')) {
+        const path = url.pathname.slice(4);
+        const token = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+        const candidate = token ? sessions.get(token) : undefined;
+        const session = candidate && Date.parse(candidate.expiresAt) > Date.now() ? candidate : null;
+        if (candidate && !session) sessions.delete(token);
+        const method = req.method ?? 'GET';
+        if (path === '/files/extract' && method === 'POST') {
+          if (!session || session.role === 'student') return json(res, 403, error(403, 'FORBIDDEN', '需要教师角色'));
+          const format = url.searchParams.get('format');
+          if (format !== 'doc' && format !== 'rar') return json(res, 422, error(422, 'VALIDATION_FAILED', '请选择 DOC 或 RAR 文件'));
+          const bytes = await readBody(req, 50 * 1024 * 1024);
+          try {
+            const converted = await convertLegacyFile(bytes, format);
+            res.setHeader('Content-Type', converted.mime);
+            res.setHeader('Cache-Control', 'no-store');
+            return res.end(converted.bytes);
+          } catch (failure) {
+            return json(res, 422, error(422, 'VALIDATION_FAILED', failure.message));
+          }
+        }
+        if (path === '/files/media') {
+          if (!session) return json(res, 401, error(401, 'AUTH_REQUIRED', '请先登录'));
+          const key = url.searchParams.get('key') ?? '';
+          if (!/^[A-Za-z0-9_./:-]{1,260}$/.test(key)) return json(res, 422, error(422, 'VALIDATION_FAILED', '素材编号无效'));
+          const file = resolve(mediaDir, createHash('sha256').update(key).digest('hex'));
+          if (method === 'PUT' && (session.role === 'teacher' || session.role === 'maintenance')) {
+            const bytes = await readBody(req, 100 * 1024 * 1024);
+            const size = Buffer.alloc(4);
+            const contentType = Buffer.from(String(req.headers['content-type'] ?? 'application/octet-stream').slice(0, 300));
+            size.writeUInt32BE(contentType.length);
+            const temporary = file + randomBytes(6).toString('hex') + '.tmp';
+            await writeFile(temporary, Buffer.concat([size, contentType, bytes]), { mode: 0o600 });
+            renameSync(temporary, file);
+            return json(res, 201, { data: { storageKey: key } });
+          }
+          if (method === 'GET' && (!key.startsWith('chain/') || session.role !== 'student')) {
+            const stored = await readFile(file).catch(() => null);
+            if (!stored) return json(res, 404, error(404, 'NOT_FOUND', '素材文件不存在'));
+            const size = stored.readUInt32BE(0);
+            res.setHeader('Content-Type', stored.subarray(4, size + 4).toString());
+            res.setHeader('Content-Disposition', 'attachment');
+            res.setHeader('Cache-Control', 'no-store');
+            return res.end(stored.subarray(size + 4));
+          }
+          return json(res, 403, error(403, 'FORBIDDEN', '当前角色无素材操作权限'));
+        }
+        const body = method === 'GET' || method === 'HEAD' ? undefined : await jsonBody(req);
+        const ip = req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '';
+        if (path === '/auth/maintenance' && method === 'POST') {
+          if (!session || (session.role !== 'teacher' && session.role !== 'maintenance')) {
+            return json(res, 403, error(403, 'FORBIDDEN', '需要教师角色'));
+          }
+          session.role = body?.enabled === true ? 'maintenance' : 'teacher';
+          return json(res, 200, { data: { ...session, token } });
+        }
+        const result = await mockRequest(method, path, body, Object.fromEntries(url.searchParams), session, req.headers['idempotency-key'], ip);
+        if (result?.error) return json(res, result.error.status, result);
+        if (path === '/auth/login' && result?.data && method === 'POST') {
+          for (const [id, user] of sessions) if (Date.parse(user.expiresAt) <= Date.now()) sessions.delete(id);
+          const id = randomBytes(32).toString('hex');
+          sessions.set(id, result.data);
+          return json(res, 200, { data: { ...result.data, token: id } });
+        }
+        if (path === '/auth/logout' && token && method === 'POST') sessions.delete(token);
+        return json(res, 200, result);
+      }
+      if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, error(405, 'METHOD_NOT_ALLOWED', '请求方式不支持'));
+      const path = resolve(dist, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+      if (!path.startsWith(dist + sep)) return json(res, 404, error(404, 'NOT_FOUND', '文件不存在'));
+      const info = await stat(path).catch(() => null);
+      if (!info?.isFile()) return json(res, 404, error(404, 'NOT_FOUND', '文件不存在'));
+      const isIndex = path === resolve(dist, 'index.html');
+      res.setHeader('Content-Type', types[extname(path)] ?? 'application/octet-stream');
+      res.setHeader('Cache-Control', url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+      if (isIndex) {
+        const content = (await readFile(path, 'utf8')).replace('<head>', '<head><meta name="educourse-api" content="http">');
+        res.setHeader('Content-Length', Buffer.byteLength(content));
+        return res.end(req.method === 'HEAD' ? undefined : content);
+      }
+      res.setHeader('Accept-Ranges', 'bytes');
+      const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+      let from = 0;
+      let to = info.size - 1;
+      if (range) {
+        from = range[1] ? Number(range[1]) : Math.max(0, info.size - Number(range[2]));
+        to = range[1] && range[2] ? Math.min(to, Number(range[2])) : to;
+        if (from > to || from < 0 || !Number.isSafeInteger(from)) {
+          res.setHeader('Content-Range', `bytes */${info.size}`);
+          res.statusCode = 416;
+          return res.end();
+        }
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${from}-${to}/${info.size}`);
+      }
+      res.setHeader('Content-Length', Math.max(0, to - from + 1));
+      if (req.method === 'HEAD' || !info.size) return res.end();
+      const bodyStream = createReadStream(path, { start: from, end: to });
+      res.on('close', () => bodyStream.destroy());
+      return bodyStream.on('error', () => res.destroy()).pipe(res);
+    } catch (failure) {
+      const status = failure?.status ?? 500;
+      if (status === 500) console.error(failure);
+      if (!res.headersSent) json(res, status, error(status, 'REQUEST_ERROR', status === 500 ? '本地服务处理失败' : failure.message));
+    }
+  };
+  const server = key && cert ? createHttpsServer({ key: readFileSync(key), cert: readFileSync(cert) }, handler) : createServer(handler);
+  server.listen(port, host, () => {
+    console.log(`智慧课程平台 ${key && cert ? 'https' : 'http'}://${host}:${port}/`);
+    console.log(`数据目录 ${dataDir}`);
+  });
+}
+
+function error(status, code, message) {
+  return { error: { status, code, message, traceId: randomBytes(6).toString('hex') } };
+}
+
+function json(res, status, result) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(result));
+}
+
+async function readBody(req, limit) {
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > limit) throw Object.assign(new Error(`请求内容超过 ${Math.floor(limit / 1024 / 1024)} MB`), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function jsonBody(req) {
+  const bytes = await readBody(req, 64 * 1024 * 1024);
+  if (!bytes.length) return undefined;
+  try { return JSON.parse(bytes.toString('utf8')); }
+  catch { throw Object.assign(new Error('请求内容格式无效'), { status: 400 }); }
+}

@@ -48,6 +48,9 @@ export function deleteItem<K extends CollectionKey>(coll: K, id: string, audit?:
   if (idx < 0) return;
   arr.splice(idx, 1);
   const s = store();
+  const key = String(coll);
+  s.overrides.created[key] = (s.overrides.created[key] ?? []).filter((item) => (item as { id: string }).id !== id);
+  delete s.overrides.entities[`${key}/${id}`];
   s.overrides.deleted[String(coll)] = [...(s.overrides.deleted[String(coll)] ?? []), id];
   if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: `${String(coll)}/${id}`, detail: audit.detail ?? '' });
   persist(s);
@@ -61,6 +64,9 @@ export function replaceCollection<K extends CollectionKey>(coll: K, items: { id:
   const s = store();
   s.overrides.deleted[String(coll)] = [...new Set([...(s.overrides.deleted[String(coll)] ?? []), ...oldIds])];
   s.overrides.created[String(coll)] = items as unknown[];
+  for (const key of Object.keys(s.overrides.entities)) {
+    if (key.startsWith(`${String(coll)}/`)) delete s.overrides.entities[key];
+  }
   if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: String(coll), detail: audit.detail ?? '' });
   persist(s);
   version += 1;
@@ -81,6 +87,34 @@ export function getAudit() { return readStore().audit; }
 export function resetAll() {
   resetStore();
   current = createSeed();
+  version += 1;
+  broadcast({ type: 'data.reset' });
+  return current;
+}
+const COURSE_COLLECTIONS = new Set<string>([
+  'courses', 'chapters', 'kps', 'kpRelations', 'graphs', 'problems',
+  'jobGroups', 'jobs', 'projects', 'tasks', 'taskPoints', 'taskGroups', 'gates', 'tiers',
+  'resources', 'videoAssets', 'assetSpecs', 'documents', 'decks', 'pptxDecks', 'mediaDocs',
+  'models', 'practiceAssets', 'questions', 'boards', 'enrollmentCampaigns',
+  'publicItems', 'chains', 'deliverables'
+]);
+const COURSE_META = new Set([
+  'designWorkspace', 'taskPublishing', 'resourceMetadata', 'kbLibraries', 'kbSettings',
+  'kbSync', 'portals', 'attendancePolicy', 'dedupSources', 'mediaMetadata', 'courseEditors'
+]);
+
+export function resetLearningData() {
+  const source = readStore().overrides;
+  const next = readStore();
+  next.audit = [];
+  next.overrides = {
+    entities: Object.fromEntries(Object.entries(source.entities).filter(([key]) => COURSE_COLLECTIONS.has(key.split('/')[0]))),
+    created: Object.fromEntries(Object.entries(source.created).filter(([key]) => COURSE_COLLECTIONS.has(key))),
+    deleted: Object.fromEntries(Object.entries(source.deleted).filter(([key]) => COURSE_COLLECTIONS.has(key))),
+    meta: Object.fromEntries(Object.entries(source.meta ?? {}).filter(([key]) => COURSE_META.has(key)))
+  };
+  writeStore(next);
+  current = applyOverrides(createSeed(), next);
   version += 1;
   broadcast({ type: 'data.reset' });
   return current;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/api';
+import { request } from '@/api/client';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, Toggle, DataTable, StatCard, FilterBar, Modal, cx, useToast, FileDropzone } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
@@ -12,6 +13,7 @@ const SCENES = ['进入课程','视频开始','播放中定时','暂停再播','
 export function AttendancePage() {
   const cid = useCid(); const user = useSession((s) => s.user);
   const policyQ = useQuery({ queryKey: ['attendance-policy', cid], queryFn: () => api.attendance.policy(cid) });
+  const roster = useQuery({ queryKey: ['attendance-roster', cid], enabled: user?.role !== 'student', queryFn: () => request<{ roster: { id: string; name: string }[] }>('GET', `/courses/${cid}/classroom`) });
   const [studentId, setStudentId] = useState(''); const [scene, setScene] = useState(''); const [date, setDate] = useState('');
   const recordsQ = useQuery({ queryKey: ['attendance-records', cid, studentId, scene, date], queryFn: () => api.attendance.records(cid, { studentId: studentId || undefined, scene: scene || undefined, date: date || undefined, pageSize: 50 }) });
   const { run, busy, error } = useAsyncAction();
@@ -23,16 +25,20 @@ export function AttendancePage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const mounted = useRef(true);
+  const automaticCapture = useRef<string | null>(null);
   const isStudent = user?.role === 'student';
   useEffect(() => { if (policyQ.data) setPolicy(policyQ.data); }, [policyQ.data]);
-  useEffect(() => () => stopStream(streamRef.current), []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; stopStream(streamRef.current); }; }, []);
   if (policyQ.isLoading || recordsQ.isLoading) return <Loading />;
   if (policyQ.isError || recordsQ.isError || !policy) return <StateView kind="error" />;
 
   async function startPreview(record: any) {
     setCamera({ record }); setCameraError('');
+    automaticCapture.current = record.id;
     try {
       const stream = await openCamera();
+      if (!mounted.current || automaticCapture.current !== record.id) { stopStream(stream); return; }
       streamRef.current = stream;
       if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play().catch(() => {}); }
     } catch (err) {
@@ -40,31 +46,31 @@ export function AttendancePage() {
     }
   }
   async function enterCourse() {
-    const r = await run(() => api.attendance.enter(cid), '已记录进入课程');
+    const r = await run(() => api.attendance.enter(cid, { studentId: studentId || undefined }), '已记录进入课程');
     if (r) { recordsQ.refetch(); await startPreview(r.record); }
   }
   async function captureNow() {
-    if (!videoRef.current) return;
+    if (!videoRef.current || !camera) return;
     try {
       const data = captureFrame(videoRef.current);
-      await run(() => api.attendance.saveImage(cid, camera!.record.id, { image: data, source: 'camera' }), '本人画面已保存到考勤记录');
-      closeCamera(); recordsQ.refetch();
+      const saved = await run(() => api.attendance.saveImage(cid, camera.record.id, { image: data, source: 'camera' }), '本人画面已保存到考勤记录');
+      if (saved) { closeCamera(); recordsQ.refetch(); }
     } catch (err) { setCameraError(cameraErrorMessage(err)); }
   }
   async function uploadPhoto(file: File) {
     if (!camera?.record) return;
-    if (file.size > 5 * 1024 * 1024) { push('error', '照片不能超过 5MB'); return; }
+    if (file.size > 500 * 1024) { push('error', '照片不能超过 500KB'); return; }
     const reader = new FileReader();
     reader.onload = async () => { await run(() => api.attendance.saveImage(cid, camera.record.id, { image: String(reader.result), source: 'upload' }), '照片已保存到考勤记录'); setUploadOpen(false); closeCamera(); recordsQ.refetch(); };
     reader.readAsDataURL(file);
   }
-  function closeCamera() { stopStream(streamRef.current); streamRef.current = null; setCamera(null); setCameraError(''); }
+  function closeCamera() { automaticCapture.current = null; stopStream(streamRef.current); streamRef.current = null; setCamera(null); setCameraError(''); }
   async function capture(sceneName: string) {
-    const r = await run(() => api.attendance.capture(cid, { scene: sceneName, trigger: '课程事件', policy: policy.strategy, studentId: isStudent ? undefined : 'STU-02' }), `已记录：${sceneName}`);
+    const r = await run(() => api.attendance.capture(cid, { scene: sceneName, trigger: '课程事件', policy: policy.strategy, studentId: isStudent ? undefined : studentId || undefined }), `已记录：${sceneName}`);
     if (r) recordsQ.refetch();
   }
   return <div>
-    <PageHeader eyebrow="教学运行 · 课堂与考勤" title="课堂与考勤" sub="进入课程即产生记录；授权摄像头后抓取本人画面，拒绝授权可上传照片或跳过。" />
+    <PageHeader eyebrow="教学运行 · 课堂与考勤" title="课堂与考勤" sub="进入课程时记录考勤。授权后采集本人画面，无法使用摄像头时可上传照片。" />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
       <StatCard label="考勤记录" value={recordsQ.data?.total ?? 0} unit="条" accent />
@@ -74,13 +80,13 @@ export function AttendancePage() {
     </div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
-        <Card title="课程考勤" meta="进入课程自动记录；其他场景可手动触发">
+        <Card title="课程考勤">
           <div className="row"><button className="btn btn-primary" disabled={busy} onClick={enterCourse}>进入课程</button>{SCENES.slice(1).map((s) => <button key={s} className="btn" disabled={busy} onClick={() => capture(s)}>{s}</button>)}</div>
           <div className="notice" style={{ marginTop: 10 }}>摄像头抓拍仅用于本课程考勤，图片保存在本地，不上传外部服务。</div>
         </Card>
         <Card title="考勤记录" meta={`${recordsQ.data?.total ?? 0} 条 · 学生仅看本人`}>
           <FilterBar>
-            {!isStudent && <Field label="学生"><select className="select" value={studentId} onChange={(e) => setStudentId(e.target.value)}><option value="">全部</option><option value="STU-01">陈雨 STU-01</option><option value="STU-02">李明 STU-02</option><option value="STU-31">萧然 STU-31</option></select></Field>}
+            {!isStudent && <Field label="学生"><select className="select" value={studentId} onChange={(e) => setStudentId(e.target.value)}><option value="">全部学生</option>{roster.data?.roster.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></Field>}
             <Field label="场景"><select className="select" value={scene} onChange={(e) => setScene(e.target.value)}><option value="">全部场景</option>{SCENES.map((s) => <option key={s}>{s}</option>)}</select></Field>
             <Field label="日期"><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
             <button className="btn" onClick={() => { setStudentId(''); setScene(''); setDate(''); }}>重置</button>
@@ -111,10 +117,10 @@ export function AttendancePage() {
     </div>
     <Modal open={!!camera} title="进入课程 · 采集画面" onClose={closeCamera} wide footer={<><button className="btn" onClick={closeCamera}>跳过采集</button><button className="btn" onClick={() => setUploadOpen(true)}>上传照片</button><button className="btn btn-primary" disabled={!!cameraError} onClick={captureNow}>拍摄并保存</button></>}>
       <div className="stack">
-        <div className="camera-stage"><video ref={videoRef} muted playsInline aria-label="摄像头预览" /><div className="camera-ring" aria-hidden="true" /></div>
+        <div className="camera-stage"><video onCanPlay={() => { if (camera?.record.id && automaticCapture.current === camera.record.id) { automaticCapture.current = null; void captureNow(); } }} ref={videoRef} muted playsInline aria-label="摄像头预览" /><div className="camera-ring" aria-hidden="true" /></div>
         {cameraError && <div className="notice warn" role="alert">{cameraError}</div>}
         <InfoNote>画面仅保存在本地考勤记录中；拍摄前请确认本人在画面内。</InfoNote>
-        <FileDropzone accept="image/png,image/jpeg" maxSize={5 * 1024 * 1024} label="无法使用摄像头？上传一张本人照片" onFile={uploadPhoto} hint="支持 PNG/JPEG，不超过 5MB" />
+        <FileDropzone accept="image/png,image/jpeg" maxSize={500 * 1024} label="无法使用摄像头？上传一张本人照片" onFile={uploadPhoto} hint="支持 PNG/JPEG，不超过 500KB" />
       </div>
     </Modal>
     <Modal open={!!image} title={`考勤画面 · ${image?.id ?? ''}`} onClose={() => setImage(null)} wide footer={<button className="btn" onClick={() => setImage(null)}>关闭</button>}>

@@ -5,98 +5,44 @@ import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, StatCard, Modal, DataTable, StatusTag, Toggle, cx, ConfirmDialog } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
-import { ExhibitionScene } from '@/renderers/three/Scenes';
-import { businessValueLabel } from '@/data/labels';
+import { CourseExhibition, exhibitionKey } from './ExhibitionPages';
+import { loadEditor, readEditor } from '@/renderers/three/editorStorage';
+import { INITIAL_LAYOUT } from '@/renderers/three/ExhibitionViewer';
 
 export function PortalPage() {
   const cid = useCid(); const user = useSession((s) => s.user); const isStudent = user?.role === 'student';
   const q = useQuery({ queryKey: ['portal', cid], queryFn: () => api.portal.get(cid) });
+  const layout = useQuery({ queryKey: ['exhibition-layout', cid], queryFn: () => loadEditor(cid, exhibitionKey(cid), INITIAL_LAYOUT) });
   const { run, busy } = useAsyncAction();
   const [intro, setIntro] = useState('');
   useEffect(() => { if (q.data) setIntro(q.data.intro); }, [q.data]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
-  const introLength = Array.from(intro).length;
-  return <div>
-    <PageHeader eyebrow="课程设计 · 课程门户" title="课程门户与虚拟展厅" sub={`课程简介当前 ${d.introLength} 字；展厅为三维空间，可自动导览或自由漫游。`} actions={<><Link className="btn" to={`/c/${cid}/design/portal/boards`}>展板管理</Link><Link className="btn btn-primary" to={`/c/${cid}/design/portal/exhibition`}>进入虚拟展厅</Link></>} />
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
-      <div className="stack">
-        <Card title={d.course.name} meta={`${d.course.college} · ${d.course.term}`}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 14 }}>
-            <div>
-              <p style={{ lineHeight: 1.8 }}>{d.intro}</p>
-              <div className="row" style={{ marginTop: 12 }}><span className="tag blue">当前 {d.introLength} 字</span><span className="tag">课程图片待上传</span><span className={cx('tag', d.published ? 'green' : 'gray')}>{d.published ? '已发布' : '未发布'}</span></div>
-            </div>
-            <div className="thumb-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-              {[1,2,3,4].map((i) => <div key={i} className="thumb"><div className="thumb-img">课程图片 {i}<br />素材待上传</div></div>)}
-            </div>
-          </div>
-        </Card>
-        {!isStudent && <Card title="门户编辑" meta="教师可编辑；保存后课程首页与门户同步更新">
-          <Field label="课程简介"><textarea className="textarea" style={{ minHeight: 140 }} value={intro} onChange={(e) => setIntro(e.target.value)} maxLength={1200} /></Field>
-          <div className="row" style={{ marginTop: 10 }}><Toggle checked={!!d.published} onChange={(v) => run(() => api.portal.save(cid, { intro, published: v, images: d.images, promo: d.promo, embedded: d.embedded }), '发布状态已保存')} label="已发布到门户" /><Toggle checked={!!d.embedded} onChange={(v) => run(() => api.portal.save(cid, { intro, published: d.published, images: d.images, promo: d.promo, embedded: v }), '嵌入状态已保存')} label="展厅已嵌入门户" /></div>
-          <div className="form-actions" style={{ marginTop: 12 }}><span className={cx('caption', introLength > 1200 && 'field-error')}>当前 {introLength} 字（上限 1200 字）</span><button className="btn btn-primary" disabled={busy || introLength > 1200} onClick={() => run(() => api.portal.save(cid, { intro, published: d.published, images: d.images, promo: d.promo, embedded: d.embedded }), '门户已保存')}>{busy ? '保存中…' : '保存门户'}</button></div>
-        </Card>}
-        <Card title="展厅入口" meta="三维展厅与门户同源">
-          <div style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 20, background: '#0F233A', color: '#D6E4F2', textAlign: 'center' }}>
-            <b>刑事侦查学三维虚拟展厅</b>
-            <div className="caption" style={{ color: '#9DB6D2', marginTop: 4 }}>40 块展板 · 4 条导览路径 · 支持自由漫游</div>
-            <Link className="btn btn-sm" style={{ marginTop: 10 }} to={`/c/${cid}/design/portal/exhibition`}>在新窗口打开</Link>
-          </div>
-        </Card>
-      </div>
-      <div className="stack">
-        <Card title="展板统计"><div className="rp-stat"><span>展板记录</span><b>{d.boards}/40</b></div><div className="rp-stat"><span>路径展板</span><b>4/4</b></div><div className="rp-stat"><span>自由展板</span><b>{Math.max(0, d.boards - 4)}</b></div><div className="caption" style={{ marginTop: 6 }}>展板标题、简介与旁白已生成；图片素材由内容方提供后替换。</div></Card>
-        <Card title="移动端入口"><div className="caption">手机视口单列展示，支持触控转向与导览按钮。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/m/exhibition/${cid}`}>打开移动布局</Link></Card>
-        <Card title="门户提示"><InfoNote>课程简介字符数按实际内容统计；图片、片花未提供时显示“素材待上传”，不伪造素材。</InfoNote></Card>
-      </div>
-    </div>
+  const exhibition = layout.data ?? readEditor(exhibitionKey(cid), INITIAL_LAYOUT);
+  const exhibitionHref = `/c/${cid}/design/portal/exhibition`;
+  const showExhibition = !isStudent || (d.published && d.embedded && exhibition.deployed);
+  return <div className="stack">
+    <PageHeader title="课程门户与虚拟展厅" actions={<>
+      {!isStudent && <Link className="btn" to={`/c/${cid}/design/portal/boards`}>展板管理</Link>}
+      {showExhibition && <Link className="btn btn-primary" to={exhibitionHref}>进入虚拟展厅</Link>}
+    </>} />
+    <Card title={d.course.name} meta={`${d.course.college} · ${d.course.term}`}>
+      <p style={{ lineHeight: 1.8 }}>{d.intro}</p>
+    </Card>
+    {showExhibition && <Card title={exhibition.title} meta={`${exhibition.template} · ${d.boards} 块展板`}>
+      <div className="btn-row"><Link className="btn btn-primary" to={exhibitionHref}>进入展厅</Link><Link className="btn" to={`/m/exhibition/${cid}`}>移动布局</Link></div>
+    </Card>}
+    {!isStudent && <Card title="门户编辑">
+      <Field label="课程简介"><textarea className="textarea" style={{ minHeight: 140 }} value={intro} onChange={(e) => setIntro(e.target.value)} maxLength={1200} /></Field>
+      <div className="form-actions" style={{ marginTop: 12 }}><span className="caption">{Array.from(intro).length} / 1200 字</span><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.portal.save(cid, { intro, published: d.published, images: d.images, promo: d.promo, embedded: d.embedded }), '已保存')}>保存门户</button></div>
+    </Card>}
   </div>;
 }
 
-export function ExhibitionPage() {
-  const cid = useCid();
-  const q = useQuery({ queryKey: ['exhibition', cid], queryFn: () => api.exhibition.get(cid) });
-  const [current, setCurrent] = useState<any>(null);
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  const d = q.data; const path = d.boards.filter((b: any) => b.pathOrder != null);
-  return <div>
-    <PageHeader eyebrow="课程设计 · 虚拟展厅" title="三维虚拟展厅" sub="4 块路径展板 + 36 块自由展区；自动导览、自由漫游、暂停/继续/重播与文字旁白。" actions={<><Link className="btn" to={`/c/${cid}/design/portal`}>返回门户</Link><Link className="btn" to={`/m/exhibition/${cid}`}>移动布局</Link></>} />
-    <ExhibitionScene boards={d.boards} height={540} onBoard={setCurrent} />
-    <div className="grid grid-3" style={{ marginTop: 14 }}>
-      <Card title="当前展板" meta={current ? `${current.id} · ${current.pathOrder != null ? `第 ${current.pathOrder} 条导览路径` : '自由展区'}` : '导览未开始'}><h3>{current?.title ?? '请启动导览'}</h3><p className="muted" style={{ marginTop: 6 }}>{current?.brief}</p><div className="caption" style={{ marginTop: 6 }}>{current?.narration}</div></Card>
-      <Card title="展板统计" meta="记录与路径"><div className="rp-stat"><span>展板记录</span><b>{d.stats.totalBoards}</b></div><div className="rp-stat"><span>路径展板</span><b>{d.stats.pathBoards}</b></div><div className="rp-stat"><span>自由展区</span><b>{d.stats.freeBoards}</b></div><div className="caption" style={{ marginTop: 6 }}>{d.stats.note}</div></Card>
-      <Card title="4 条导览路径" meta="按顺序连续漫游"><div className="timeline">{path.map((b: any) => <div className="timeline-item" key={b.id}><div className="t-head">{b.pathOrder}. {b.title}</div><div className="t-body">{b.zone} · {businessValueLabel(b.status)}</div></div>)}</div></Card>
-    </div>
-    <div style={{ marginTop: 14 }}><Card title="自由展区（36 块）" meta="列表视图可直接查看任意展板"><div className="grid grid-4" style={{ gap: 8 }}>{d.boards.filter((b: any) => b.pathOrder == null).slice(0, 36).map((b: any) => <div key={b.id} className="card card-pad" style={{ boxShadow: 'none', padding: 10 }}><div className="mono caption">{b.id}</div><b style={{ fontSize: 14 }}>{b.title}</b><div className="caption">{b.zone}</div></div>)}</div></Card></div>
-  </div>;
-}
+export function ExhibitionPage() { return <CourseExhibition />; }
 
-export function MobileExhibitionPage() {
-  const cid = useCid();
-  const q = useQuery({ queryKey: ['exhibition', cid], queryFn: () => api.exhibition.get(cid) });
-  const [current, setCurrent] = useState<any>(null);
-  const [speaking, setSpeaking] = useState(false);
-  useEffect(() => { document.title = '虚拟展厅 · 课程门户 · EduCourse 智课平台'; }, []);
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  const d = q.data; const boards = d.boards;
-  function speak(b: any) {
-    try { const synth = window.speechSynthesis; if (!synth) return; synth.cancel(); const u = new SpeechSynthesisUtterance(b.narration); u.lang = 'zh-CN'; u.onend = () => setSpeaking(false); u.onerror = () => setSpeaking(false); synth.speak(u); setSpeaking(true); } catch { setSpeaking(false); }
-  }
-  return <div className="mobile-exhibition">
-    <div className="mx-stage"><ExhibitionScene boards={boards} height={320} compact onBoard={setCurrent} /></div>
-    <div className="mx-content">
-      <div className="between"><div><div className="caption" style={{ color: '#9DB6D2' }}>虚拟展厅 · 移动布局</div><h1 style={{ color: '#fff', fontSize: 22 }}>刑事侦查学</h1></div><a className="btn btn-sm" href={`#/c/${cid}/design/portal`}>返回门户</a></div>
-      <div className="mx-board"><div className="between"><h3>{current?.title ?? '当前展板'}</h3><span className="tag gold">导览 {current?.pathOrder ?? '—'}</span></div><p>{current?.narration ?? '启动导览后显示展板旁白。'}</p><div className="row" style={{ marginTop: 8 }}><button className="btn btn-sm" onClick={() => current && speak(current)} disabled={speaking}>{speaking ? '旁白播放中…' : '播放旁白'}</button><button className="btn btn-sm" onClick={() => { try { window.speechSynthesis?.cancel(); } catch { /* noop */ } setSpeaking(false); }}>停止</button></div></div>
-      {boards.filter((b: any) => b.pathOrder != null).map((b: any) => <div className="mx-board" key={b.id}><div className="between"><h3>{b.pathOrder}. {b.title}</h3><span className="tag">路径</span></div><p>{b.brief}</p><button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => speak(b)}>播放本板旁白</button></div>)}
-      <div className="caption" style={{ color: '#8DA7C3' }}>共 {boards.length} 块展板 · 路径展板 4 块 · 自由展区 {boards.length - 4} 块 · 无横向滚动</div>
-    </div>
-    <div className="mx-audio"><span style={{ fontSize: 12 }}>旁白/文字稿</span><span className="caption" style={{ color: '#9DB6D2', flex: 1 }}>{speaking ? '旁白播放中' : '点击展板按钮播放'}</span><button className="btn btn-sm" onClick={() => { try { window.speechSynthesis?.cancel(); } catch { /* noop */ } setSpeaking(false); }}>停止</button></div>
-  </div>;
-}
+export function MobileExhibitionPage() { return <CourseExhibition compact />; }
 
 export function BoardsPage() {
   const cid = useCid();

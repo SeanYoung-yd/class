@@ -1,21 +1,26 @@
 import type { TaskPointType } from '@/types/domain';
 
 export const PRODUCT = {
-  name: 'EduCourse 智课平台',
+  name: '智慧课程平台',
+  mark: 'EduCourse',
   subtitle: 'AI 课程建设与教学运行平台',
-  version: 'v2.0'
+  version: 'v1.0'
 } as const;
 
 export const TASK_POINT_TYPE_LABEL: Record<TaskPointType, string> = {
   video: '视频', doc: '文档', quiz: '测验', homework: '作业',
   checkin: '签到', discussion: '讨论', live: '直播', survey: '问卷', vote: '投票',
   quick_answer: '抢答', experiment: '实验', training: '实训', case: '案例',
-  reading: '阅读', audio: '音频', image: '图片', external_link: '外部链接'
+  reading: '阅读', audio: '音频', image: '图片', external_link: '外部链接',
+  course: '课程', chapter: '章节', knowledge: '知识点', offline_class: '线下课堂',
+  online_class: '线上课堂', ai_practice: 'AI 实践', self_test: '自测',
+  approval: '审批', task: '任务', custom: '自定义'
 };
 
 export const TASK_POINT_TYPE_ORDER: TaskPointType[] = [
-  'video', 'doc', 'quiz', 'homework', 'checkin', 'discussion', 'live', 'survey', 'vote',
-  'quick_answer', 'experiment', 'training', 'case', 'reading', 'audio', 'image', 'external_link'
+  'video', 'doc', 'course', 'chapter', 'knowledge', 'offline_class', 'online_class',
+  'discussion', 'ai_practice', 'homework', 'quiz', 'self_test', 'survey', 'approval',
+  'task', 'custom', 'checkin'
 ];
 
 export function taskPointTypeLabel(type: string): string {
@@ -74,7 +79,12 @@ export function businessValueLabel(status?: string | null, fallback = '待处理
   return BUSINESS_STATUS_LABEL[status] ?? fallback;
 }
 
-export function statusTone(status?: string): 'gray' | 'blue' | 'green' | 'red' {
+export function statusTone(status?: string): 'gray' | 'blue' | 'green' | 'red' | 'orange' | 'locked' | 'unavailable' {
+  if (status === 'locked' || status === '已锁定') return 'locked';
+  if (status === 'unavailable' || status === '不可用') return 'unavailable';
+  if (status === 'pending' || status === '待审核') return 'orange';
+  if (status === 'running') return 'blue';
+  if (status === 'success' || status === 'succeeded' || status === 'approved' || status === 'published') return 'green';
   if (status === 'completed' || status === '已完成') return 'green';
   if (status === 'in_progress' || status === '进行中') return 'blue';
   if (status === 'failed' || status === '未通过') return 'red';
@@ -127,7 +137,7 @@ export function roleLabel(role?: string | null): string {
 }
 
 export const ENROLL_MODE_LABEL: Record<string, string> = {
-  open: '开放报名', review: '报名审核', invite: '定向邀请'
+  open: '开放报名', review: '报名审核', info: '填报信息', invite: '定向邀请'
 };
 export function enrollModeLabel(mode?: string | null): string {
   return ENROLL_MODE_LABEL[mode ?? ''] ?? '报名审核';
