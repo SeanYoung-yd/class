@@ -3,26 +3,27 @@ import type { ImportBatch, Notification, Warning } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem } from '../db';
 import { ok, courseOf, requireTeacher, requireSession, studentSelf, num, paginate, MockError, courseObject } from './util';
 import { overview, resolveTier, warningItems } from '../rules';
+import { studentProfile } from '../selectors/student';
 
 export const analyticsRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/analytics/overview', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const scope = String(ctx.query.scope ?? '班级'); const range = String(ctx.query.range ?? '本学期');
     const data = overview(db, scope, range, cid);
-    return ok({ ...data, threshold: Number((db.meta as any).warningThreshold ?? 60), nonDemo: true, capabilityNote: '学情看板为拓展分析能力' });
+    return ok({ ...data, threshold: Number((db.meta as any).warningThreshold ?? 60) });
   }},
   { method: 'GET', pattern: '/courses/:cid/analytics/weak-points', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(overview(db, '班级', '本学期', cid).weakPoints); }},
   { method: 'GET', pattern: '/courses/:cid/analytics/warnings', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const scope = String(ctx.query.scope ?? '班级'); const range = String(ctx.query.range ?? '本学期');
     const data = warningItems(db, { courseId: cid, scope, range });
-    return ok({ ...data, note: '与 overview 同一课程/范围/时间窗口；KPI、名单、通知对象同源' });
+    return ok({ ...data, note: '与看板使用同一课程、范围与时间窗口' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/analytics/warnings/threshold', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const threshold = num(ctx.body?.threshold, 60); if (threshold < 0 || threshold > 100) throw new MockError(422, 'VALIDATION_FAILED', '阈值必须在 0–100');
     patchMeta({ warningThreshold: threshold });
     const recalculated = db.students.filter((s) => s.courseId === cid && s.overallScore < threshold).map((s) => ({ studentId: s.id, studentName: s.name, score: s.overallScore }));
-    return ok({ threshold, warnings: recalculated, count: recalculated.length, note: '阈值已保存；看板与预警名单使用同一阈值与筛选条件' });
+    return ok({ threshold, warnings: recalculated, count: recalculated.length, note: '预警阈值已保存，看板与预警名单同步更新' });
   }},
   { method: 'POST', pattern: '/courses/:cid/analytics/warnings/notify', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
@@ -51,24 +52,17 @@ export const analyticsRoutes: Route[] = [
     const { db, cid } = courseOf(ctx); studentSelf(ctx, ctx.params.sid);
     const s = requireSession(ctx);
     if (s.role === 'course_admin') throw new MockError(403, 'FORBIDDEN', '课程管理员不查看学生个人明细');
-    const stu = db.students.find((x) => x.id === ctx.params.sid && x.courseId === cid); if (!stu) throw new MockError(404, 'NOT_FOUND', '学生不存在或无权访问');
-    const progress = db.progress.filter((p) => p.studentId === stu.id).map((p) => ({ ...p, taskPoint: db.taskPoints.find((t) => t.id === p.taskPointId) ?? null }));
-    const scores = db.scores.filter((sc) => sc.studentId === stu.id);
-    const tier = resolveTier(db, stu.overallScore);
-    const threshold = Number((db.meta as any).warningThreshold ?? 60);
-    const warnings = db.warnings.filter((w) => w.studentId === stu.id && stu.overallScore < threshold).map((w) => ({ ...w, score: stu.overallScore }));
-    const trend = [72, 74, 75.5, 78, stu.overallScore].map((v, i) => ({ label: `第 ${i + 1} 次`, value: v }));
-    const mandatory = db.taskPoints.filter((t) => t.courseId === cid && !t.elective);
-    const done = mandatory.filter((tp) => db.progress.some((p) => p.studentId === stu.id && p.taskPointId === tp.id && p.status === 'completed')).length;
-    const completionRate = Math.round((done / Math.max(1, mandatory.length)) * 1000) / 10;
-    return ok({ student: { ...stu, completionRate }, progress, scores, tier: { ...tier, name: db.tiers.find((t) => t.id === tier.tierId)?.name ?? '基础集合' }, warnings, trend, completionRate, nonDemo: true });
+    const profile = studentProfile(db, cid, ctx.params.sid);
+    const progress = db.progress.filter((p) => p.studentId === profile.student.id).map((p) => ({ ...p, taskPoint: db.taskPoints.find((t) => t.id === p.taskPointId) ?? null }));
+    return ok({ ...profile, progress });
   }},
   { method: 'GET', pattern: '/courses/:cid/analytics/dimensions', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(db.dimensions.filter((d) => d.courseId === cid)); }},
   { method: 'POST', pattern: '/courses/:cid/analytics/dimensions', handler: (ctx) => {
     requireTeacher(ctx); const { cid } = courseOf(ctx); const name = String(ctx.body?.name ?? '').trim(); const expression = String(ctx.body?.expression ?? '');
     if (!name) throw new MockError(422, 'VALIDATION_FAILED', '维度名称不能为空');
     const whitelist = ['video_completion','homework_avg','quiz_avg','attendance_rate','dedup_rate'];
-    if (!whitelist.includes(expression)) throw new MockError(422, 'VALIDATION_FAILED', `表达式必须为白名单项：${whitelist.join(', ')}`);
+    const whitelistLabels = ['视频完成率','作业平均分','测验平均分','考勤到课率','作业相似度'];
+    if (!whitelist.includes(expression)) throw new MockError(422, 'VALIDATION_FAILED', `统计口径必须为以下选项之一：${whitelistLabels.join('、')}`);
     const d = { id: `DIM-${Date.now().toString(36)}`, courseId: cid, name, expression, enabled: true, value: ['78.5%','81.2','76.8','93.1%','12.4%'][whitelist.indexOf(expression)] };
     createItem('dimensions', d, { actor: ctx.session?.userId ?? 'unknown', action: '新增自定义维度', detail: name });
     return ok(d);

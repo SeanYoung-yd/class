@@ -68,6 +68,7 @@ const IntegrationPage = lazy(() => import('@/features/admin/AdminPages').then((m
 const AssetSpecPage = lazy(() => import('@/features/admin/AdminPages').then((m) => ({ default: m.AssetSpecPage })));
 const DemoSettingsPage = lazy(() => import('@/features/admin/AdminPages').then((m) => ({ default: m.DemoSettingsPage })));
 const DemoResetPage = lazy(() => import('@/features/admin/AdminPages').then((m) => ({ default: m.DemoResetPage })));
+const MobileLearnPage = lazy(() => import('@/features/mobile/MobilePages').then((m) => ({ default: m.MobileLearnPage })));
 
 const T = ['teacher', 'maintenance'];
 const TS = ['teacher', 'student', 'maintenance'];
@@ -80,6 +81,7 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/auth/sso/callback" element={<SsoPage />} />
       <Route path="/m/exhibition/:cid" element={<RequireAuth><MobileExhibitionPage /></RequireAuth>} />
+      <Route path="/m/c/:cid/:view" element={<RequireAuth><MobileLearnPage /></RequireAuth>} />
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route path="/" element={<Navigate to="/courses" replace />} />
         <Route path="/courses" element={<CoursesPage />} />
@@ -136,7 +138,7 @@ export function AppRoutes() {
         <Route path="/c/:cid/student/grades" element={<P roles={TS}><StudentGradesPage /></P>} />
         <Route path="/c/:cid/student/exams/:eid" element={<P roles={TS}><StudentExamPage /></P>} />
         <Route path="/c/:cid/student/practice" element={<P roles={TS}><StudentPracticePage /></P>} />
-        <Route path="/c/:cid/admin/data-reset" element={<P roles={T}><DemoResetPage /></P>} />
+        <Route path="/c/:cid/admin/data-reset" element={<Navigate to="/settings#reset" replace />} />
         <Route path="/admin" element={<Navigate to="/admin/compliance" replace />} />
         <Route path="/admin/compliance" element={<P roles={T}><CompliancePage /></P>} />
         <Route path="/admin/tender-response" element={<P roles={T}><TenderResponsePage /></P>} />
@@ -145,6 +147,7 @@ export function AppRoutes() {
         <Route path="/admin/integration" element={<P roles={T}><IntegrationPage /></P>} />
         <Route path="/admin/asset-spec" element={<P roles={T}><AssetSpecPage /></P>} />
         <Route path="/settings" element={<P roles={T}><DemoSettingsPage /></P>} />
+        <Route path="/demo/settings" element={<P roles={T}><DemoSettingsPage /></P>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

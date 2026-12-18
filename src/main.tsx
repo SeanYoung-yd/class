@@ -13,7 +13,7 @@ const queryClient = new QueryClient({
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <ConfigProvider theme={{ token: { colorPrimary: '#1B4F8A', colorInfo: '#1565C0', colorSuccess: '#2E7D32', colorWarning: '#B26A00', colorError: '#C62828', borderRadius: 8, fontSize: 14, fontFamily: '-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif' } }}>
+    <ConfigProvider theme={{ token: { colorPrimary: '#1F4E8C', colorInfo: '#2E7DD1', colorSuccess: '#1E8E5A', colorWarning: '#C87A15', colorError: '#C0392B', borderRadius: 8, fontSize: 14, fontFamily: '-apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif' } }}>
       <QueryClientProvider client={queryClient}>
         <HashRouter>
           <ToastProvider><App /></ToastProvider>

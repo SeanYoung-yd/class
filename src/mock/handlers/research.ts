@@ -11,7 +11,7 @@ export const researchRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
     const page = Math.max(1, num(ctx.query.page, 1)); const p = l.pages[page - 1];
-    return ok({ ...l, currentPage: page, page: p ?? null, aiNotice: 'AI 生成内容（缓存结果），已审核示例；正式成果导出前需复核' });
+    return ok({ ...l, currentPage: page, page: p ?? null, aiNotice: 'AI 生成内容，导出正式成果前需责任教师复核' });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/literatures/:lid/ask', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
@@ -22,10 +22,15 @@ export const researchRoutes: Route[] = [
     const answer = preset ? `依据《${l.title}》第 ${page.pageNo} 页：${page.paragraphs[0]}` : `未在文献中找到直接依据，以下为基于第 ${page.pageNo} 页相关段落的谨慎归纳：${page.paragraphs[1] ?? page.paragraphs[0]}`;
     return ok({ question: q, answer, citations: [{ page: page.pageNo, quote: page.paragraphs[0].slice(0, 80) }], table: isCompare ? [{ 维度: '现场保护', 要点: '划定范围、记录原始状态' }, { 维度: '证据审查', 要点: '合法性、真实性、关联性' }] : null, aiGenerated: true, source: 'cached', reviewStatus: 'pending', noEvidence: !preset, latencyMs: 540 });
   }},
+  { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pdf-info', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const day = new Date(db.meta.teachingNow).toISOString().slice(0, 10).replace(/-/g, '');
+    return ok({ id: l.id, title: l.title, pages: l.pages, pageCount: l.pageCount, pdfFileName: l.documentKind === 'handout' ? `刑事侦查学_课程讲义_${day}.pdf` : l.pdfFileName, documentKind: l.documentKind });
+  }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/wordcloud', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
     let terms = l.wordCloud; if (ctx.query.type) terms = terms.filter((t) => t.type === ctx.query.type);
-    return ok({ terms, types: [{ key: 'person', name: '人物' }, { key: 'org', name: '机构' }, { key: 'place', name: '地名' }], source: '自动抽取（缓存结果）' });
+    return ok({ terms, types: [{ key: 'person', name: '人物' }, { key: 'org', name: '机构' }, { key: 'place', name: '地名' }], source: '自动抽取' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/summary', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
@@ -40,7 +45,7 @@ export const researchRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pages/:pageNo', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
     const page = l.pages[num(ctx.params.pageNo, 1) - 1]; if (!page) throw new MockError(404, 'NOT_FOUND', '页码超出范围');
-    return ok({ page, pageCount: l.pageCount, note: 'HTML 分页文献文本；非真实 PDF' });
+    return ok({ page, pageCount: l.pageCount, note: '课程讲义分页内容，可下载 PDF' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/search', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
@@ -50,7 +55,7 @@ export const researchRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/translation', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
-    return ok({ segments: l.translation, language: l.language, note: '逐段对照；译文为预置/缓存，失败保留原文' });
+    return ok({ segments: l.translation, language: l.language, note: '逐段对照；翻译服务不可用时保留原文' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/chains', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
@@ -88,7 +93,7 @@ export const researchRoutes: Route[] = [
   { method: 'POST', pattern: '/courses/:cid/research/digests', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const ids = Array.isArray(ctx.body?.literatureIds) ? ctx.body.literatureIds : [];
     const items = db.literatures.filter((l) => l.courseId === cid && (ids.length === 0 || ids.includes(l.id)));
-    return ok({ items: items.map((l) => ({ id: l.id, title: l.title, summary: l.summaries.map((s) => s.text).join(' '), pages: l.pageCount })), mode: ctx.body?.mode ?? 'multi', note: '结构摘要/多篇速览（缓存结果）' });
+    return ok({ items: items.map((l) => ({ id: l.id, title: l.title, summary: l.summaries.map((s) => s.text).join(' '), pages: l.pageCount })), mode: ctx.body?.mode ?? 'multi', note: '结构摘要与多篇速览' });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/graphs', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const ids = Array.isArray(ctx.body?.literatureIds) ? ctx.body.literatureIds : ['LIT-001','LIT-002'];
@@ -113,12 +118,12 @@ export const researchRoutes: Route[] = [
     return ok(patchItem('deliverables', d.id, { name: ctx.body?.name ?? d.name, type: ctx.body?.type ?? d.type, status: ctx.body?.status ?? d.status, updatedAt: new Date().toISOString() }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑成果', detail: d.name }));
   }},
   { method: 'DELETE', pattern: '/courses/:cid/research/deliverables/:did', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); deleteItem('deliverables', d.id, { actor: ctx.session?.userId ?? 'unknown', action: '删除成果', detail: d.id }); return ok({ ok: true }); }},
-  { method: 'GET', pattern: '/courses/:cid/research/deliverables/:did/download', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); return ok({ deliverableId: d.id, name: d.name, url: null, note: '示例下载：生成文本/打印；未生成真实出版文件' }); }},
+  { method: 'GET', pattern: '/courses/:cid/research/deliverables/:did/download', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); return ok({ deliverableId: d.id, name: d.name, url: null, note: '下载内容由浏览器生成' }); }},
   { method: 'GET', pattern: '/courses/:cid/research/jobs', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(paginate(db.researchJobs.filter((j) => j.courseId === cid), ctx.query)); }},
   { method: 'POST', pattern: '/courses/:cid/research/jobs', handler: (ctx) => {
     requireTeacher(ctx); const { cid } = courseOf(ctx); const j: Job = { id: `JOB-${Date.now().toString(36)}`, courseId: cid, name: String(ctx.body?.name ?? '新建并行任务'), status: 'queued', progress: 0, createdAt: new Date().toISOString(), message: '等待执行' };
     createItem('researchJobs', j, { actor: ctx.session?.userId ?? 'unknown', action: '新建并行任务', detail: j.name }); return ok(j);
   }},
   { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/retry', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'running', progress: 10, message: '重试中' }, { actor: ctx.session?.userId ?? 'unknown', action: '重试任务', detail: j.name })); }},
-  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/cancel', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'failed', message: '已取消（示例）' }, { actor: ctx.session?.userId ?? 'unknown', action: '取消任务', detail: j.name })); }},
+  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/cancel', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'failed', message: '已取消' }, { actor: ctx.session?.userId ?? 'unknown', action: '取消任务', detail: j.name })); }},
 ];

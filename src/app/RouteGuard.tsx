@@ -2,6 +2,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { useSession } from './session';
 import { Forbidden } from './StatusPages';
+import { roleLabel } from '@/data/labels';
 
 export function RequireAuth({ children }: { children: ReactNode }) {
   const user = useSession((s) => s.user);
@@ -16,6 +17,6 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 export function RoleGate({ roles, children }: { roles?: string[]; children: ReactNode }) {
   const user = useSession((s) => s.user);
   if (!roles || !user) return <>{children}</>;
-  if (!roles.includes(user.role)) return <Forbidden required={roles.join(' / ')} />;
+  if (!roles.includes(user.role)) return <Forbidden required={roles.map((role) => roleLabel(role)).join(' / ')} />;
   return <>{children}</>;
 }
