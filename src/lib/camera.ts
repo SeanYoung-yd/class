@@ -1,0 +1,37 @@
+export function isCameraSupported(): boolean {
+  return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+}
+
+export function cameraSupportReason(): string | null {
+  if (typeof window !== 'undefined' && !window.isSecureContext) return '当前页面不是 HTTPS 或本机环境，浏览器不允许调用摄像头';
+  if (!isCameraSupported()) return '当前浏览器不支持摄像头调用';
+  return null;
+}
+
+export async function openCamera(): Promise<MediaStream> {
+  if (!isCameraSupported()) throw new Error('当前浏览器不支持摄像头调用');
+  return navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+}
+
+export function stopStream(stream: MediaStream | null) {
+  stream?.getTracks().forEach((t) => t.stop());
+}
+
+export function captureFrame(video: HTMLVideoElement): string {
+  const canvas = document.createElement('canvas');
+  const w = video.videoWidth || 640; const h = video.videoHeight || 480;
+  canvas.width = Math.min(960, w); canvas.height = Math.round(canvas.width * (h / w));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('无法读取摄像头画面');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.78);
+}
+
+export function cameraErrorMessage(err: unknown): string {
+  const name = (err as any)?.name ?? '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return '摄像头未授权，可上传照片或跳过采集';
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return '未检测到摄像头，可上传照片或跳过采集';
+  if (name === 'NotReadableError' || name === 'TrackStartError') return '摄像头被其他程序占用，可关闭后重试或上传照片';
+  if (name === 'OverconstrainedError') return '当前摄像头不支持所需分辨率，可上传照片';
+  return '摄像头调用失败，可上传照片或跳过采集';
+}

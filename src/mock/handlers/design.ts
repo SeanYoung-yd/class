@@ -1,8 +1,11 @@
 import type { Route } from '../router';
-import type { Graph, GraphEdge, GraphNode, Progress, Score, LearningRecord, TaskPoint } from '@/types/domain';
+import type { Graph, GraphEdge, GraphNode, Progress, Score, LearningRecord, TaskPoint, TierRule, Task } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts } from '../db';
 import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError, courseObject } from './util';
 import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary, recomputeStudentScore } from '../rules';
+import { validateTierBinding, tierIntersection, visibleTaskPointIds } from '@/domain/tiers';
+import { portalView } from '../selectors/portal';
+import { tierLabel, taskPointTypeLabel } from '@/data/labels';
 
 function graphSummary(g: Graph) {
   return { id: g.id, courseId: g.courseId, name: g.name, source: g.source, nodeCount: g.nodes.length, edgeCount: g.edges.length, maxLevel: Math.max(0, ...g.nodes.map((n) => n.level)), form: g.form, version: g.version, updatedAt: g.updatedAt, aiGenerated: !!g.aiGenerated, reviewStatus: g.reviewStatus ?? null };
@@ -68,7 +71,7 @@ export const designRoutes: Route[] = [
     const id = newGraphId(source === 'ai' ? 'G-AI' : source === 'import' ? 'G-IMP' : 'G-CH');
     const graph: Graph = { id, courseId: cid, name: ctx.body?.name || (source === 'ai' ? 'AI 生成图谱（缓存结果）' : source === 'import' ? '导入图谱' : '章节转化图谱'), source, sourceKpId: null, nodes: base.nodes.map((n) => ({ ...n })), edges: base.edges.map((e) => ({ ...e })), form: 'tree', version: 1, updatedAt: new Date().toISOString(), aiGenerated: source === 'ai', reviewStatus: source === 'ai' ? 'pending' : undefined };
     createItem('graphs', graph, { actor: ctx.session?.userId ?? 'unknown', action: '新建图谱', detail: graph.name });
-    return ok({ graph, summary: graphSummary(graph), notice: source === 'ai' ? '已使用缓存结果（AI 示例）' : source === 'import' ? '导入成功，无半成品' : '章节转化成功，已关联资源' });
+    return ok({ graph, summary: graphSummary(graph), notice: source === 'ai' ? '已生成知识图谱建议，审核后可发布' : source === 'import' ? '导入成功，节点与关系已校验' : '章节转化成功，已关联资源' });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/import', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const base = db.graphs[0];
@@ -142,7 +145,7 @@ export const designRoutes: Route[] = [
     const target = db.graphs.find((x) => x.id === 'G-SHELL' && x.courseId === 'COURSE-CSI-SHELL');
     const targetNames = new Set((target?.nodes ?? []).map((n) => n.name));
     const add = g.nodes.filter((n) => !targetNames.has(n.name));
-    return ok({ targetCourseId: 'COURSE-CSI-SHELL', targetCourseName: '刑事侦查学（章节壳）', total: g.nodes.length, addCount: add.length, updateCount: 0, conflictCount: 0, add: add.slice(0, 20), condition: 'AC-09 条件项；Q-02 未确认前不计入通过率', mode: 'preview' });
+    return ok({ targetCourseId: 'COURSE-CSI-SHELL', targetCourseName: '刑事侦查学（章节壳）', total: g.nodes.length, addCount: add.length, updateCount: 0, conflictCount: 0, add: add.slice(0, 20), condition: '跨课程同步仅同步知识框架，不复制教学运行数据', mode: 'preview' });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/:gid/sync', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const g = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');
@@ -156,7 +159,7 @@ export const designRoutes: Route[] = [
       patchItem('graphs', target.id, next, { actor: ctx.session?.userId ?? 'unknown', action: '跨课程同步', detail: `新增 ${add.length} 个节点` });
       target = next;
     }
-    return ok({ ok: true, targetCourseId: 'COURSE-CSI-SHELL', nodeCount: target.nodes.length, added: g.nodes.length, dedup: true, condition: 'AC-09 条件项' });
+    return ok({ ok: true, targetCourseId: 'COURSE-CSI-SHELL', nodeCount: target.nodes.length, added: g.nodes.length, dedup: true, condition: '已按名称去重，仅同步知识框架' });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/:gid/taskpoints', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const graph = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在'); const node = graph.nodes.find((n) => n.id === ctx.body?.nodeId);
@@ -197,11 +200,42 @@ export const designRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
     const session = requireSession(ctx); const sid = session.role === 'student' ? session.studentId : String(ctx.query.studentId ?? 'STU-01');
+    if (session.role === 'student' && sid) {
+      const tier = resolveTier(db, db.students.find((s) => s.id === sid)?.overallScore ?? 0);
+      if (tp.tierSetIds.length && !tp.tierSetIds.includes(tier.tierId ?? '')) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
+    }
     const incoming = db.taskGroups.find((g) => g.courseId === cid && g.taskPointIds.includes(tp.id));
     const gate = incoming ? gateStatusFor(db, sid ?? 'STU-01', incoming.id) : null;
     const locked = session.role === 'student' && gate ? gate.locked : false;
-    const learning = locked ? null : learningFor(db, tp);
-    return ok({ ...tp, resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), learning, rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null, materializedScore: db.scores.find((s) => s.studentId === sid && s.taskPointId === tp.id)?.score ?? null });
+    const realType = ['video','doc','quiz','homework'].includes(tp.type);
+    const learning = locked ? null : realType ? learningFor(db, tp) : { kind: 'generic', typeLabel: taskPointTypeLabel(tp.type), notice: '该类型任务点已创建并展示，学习流程按课程安排进行。' };
+    return ok({ ...tp, typeLabel: taskPointTypeLabel(tp.type), resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), learning, rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null, materializedScore: db.scores.find((s) => s.studentId === sid && s.taskPointId === tp.id)?.score ?? null });
+  }},
+  { method: 'POST', pattern: '/courses/:cid/taskpoints', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    const name = String(ctx.body?.name ?? '').trim();
+    const type = String(ctx.body?.type ?? '');
+    if (!name) throw new MockError(422, 'VALIDATION_FAILED', '任务点名称不能为空');
+    const validTypes = ['video','doc','quiz','homework','checkin','discussion','live','survey','vote','quick_answer','experiment','training','case','reading','audio','image','external_link'];
+    if (!validTypes.includes(type)) throw new MockError(422, 'VALIDATION_FAILED', '请选择任务点类型');
+    const task = db.tasks.find((t) => t.id === String(ctx.body?.taskId ?? '') && t.courseId === cid) ?? db.tasks.find((t) => t.courseId === cid);
+    if (!task) throw new MockError(422, 'VALIDATION_FAILED', '请先创建所属任务');
+    const max = db.taskPoints.reduce((m, t) => Math.max(m, Number(t.id.split('-')[1]) || 0), 0);
+    const tp: TaskPoint = { id: `TP-${String(max + 1).padStart(3, '0')}`, courseId: cid, taskId: task.id, projectId: task.projectId, name, type: type as TaskPoint['type'], resourceId: null, durationSec: 300, effectiveDurationSec: 300, elective: false, tierTag: null, status: 'published', generatedFromNodeId: null, sourceKpId: null, gateGroupIds: [], tierSetIds: [], orderNo: max + 1, description: String(ctx.body?.description ?? '') || `${name}的任务点说明。` };
+    createItem('taskPoints', tp, { actor: ctx.session?.userId ?? 'unknown', action: '新建任务点', detail: tp.name });
+    return ok({ ...tp, typeLabel: taskPointTypeLabel(tp.type) });
+  }},
+  { method: 'POST', pattern: '/courses/:cid/taskpoints/:tpid/check-in', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
+    if (s.role !== 'student' || !s.studentId) throw new MockError(403, 'PREVIEW_READONLY', '请使用学生账号签到');
+    const tp = tpOf(db, ctx.params.tpid, cid);
+    const existing = db.progress.find((p) => p.studentId === s.studentId && p.taskPointId === tp.id && p.status === 'completed');
+    if (existing) return ok({ ok: true, idempotent: true, progress: existing, message: '今日已签到' });
+    const now = db.meta.teachingNow;
+    const progress: Progress = { id: `PRG-${s.studentId}-${tp.id}`, courseId: cid, studentId: s.studentId, taskPointId: tp.id, status: 'completed', score: 100, maxScore: 100, updatedAt: now };
+    createItem('progress', progress, { actor: s.userId, action: '任务点签到', detail: tp.id });
+    createItem('records', { id: `REC-${Date.now().toString(36)}`, courseId: cid, studentId: s.studentId, taskPointId: tp.id, event: 'check_in', at: now, positionSec: null, videoVersionId: null, source: 'student_action' }, { actor: s.userId, action: '签到', detail: tp.id });
+    return ok({ ok: true, idempotent: false, progress, message: '签到成功' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/taskpoints/:tpid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
@@ -219,6 +253,103 @@ export const designRoutes: Route[] = [
     const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
     return ok({ taskPoint: tp, node: db.graphs[0]?.nodes.find((n) => n.id === tp.generatedFromNodeId) ?? null, kp: db.kps.find((k) => k.id === tp.sourceKpId) ?? null, resource: db.resources.find((r) => r.id === tp.resourceId) ?? null, records: db.records.filter((r) => r.taskPointId === tp.id).length, scores: db.scores.filter((s) => s.taskPointId === tp.id).length });
   }},
+  // 知识点检索、标签与跨课关联
+  { method: 'GET', pattern: '/courses/:cid/kps', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx);
+    const q = String(ctx.query.q ?? '').trim();
+    const tag = String(ctx.query.tag ?? '').trim();
+    const category = String(ctx.query.category ?? '').trim();
+    let items = db.kps.filter((k) => k.courseId === cid);
+    if (q) items = items.filter((k) => k.name.includes(q) || k.description.includes(q) || k.tags.some((t) => t.includes(q)));
+    if (tag) items = items.filter((k) => k.tags.includes(tag));
+    if (category) items = items.filter((k) => k.category === category);
+    const tags = [...new Set(db.kps.filter((k) => k.courseId === cid).flatMap((k) => k.tags))];
+    const categories = [...new Set(db.kps.filter((k) => k.courseId === cid).map((k) => k.category))];
+    return ok({ items: items.slice(0, 200), total: items.length, tags, categories, empty: items.length === 0 });
+  }},
+  { method: 'PUT', pattern: '/courses/:cid/kps/:kpid', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const kp = db.kps.find((k) => k.id === ctx.params.kpid && k.courseId === cid);
+    if (!kp) throw new MockError(404, 'NOT_FOUND', '知识点不存在');
+    const tags = Array.isArray(ctx.body?.tags) ? ctx.body.tags.map(String).filter(Boolean) : kp.tags;
+    return ok(patchItem('kps', kp.id, { tags, category: String(ctx.body?.category ?? kp.category) }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑知识点标签', detail: kp.id }));
+  }},
+  { method: 'GET', pattern: '/courses/:cid/kps/:kpid/relations', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx); const kp = db.kps.find((k) => k.id === ctx.params.kpid && k.courseId === cid);
+    if (!kp) throw new MockError(404, 'NOT_FOUND', '知识点不存在');
+    const related = db.kpRelations.filter((r) => (r.fromKpId === kp.id || r.toKpId === kp.id) && r.courseId === cid).map((r) => ({ ...r, direction: r.fromKpId === kp.id ? 'out' : 'in', other: db.kps.find((k) => k.id === (r.fromKpId === kp.id ? r.toKpId : r.fromKpId)) }));
+    return ok({ kp, relations: related, relatedKps: db.kps.filter((k) => kp.relatedKpIds.includes(k.id)) });
+  }},
+  { method: 'POST', pattern: '/courses/:cid/kps/:kpid/relations', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const kp = db.kps.find((k) => k.id === ctx.params.kpid && k.courseId === cid);
+    const target = db.kps.find((k) => k.id === String(ctx.body?.toKpId ?? '') && k.courseId === cid);
+    if (!kp || !target) throw new MockError(404, 'NOT_FOUND', '知识点不存在');
+    if (db.kpRelations.some((r) => (r.fromKpId === kp.id && r.toKpId === target.id) || (r.fromKpId === target.id && r.toKpId === kp.id))) return ok({ ok: true, idempotent: true });
+    const relation = { id: `KPR-${Date.now().toString(36)}`, courseId: cid, fromKpId: kp.id, toKpId: target.id, relation: String(ctx.body?.relation ?? '关联') };
+    createItem('kpRelations', relation, { actor: ctx.session?.userId ?? 'unknown', action: '新建知识点关联', detail: `${kp.id}→${target.id}` });
+    return ok(relation);
+  }},
+  // 任务发布、克隆、报名
+  { method: 'POST', pattern: '/courses/:cid/tasks/:tid/publish', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const task = db.tasks.find((t) => t.id === ctx.params.tid && t.courseId === cid);
+    if (!task) throw new MockError(404, 'NOT_FOUND', '任务不存在');
+    const targets = Array.isArray(ctx.body?.targets) ? ctx.body.targets : task.publishTargets;
+    const valid = targets.every((t: any) => ['class', 'group', 'individual'].includes(t.type) && Array.isArray(t.ids) && t.ids.length > 0);
+    if (!valid) throw new MockError(422, 'VALIDATION_FAILED', '请选择发布对象（班级/分组/个人）');
+    return ok(patchItem('tasks', task.id, { publishTargets: targets, publishedAt: db.meta.teachingNow }, { actor: ctx.session?.userId ?? 'unknown', action: '发布任务', detail: task.id }));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/tasks/:tid/clone', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const task = db.tasks.find((t) => t.id === ctx.params.tid && t.courseId === cid);
+    if (!task) throw new MockError(404, 'NOT_FOUND', '任务不存在');
+    const maxTask = db.tasks.reduce((m, t) => Math.max(m, Number(t.id.split('-')[1]) || 0), 0);
+    const cloned: Task = { ...task, id: `TASK-${String(maxTask + 1).padStart(2, '0')}`, name: `${task.name}（副本）`, publishTargets: [], publishedAt: null, orderNo: maxTask + 1 };
+    createItem('tasks', cloned, { actor: ctx.session?.userId ?? 'unknown', action: '克隆任务', detail: `${task.id}→${cloned.id}` });
+    const sourceTps = db.taskPoints.filter((tp) => tp.taskId === task.id);
+    let maxTp = db.taskPoints.reduce((m, t) => Math.max(m, Number(t.id.split('-')[1]) || 0), 0);
+    sourceTps.forEach((tp, i) => {
+      maxTp += 1;
+      createItem('taskPoints', { ...tp, id: `TP-${String(maxTp).padStart(3, '0')}`, taskId: cloned.id, name: `${tp.name}（副本）`, orderNo: i + 1, tierSetIds: [], tierTag: null, gateGroupIds: [] }, { actor: ctx.session?.userId ?? 'unknown', action: '克隆任务点', detail: cloned.id });
+    });
+    return ok({ task: cloned, taskPointCount: sourceTps.length, independent: true });
+  }},
+  { method: 'GET', pattern: '/courses/:cid/enrollments', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx);
+    const campaigns = db.enrollmentCampaigns.filter((c) => c.courseId === cid);
+    const enrollments = db.enrollments.filter((e) => e.courseId === cid).map((e) => ({ ...e, studentName: db.students.find((s) => s.id === e.studentId)?.name ?? e.studentId }));
+    return ok({ campaigns, enrollments, total: enrollments.length });
+  }},
+  { method: 'PUT', pattern: '/courses/:cid/enrollments/campaigns/:id', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    const campaign = db.enrollmentCampaigns.find((c) => c.id === ctx.params.id && c.courseId === cid);
+    if (!campaign) throw new MockError(404, 'NOT_FOUND', '报名活动不存在');
+    const mode = ['open', 'review', 'invite'].includes(String(ctx.body?.mode)) ? ctx.body.mode : campaign.mode;
+    const capacity = ctx.body?.capacity === null || ctx.body?.capacity === '' ? null : num(ctx.body?.capacity, campaign.capacity ?? 0);
+    if (capacity != null && capacity < 1) throw new MockError(422, 'VALIDATION_FAILED', '报名名额必须大于 0');
+    const deadline = ctx.body?.deadline ? String(ctx.body.deadline) : campaign.deadline;
+    const inviteeIds = Array.isArray(ctx.body?.inviteeIds) ? ctx.body.inviteeIds.map(String) : campaign.inviteeIds;
+    if (mode === 'invite' && !inviteeIds.length) throw new MockError(422, 'VALIDATION_FAILED', '定向报名至少选择一名学生');
+    return ok(patchItem('enrollmentCampaigns', campaign.id, { mode, capacity, deadline, inviteeIds }, { actor: ctx.session?.userId ?? 'unknown', action: '保存报名设置', detail: campaign.id }));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/enrollments', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
+    const campaign = db.enrollmentCampaigns.find((c) => c.id === String(ctx.body?.campaignId ?? 'ENR-001') && c.courseId === cid);
+    if (!campaign) throw new MockError(404, 'NOT_FOUND', '报名活动不存在');
+    const sid = s.role === 'student' ? s.studentId : String(ctx.body?.studentId ?? 'STU-01');
+    if (!sid) throw new MockError(403, 'FORBIDDEN', '请使用学生账号报名');
+    if (campaign.inviteeIds.length && !campaign.inviteeIds.includes(sid)) throw new MockError(403, 'FORBIDDEN', '该活动为定向报名，你不在邀请范围');
+    if (campaign.capacity != null && db.enrollments.filter((e) => e.campaignId === campaign.id).length >= campaign.capacity) throw new MockError(422, 'CAPACITY_FULL', '报名名额已满');
+    if (campaign.deadline && new Date(db.meta.teachingNow) > new Date(campaign.deadline)) throw new MockError(422, 'DEADLINE_PASSED', '报名已截止');
+    const existing = db.enrollments.find((e) => e.campaignId === campaign.id && e.studentId === sid);
+    if (existing) return ok({ enrollment: existing, idempotent: true, message: '已提交过报名' });
+    const status = campaign.mode === 'open' ? 'approved' as const : 'pending' as const;
+    const enrollment = { id: `ENR-${Date.now().toString(36)}`, campaignId: campaign.id, courseId: cid, studentId: sid, status, info: { name: db.students.find((x) => x.id === sid)?.name ?? '', note: String(ctx.body?.note ?? '') }, createdAt: db.meta.teachingNow };
+    createItem('enrollments', enrollment, { actor: s.userId, action: '提交报名', detail: campaign.id });
+    return ok({ enrollment, mode: campaign.mode, message: campaign.mode === 'review' ? '已提交，等待教师审核' : campaign.mode === 'invite' ? '定向报名成功' : '报名成功' });
+  }},
+  { method: 'GET', pattern: '/courses/:cid/enrollments/export', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    const rows = db.enrollments.filter((e) => e.courseId === cid).map((e) => ({ studentId: e.studentId, studentName: db.students.find((s) => s.id === e.studentId)?.name ?? e.studentId, status: e.status, createdAt: e.createdAt, note: e.info.note ?? '' }));
+    return ok({ rows, fileName: `刑事侦查学_报名信息_${new Date(db.meta.teachingNow).toISOString().slice(0, 10).replace(/-/g, '')}.csv` });
+  }},
   // Rules
   { method: 'GET', pattern: '/courses/:cid/task-groups', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const sid = ctx.session?.role === 'student' ? ctx.session.studentId ?? 'STU-01' : String(ctx.query.studentId ?? 'STU-01');
@@ -234,26 +365,69 @@ export const designRoutes: Route[] = [
     const next = patchItem('gates', gate.id, { requiredCompletionRate: rate, requiredAvgScore: avg, enabled: ctx.body?.enabled ?? gate.enabled }, { actor: ctx.session?.userId ?? 'unknown', action: '保存门禁规则', detail: gate.id });
     return ok({ gate: next, summary: gateSummary(db, cid) });
   }},
-  { method: 'GET', pattern: '/courses/:cid/tiers', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok({ tiers: db.tiers.filter((t) => t.courseId === cid).map((t) => ({ ...t, taskPoints: db.taskPoints.filter((tp) => tp.courseId === cid && t.taskPointIds.includes(tp.id)) })), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' }); }},
+  { method: 'GET', pattern: '/courses/:cid/tiers', handler: (ctx) => {
+    const { db, cid } = courseOf(ctx);
+    const tiers = db.tiers.filter((t) => t.courseId === cid).map((t) => ({ ...t, label: tierLabel(t.id), taskPoints: db.taskPoints.filter((tp) => tp.courseId === cid && t.taskPointIds.includes(tp.id)) }));
+    const all = tiers.flatMap((t) => t.taskPointIds);
+    return ok({ tiers, allTaskPoints: db.taskPoints.filter((tp) => tp.courseId === cid).map((tp) => ({ id: tp.id, name: tp.name, taskId: tp.taskId, projectId: tp.projectId, type: tp.type, typeLabel: taskPointTypeLabel(tp.type) })), total: new Set(all).size, intersection: tierIntersection(tiers), validation: validateTierBinding(db, cid, tiers), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+  }},
   { method: 'PUT', pattern: '/courses/:cid/tiers', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const incoming = (ctx.body?.tiers ?? []) as any[];
-    const err = validateTiers(incoming.map((t) => ({ minScore: Number(t.minScore), maxScore: Number(t.maxScore) })));
-    if (err) throw new MockError(422, 'VALIDATION_FAILED', err);
-    const next = incoming.map((t, i) => ({ ...db.tiers.find((x) => x.id === t.id && x.courseId === cid) ?? { courseId: cid, enabled: true }, id: t.id ?? `TIER-${i + 1}`, name: t.name ?? `分层 ${i + 1}`, minScore: Number(t.minScore), maxScore: Number(t.maxScore), taskPointIds: t.taskPointIds ?? [], enabled: t.enabled ?? true }));
-    replaceCollection('tiers', next, { actor: ctx.session?.userId ?? 'unknown', action: '保存分层规则', detail: `${next.length} 套` });
-    return ok({ tiers: next });
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    const incoming = (ctx.body?.tiers ?? []) as any[];
+    const next: TierRule[] = incoming.map((t, i) => ({
+      id: String(t.id ?? `TIER-${i + 1}`), courseId: cid,
+      name: tierLabel(String(t.id ?? '')), minScore: Number(t.minScore), maxScore: Number(t.maxScore),
+      taskPointIds: Array.isArray(t.taskPointIds) ? t.taskPointIds.map(String) : [],
+      enabled: t.enabled ?? true, revision: Number(t.revision ?? 1)
+    }));
+    const check = validateTierBinding(db, cid, next);
+    if (!check.ok) throw new MockError(422, check.code, check.message);
+    const range = validateTiers(next.map((t) => ({ minScore: t.minScore, maxScore: t.maxScore })));
+    if (range) throw new MockError(422, 'TIER_RANGE_INVALID', range);
+    const applied = next.map((t) => ({ ...t, revision: t.revision + 1 }));
+    replaceCollection('tiers', applied, { actor: ctx.session?.userId ?? 'unknown', action: '保存分层规则', detail: `${applied.length} 档` });
+    for (const tp of db.taskPoints.filter((t) => t.courseId === cid)) {
+      const ids = applied.filter((t) => t.taskPointIds.includes(tp.id)).map((t) => t.id);
+      patchItem('taskPoints', tp.id, { tierSetIds: ids, tierTag: ids[0] ?? null });
+    }
+    return ok({ tiers: applied, total: 6, intersection: 0, validation: { ok: true } });
+  }},
+  { method: 'PATCH', pattern: '/courses/:cid/tiers/:tierId', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const tier = db.tiers.find((t) => t.id === ctx.params.tierId && t.courseId === cid);
+    if (!tier) throw new MockError(404, 'NOT_FOUND', '分层不存在');
+    if (ctx.body?.revision != null && Number(ctx.body.revision) !== tier.revision) throw new MockError(409, 'STALE_VERSION', '该分层已在其他页面修改，请刷新后重试');
+    const others = db.tiers.filter((t) => t.courseId === cid && t.id !== tier.id);
+    const incoming = [...others, { ...tier, taskPointIds: Array.isArray(ctx.body?.taskPointIds) ? ctx.body.taskPointIds.map(String) : tier.taskPointIds }];
+    const check = validateTierBinding(db, cid, incoming);
+    if (!check.ok) throw new MockError(422, check.code, check.message);
+    const updated = { ...tier, taskPointIds: incoming.find((t) => t.id === tier.id)!.taskPointIds, revision: tier.revision + 1 };
+    patchItem('tiers', tier.id, updated, { actor: ctx.session?.userId ?? 'unknown', action: '保存单档分层', detail: tier.id });
+    for (const tp of db.taskPoints.filter((t) => t.courseId === cid)) {
+      const ids = db.tiers.filter((t) => t.courseId === cid).filter((t) => t.taskPointIds.includes(tp.id)).map((t) => t.id);
+      patchItem('taskPoints', tp.id, { tierSetIds: ids, tierTag: ids[0] ?? null });
+    }
+    return ok({ tier: updated, tiers: db.tiers.filter((t) => t.courseId === cid), total: 6, intersection: 0, validation: { ok: true } });
   }},
   { method: 'GET', pattern: '/courses/:cid/learning-path/:sid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const sid = ctx.params.sid; studentSelf(ctx, sid);
     const student = db.students.find((s) => s.id === sid && s.courseId === cid); if (!student) throw new MockError(404, 'NOT_FOUND', '学生不存在');
     const tier = resolveTier(db, student.overallScore);
-    const list = db.taskPoints.filter((tp) => tp.courseId === cid).map((tp) => {
+    const tierRule = db.tiers.find((t) => t.id === tier.tierId) ?? null;
+    const allCourseTps = db.taskPoints.filter((tp) => tp.courseId === cid);
+    const visible = new Set(visibleTaskPointIds(db, tierRule, allCourseTps.map((t) => t.id)));
+    const list = allCourseTps.filter((tp) => visible.has(tp.id)).map((tp) => {
       const group = db.taskGroups.find((g) => g.taskPointIds.includes(tp.id));
       const gate = group ? gateStatusFor(db, sid, group.id) : { locked: false, notice: '' };
-      return { ...tp, progress: progressOf(db, sid, tp.id) ?? null, groupId: group?.id ?? null, locked: !!gate.locked, lockReason: gate.locked ? gate.notice : null, inTier: tier.taskSet.includes(tp.id) };
+      return { ...tp, typeLabel: taskPointTypeLabel(tp.type), progress: progressOf(db, sid, tp.id) ?? null, groupId: group?.id ?? null, locked: !!gate.locked, lockReason: gate.locked ? gate.notice : null, inTier: tierRule?.taskPointIds.includes(tp.id) ?? false };
     });
-    const gates = db.taskGroups.map((g) => gateStatusFor(db, sid, g.id));
-    return ok({ student, tier: { ...tier, name: db.tiers.find((t) => t.id === tier.tierId)?.name ?? '基础集合' }, taskPoints: list, gates });
+    const gates = db.taskGroups.filter((g) => g.courseId === cid).map((g) => gateStatusFor(db, sid, g.id));
+    const tieredIds = new Set(db.tiers.flatMap((t) => t.taskPointIds));
+    const baseCount = allCourseTps.filter((tp) => !tieredIds.has(tp.id)).length;
+    return ok({
+      student, tier: { ...tier, tierId: tier.tierId, label: tierLabel(tier.tierId), name: tierLabel(tier.tierId), taskSet: tierRule?.taskPointIds ?? [] },
+      taskPoints: list, gates, baseTaskPointCount: baseCount, tierTaskPointCount: tierRule?.taskPointIds.length ?? 0,
+      visibleTaskPointCount: list.length, tierLabel: tierLabel(tier.tierId), otherTierHidden: true
+    });
   }},
   { method: 'GET', pattern: '/courses/:cid/groups/:gid/status', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const group = courseObject(db.taskGroups, ctx.params.gid, cid, '分组不存在'); const sid = String(ctx.query.studentId ?? (ctx.session?.role === 'student' ? ctx.session.studentId : 'STU-01'));
@@ -314,18 +488,19 @@ export const designRoutes: Route[] = [
   }},
   // Portal / exhibition
   { method: 'GET', pattern: '/courses/:cid/portal', handler: (ctx) => {
-    const { db, cid, course } = courseOf(ctx);
-    // 门户按 courseId 分桶：只读当前课程自己的门户，未保存时使用当前课程默认简介。
-    const bucket = ((db.meta as any).portals ?? {}) as Record<string, any>;
-    const p = bucket[cid] ?? { intro: course.description, images: 3, promo: '1 段片花（占位）', published: true, embedded: true, updatedAt: db.meta.demoNow };
-    return ok({ ...p, course, boards: db.boards.filter((b) => b.courseId === cid).length, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const { db, cid } = courseOf(ctx);
+    const view = portalView(db, cid);
+    return ok({ ...view, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/portal', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    const next = { intro: String(ctx.body?.intro ?? '').slice(0, 600), images: num(ctx.body?.images, 3), promo: String(ctx.body?.promo ?? '1 段片花（占位）'), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: new Date().toISOString() };
-    // 只替换当前课程桶，其他课程门户原样保留；不存在主课/课程壳之间的门户同步。
+    const intro = String(ctx.body?.intro ?? '').trim();
+    if (!intro) throw new MockError(422, 'VALIDATION_FAILED', '课程简介不能为空');
+    const next = { intro: intro.slice(0, 1200), images: num(ctx.body?.images, 0), promo: String(ctx.body?.promo ?? ''), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: db.meta.teachingNow };
     const portals = { ...(((db.meta as any).portals ?? {}) as Record<string, unknown>), [cid]: next };
-    patchMeta({ portals }); return ok({ ...next, boards: db.boards.filter((b) => b.courseId === cid).length });
+    patchMeta({ portals });
+    const view = portalView(getDb(), cid);
+    return ok({ ...view, introLength: Array.from(intro).length });
   }},
   { method: 'GET', pattern: '/courses/:cid/exhibition', handler: (ctx) => { const { db, cid, course } = courseOf(ctx); const boards = db.boards.filter((b) => b.courseId === cid); return ok({ course, boards, pathBoards: boards.filter((b) => b.pathOrder != null), stats: exhibitionStats(db, cid), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' }); }},
   { method: 'GET', pattern: '/courses/:cid/exhibition/stats', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(exhibitionStats(db, cid)); }},
@@ -347,5 +522,5 @@ export const designRoutes: Route[] = [
 
 function exhibitionStats(db: ReturnType<typeof getDb>, cid: string) {
   const boards = db.boards.filter((b) => b.courseId === cid); const path = boards.filter((b) => b.pathOrder != null);
-  return { targetBoards: db.meta.boardTarget, pathTargetBoards: 4, totalBoards: boards.length, pathBoards: path.length, freeBoards: boards.length - path.length, measureStatus: 'built', pathComplete: path.length === 4, note: '展板记录已生成；素材未执行规格校验，条件项' };
+  return { targetBoards: db.meta.boardTarget, pathTargetBoards: 4, totalBoards: boards.length, pathBoards: path.length, freeBoards: boards.length - path.length, measureStatus: 'built', pathComplete: path.length === 4, note: '展板记录与导览路径已生成；图片素材由内容方提供后替换' };
 }

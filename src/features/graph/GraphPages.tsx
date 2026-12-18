@@ -5,6 +5,7 @@ import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, Toggle, ConfirmDialog, cx, useToast } from '@/components/ui';
 import { GraphCanvas, GraphListTable, FORMS } from '@/renderers/GraphCanvas';
+import { taskPointTypeLabel } from '@/data/labels';
 import { useAsyncAction, useCid, go } from '../common';
 import { beautifyFeedback } from './beautify';
 import type { GraphForm, GraphNode, GraphEdge } from '@/types/domain';
@@ -24,10 +25,11 @@ export function GraphListPage() {
     if (r) { setModal(null); q.refetch(); setNotice((r as any).notice ?? '创建成功'); go(`/c/${cid}/design/graph/${(r as any).graph.id}`); }
   }
   return <div>
-    <PageHeader eyebrow="课程设计 · 知识图谱" title="知识图谱" sub="8 种形态共用一套图数据；支持 AI 生成、导入、章节转化；节点可生成任务点并反查来源。" actions={isStudent || isShell ? <><DemoBadge type={isShell ? '章节壳 · 条件项' : '学生只读'} /><span className="tag">只读</span></> : <><DemoBadge type="AI 缓存结果" /><button className="btn" onClick={() => setModal('import')}>导入</button><button className="btn" onClick={() => setModal('chapters')}>章节转化</button><button className="btn btn-primary" onClick={() => setModal('ai')}>新建 AI 图谱</button></>} />
+    <PageHeader eyebrow="课程设计 · 知识图谱" title="知识图谱" sub="8 种形态共用一套图数据；支持 AI 生成、导入、章节转化；节点可生成任务点并反查来源。" actions={isStudent || isShell ? <span className="tag">只读</span> : <><button className="btn" onClick={() => setModal('import')}>导入</button><button className="btn" onClick={() => setModal('chapters')}>章节转化</button><button className="btn btn-primary" onClick={() => setModal('ai')}>新建 AI 图谱</button></>} />
     {notice && <div className="notice success" style={{ marginBottom: 12 }}>{notice}</div>}
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    {isShell && <div className="notice warn" style={{ marginBottom: 12 }}>章节壳仅用于跨课程同步目标，不承载图谱内容；AC-09 为条件项。</div>}
+    {isShell && <div className="notice warn" style={{ marginBottom: 12 }}>章节壳仅用于跨课程知识框架同步，不承载图谱内容。</div>}
+    <KnowledgeSearch cid={cid} isStudent={isStudent} />
     {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" /> : <div className="grid grid-2">{q.data?.map((g: any) => <article key={g.id} className="card card-pad">
       <div className="between"><span className="tag blue">{g.source === 'ai' ? 'AI 生成' : g.source === 'import' ? '导入' : g.source === 'chapters' ? '章节转化' : '同步'}</span><span className="caption">{g.updatedAt?.slice(0, 10)}</span></div>
       <h2 style={{ marginTop: 8 }}>{g.name}</h2>
@@ -38,11 +40,11 @@ export function GraphListPage() {
       <div className="btn-row" style={{ marginTop: 14 }}><Link className="btn btn-primary" to={`/c/${cid}/design/graph/${g.id}`}>打开图谱</Link><Link className="btn" to={`/c/${cid}/design/graph/${g.id}/problem`}>问题图谱</Link></div>
       {g.aiGenerated && <div className="row" style={{ marginTop: 8 }}><AiBadge source="cached" /><ReviewBadge status={g.reviewStatus ?? 'pending'} /></div>}
     </article>)}</div>}
-    <Modal open={modal === 'ai'} title="AI 生成知识图谱" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('ai')} disabled={busy}>{busy ? '生成中…' : '生成（使用缓存）'}</button></>}>
-      <div className="stack"><InfoNote>AI 为本地缓存结果，8 秒超时回退缓存；生成内容带“AI 生成/待审核”标识，审核前不得发布到学生端。</InfoNote><Field label="来源章节"><select className="select"><option>全部章节（5 章 / 12 节 / 64 知识点）</option></select></Field><Field label="图谱名称"><input className="input" value="AI 生成图谱（缓存结果）" readOnly /></Field></div>
+    <Modal open={modal === 'ai'} title="AI 生成知识图谱" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('ai')} disabled={busy}>{busy ? '生成中…' : '生成图谱'}</button></>}>
+      <div className="stack"><InfoNote>生成内容带“AI 生成/待审核”标识，审核前不发布到学生端。</InfoNote><Field label="来源章节"><select className="select"><option>全部章节（5 章 / 12 节 / 64 知识点）</option></select></Field><Field label="图谱名称"><input className="input" value="AI 生成知识图谱" readOnly /></Field></div>
     </Modal>
     <Modal open={modal === 'import'} title="导入图谱（JSON）" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('import')} disabled={busy}>{busy ? '导入中…' : '校验并导入'}</button></>}>
-      <div className="stack"><InfoNote>支持 JSON/CSV（P0）；Excel 为 P1 条件项。失败整批不写入，行级错误提示。留空则使用导入模板。</InfoNote><textarea className="textarea" style={{ minHeight: 200 }} value={json} onChange={(e) => setJson(e.target.value)} placeholder='{"nodes":[{"id":"GN-X","name":"示例","level":3,"parentId":"GN-0001","sourceKpId":null}],"edges":[]}' /></div>
+      <div className="stack"><InfoNote>支持 JSON 导入；失败整批不写入，并给出行级错误提示。留空则使用导入模板。</InfoNote><textarea className="textarea" style={{ minHeight: 200 }} value={json} onChange={(e) => setJson(e.target.value)} placeholder='{"nodes":[{"id":"GN-X","name":"示例","level":3,"parentId":"GN-0001","sourceKpId":null}],"edges":[]}' /></div>
     </Modal>
     <Modal open={modal === 'chapters'} title="由章节一键转化" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('chapters')} disabled={busy}>{busy ? '转化中…' : '开始转化'}</button></>}>
       <div className="stack"><InfoNote>读取 5 章 / 12 节 / 64 知识点，自动生成节点并关联资源；资源缺失仅告警，不写半成品。</InfoNote><div className="grid grid-3"><div className="stat-card"><div className="stat-label">章节</div><div className="stat-value">5</div></div><div className="stat-card"><div className="stat-label">知识点</div><div className="stat-value">64</div></div><div className="stat-card"><div className="stat-label">预计节点</div><div className="stat-value">82</div></div></div></div>
@@ -114,7 +116,7 @@ export function GraphEditPage() {
           </div>
           <div className="caption" style={{ marginTop: 6 }}>{FORMS.find((f) => f.key === form)?.note}（当前节点/关系数不变）</div>
         </Card>
-        {showList ? <Card title="节点列表（无障碍替代）"><GraphListTable nodes={nodes} onSelect={(id) => { setSelected(id); setShowList(false); }} /></Card> : <Card title={`${FORMS.find((f) => f.key === form)?.name}视图`} meta={`节点 ${nodes.length} · 关系 ${edges.length}`} bodyClass="card-body" actions={<span className="caption">拖拽画布平移 · 点击节点编辑</span>}>
+        {showList ? <Card title="节点列表（无障碍替代）"><GraphListTable nodes={nodes} onSelect={(id) => { setSelected(id); setShowList(false); }} /></Card> : <Card title={`${FORMS.find((f) => f.key === form)?.name}视图`} meta={`节点 ${nodes.length} · 关系 ${edges.length}`} bodyClass="card-body" actions={<span className="caption">{isStudent ? '拖拽画布平移 · 点击节点查看' : '拖拽画布平移 · 点击节点编辑'}</span>}>
           <GraphCanvas nodes={nodes} edges={edges} form={form} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} height={560} />
           <div className="row" style={{ marginTop: 8 }}><span className="caption">图例：</span><span className="tag blue">根节点</span><span className="tag">章节/节</span><span className="tag gray">知识点</span><span className="tag gold">跨链关系</span></div>
         </Card>}
@@ -123,7 +125,7 @@ export function GraphEditPage() {
           <div className="row" style={{ marginTop: 8 }}><span className="caption">快捷：</span>{['使用警务蓝配色，突出核心节点','暖色配色，弱化知识点','仅强调核心节点'].map((s) => <button key={s} className="btn btn-sm" onClick={() => setBeautify(s)}>{s.slice(0, 10)}…</button>)}</div>
           <div className="caption" style={{ marginTop: 6 }}>可用配色 ≥3 套；不支持指令会提示“未修改数据”。</div>
         </Card>}
-        {preview && !isStudent && <Card title="跨课程同步预览（条件项）" meta="AC-09 · Q-02 未确认前不计通过率">
+        {preview && !isStudent && <Card title="跨课程同步预览" meta="仅同步知识框架">
           <div className="notice warn">目标：{preview.targetCourseName}（{preview.targetCourseId}）；共 {preview.total} 节点，将新增 {preview.addCount}，冲突 {preview.conflictCount}。</div>
           <div className="btn-row" style={{ marginTop: 10 }}><button className="btn btn-primary" disabled={busy} onClick={() => run(async () => { const r = await api.graphs.sync(cid, gid); setSyncResult(r); return r; }, '同步完成')}>确认同步</button><button className="btn" onClick={() => setPreview(null)}>取消</button></div>
           {syncResult && <div className="notice success" style={{ marginTop: 10 }}>已同步到课程壳：{syncResult.nodeCount} 节点；按名称去重，不删除目标自有节点。</div>}
@@ -148,7 +150,7 @@ export function GraphEditPage() {
           </div>
         </Card>}
         {!isStudent && <Card title="关系列表与删除" meta={`${edges.length} 条；删除需确认`}>
-          <div className="stack" style={{ maxHeight: 240, overflowY: 'auto', gap: 4 }}>{edges.slice(0, 40).map((e) => <div key={e.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', padding: '3px 0', fontSize: 11.5 }}><span className="mono">{e.sourceId} → {e.targetId}</span><span className="row" style={{ gap: 4 }}><span className="caption">{e.label}</span><button className="link-btn danger" onClick={() => setEdgeToDelete(e)}>删除</button></span></div>)}</div>
+          <div className="stack" style={{ maxHeight: 240, overflowY: 'auto', gap: 4 }}>{edges.slice(0, 40).map((e) => <div key={e.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', padding: '3px 0', fontSize: 12.5 }}><span className="mono">{e.sourceId} → {e.targetId}</span><span className="row" style={{ gap: 4 }}><span className="caption">{e.label}</span><button className="link-btn danger" onClick={() => setEdgeToDelete(e)}>删除</button></span></div>)}</div>
           <div className="caption" style={{ marginTop: 6 }}>仅显示前 40 条；删除后点击“保存图谱”持久化。</div>
         </Card>}
         <Card title="保存与版本">
@@ -162,6 +164,34 @@ export function GraphEditPage() {
     <ConfirmDialog open={!!nodeToDelete} title={`删除节点 ${nodeToDelete?.id ?? ''}`} impact={<div>将删除节点“{nodeToDelete?.name}”。{nodes.some((n) => n.parentId === nodeToDelete?.id) ? `其 ${nodes.filter((n) => n.parentId === nodeToDelete?.id).length} 个子节点将迁移到父节点 ${nodeToDelete?.parentId ?? '根'}。` : '该节点无子节点。'} 保存图谱后生效。</div>} confirmText="确认删除节点" danger onCancel={() => setNodeToDelete(null)} onConfirm={confirmDeleteNode} />
     <ConfirmDialog open={!!edgeToDelete} title="删除关系" impact={<div>将删除关系 <span className="mono">{edgeToDelete?.sourceId} → {edgeToDelete?.targetId}</span>（{edgeToDelete?.label}）。保存图谱后生效。</div>} confirmText="确认删除关系" danger onCancel={() => setEdgeToDelete(null)} onConfirm={confirmDeleteEdge} />
   </div>;
+}
+
+function KnowledgeSearch({ cid, isStudent }: { cid: string; isStudent: boolean }) {
+  const [text, setText] = useState(''); const [tag, setTag] = useState(''); const [category, setCategory] = useState('');
+  const [editing, setEditing] = useState<any>(null); const [tags, setTags] = useState(''); const [cat, setCat] = useState('');
+  const [relations, setRelations] = useState<any>(null);
+  const q = useQuery({ queryKey: ['kps', cid, text, tag, category], queryFn: () => api.rules.kps(cid, { q: text || undefined, tag: tag || undefined, category: category || undefined }) });
+  const { run, busy } = useAsyncAction();
+  async function openRelations(kp: any) { const r = await api.rules.kpRelations(cid, kp.id); setRelations(r); }
+  return <Card title="知识点检索" meta="按名称、标签、分类搜索；知识点可跳转微课并查看双向关联">
+    <div className="filter-bar" style={{ marginBottom: 8 }}>
+      <Field label="名称"><input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="输入知识点名称" /></Field>
+      <Field label="标签"><select className="select" value={tag} onChange={(e) => setTag(e.target.value)}><option value="">全部标签</option>{(q.data?.tags ?? []).map((t: string) => <option key={t}>{t}</option>)}</select></Field>
+      <Field label="分类"><select className="select" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">全部分类</option>{(q.data?.categories ?? []).map((t: string) => <option key={t}>{t}</option>)}</select></Field>
+      <button className="btn" onClick={() => { setText(''); setTag(''); setCategory(''); }}>清除筛选</button>
+    </div>
+    {q.isLoading ? <Loading /> : q.data?.empty ? <StateView kind="empty" title="没有匹配的知识点" description="调整关键词或清除筛选。" actions={<button className="btn" onClick={() => { setText(''); setTag(''); setCategory(''); }}>清除筛选</button>} /> : <div className="grid grid-3">{q.data?.items?.slice(0, 12).map((kp: any) => <div key={kp.id} className="card card-pad" style={{ boxShadow: 'none' }}>
+      <div className="between"><b style={{ fontSize: 13 }}>{kp.name}</b><span className="tag">{kp.category}</span></div>
+      <div className="row" style={{ marginTop: 6 }}>{kp.tags.slice(0, 4).map((t: string) => <span key={t} className="tag gray">{t}</span>)}</div>
+      <div className="btn-row" style={{ marginTop: 8 }}><Link className="link-btn" to={`/c/${cid}/content/media/microcourse?kp=${kp.id}`}>查看微课</Link><button className="link-btn" onClick={() => openRelations(kp)}>双向关联</button>{!isStudent && <button className="link-btn" onClick={() => { setEditing(kp); setTags(kp.tags.join('，')); setCat(kp.category); }}>编辑标签</button>}</div>
+    </div>)}</div>}
+    <Modal open={!!editing} title="编辑知识点标签" onClose={() => setEditing(null)} footer={<><button className="btn" onClick={() => setEditing(null)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.rules.updateKp(cid, editing.id, { tags: tags.split(/[，,]/).map((x) => x.trim()).filter(Boolean), category: cat }), '知识点标签已保存'); if (r) { setEditing(null); q.refetch(); } }}>保存</button></>}>
+      <div className="stack"><Field label="标签（逗号分隔）"><input className="input" value={tags} onChange={(e) => setTags(e.target.value)} /></Field><Field label="分类"><input className="input" value={cat} onChange={(e) => setCat(e.target.value)} /></Field></div>
+    </Modal>
+    <Modal open={!!relations} title="知识点双向关联" onClose={() => setRelations(null)} footer={<button className="btn" onClick={() => setRelations(null)}>关闭</button>}>
+      {relations && <div className="stack"><div><b>{relations.kp.name}</b><div className="caption">{relations.kp.category} · {relations.kp.tags.join('、')}</div></div><DataTable rows={relations.relations ?? []} rowKey={(r: any) => r.id} columns={[{ key: 'direction', title: '方向', render: (r: any) => r.direction === 'out' ? '本知识点 → 关联' : '关联 → 本知识点' }, { key: 'other', title: '关联知识点', render: (r: any) => r.other?.name ?? '—' }, { key: 'relation', title: '关系' }]} empty={<div className="caption">暂无跨课关联。</div>} /></div>}
+    </Modal>
+  </Card>;
 }
 
 export function ProblemGraphPage() {

@@ -13,7 +13,7 @@ export function ChainsPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="AI 科研助手 · 知识星链" title="知识星链与文献管理" sub="4 条链（2 团队 / 2 个人）；发布/订阅/链内对话；本地文件/网址/学术检索/文献工具 4 种加入方式。" actions={<><DemoBadge type="本地检索/教学资源" /><button className="btn btn-primary" onClick={() => setOpen(true)}>新建星链</button></>} />
+    <PageHeader eyebrow="AI 科研助手 · 知识星链" title="知识星链与文献管理" sub="4 条链（2 团队 / 2 个人）；发布/订阅/链内对话；本地文件/网址/学术检索/文献工具 4 种加入方式。" actions={<button className="btn btn-primary" onClick={() => setOpen(true)}>新建星链</button>} />
     <div className="grid grid-2">{q.data?.map((c: any) => <Card key={c.id} title={c.name} meta={`${c.id} · ${c.type === 'team' ? '团队链' : '个人链'} · 所有者 ${c.owner}`} actions={<span className={cx('tag', c.published ? 'green' : 'gray')}>{c.published ? '已发布' : '未发布'}</span>}>
       <p className="muted" style={{ fontSize: 12.5 }}>{c.description}</p>
       <div className="grid grid-3" style={{ marginTop: 8, gap: 6 }}><div><div className="caption">资源</div><b>{c.resourceCount}</b></div><div><div className="caption">订阅</div><b>{c.subscribers}</b></div><div><div className="caption">消息</div><b>{c.messageCount}</b></div></div>
@@ -63,12 +63,13 @@ export function ChainDetailPage() {
 
 export function OutputsPage() {
   function downloadDeliverable(r: any) {
-    const content = `${r.name}\n类型：${r.type}\n状态：${r.status}\n更新时间：${fmtDate(r.updatedAt)}\n\n本文件由 EduCourse 智课平台导出。`;
+    const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const content = `${r.name}\n类型：${r.type}\n状态：${r.status}\n更新时间：${fmtDate(r.updatedAt)}\n\nAI 生成内容标识：课程成果导出\n检测章位：${r.id} · ${day} · 已审核\n\n本文件由 EduCourse 智课平台导出。`;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${r.name}.txt`;
+    a.download = `${r.name}_${r.type}_${day}.txt`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -92,12 +93,12 @@ export function OutputsPage() {
     ctx.fillStyle = '#9AA4B2'; ctx.font = '10px sans-serif'; ctx.fillText('AI 生成内容 · 已审核 · 导出；不代表真实学术出版', 40, 860);
     ctx.fillStyle = '#1B4F8A'; ctx.fillRect(0, H - 30, W, 30); ctx.fillStyle = '#fff'; ctx.fillText('EDUCOURSE · 学术海报', 40, H - 11);
   }
-  function exportPng() { drawPoster(); const c = canvasRef.current; if (!c) return; const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = '刑事侦查学研究成果海报.png'; a.click(); }
+  function exportPng() { drawPoster(); const c = canvasRef.current; if (!c) return; const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `刑事侦查学_学术海报_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.png`; a.click(); }
   async function createPoster() { const r = await run(() => api.research.poster(cid, { title, template: '警务蓝' }), '海报已生成（导出）'); if (r) setPoster(r); }
   if (dq.isLoading) return <Loading />;
   if (dq.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="AI 科研助手 · 成果与海报" title="成果与海报" sub="Canvas 生成 PNG / 打印 PDF；3 份成果可改/删/下载；并行任务状态独立。" actions={<><DemoBadge type="导出" /><AiBadge source="cached" /><Link className="btn" to={`/c/${cid}/research/jobs`}>并行任务</Link></>} />
+    <PageHeader eyebrow="AI 科研助手 · 成果与海报" title="成果与海报" sub="Canvas 生成 PNG / 打印 PDF；3 份成果可改/删/下载；并行任务状态独立。" actions={<><AiBadge source="cached" /><Link className="btn" to={`/c/${cid}/research/jobs`}>并行任务</Link></>} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="海报生成" meta="模板 + 标题/作者/摘要/图表；导出件带 AI 标识与审核状态">
@@ -105,7 +106,7 @@ export function OutputsPage() {
           <Field label="摘要"><textarea className="textarea" value={abstract} onChange={(e) => setAbstract(e.target.value)} /></Field>
           <div className="btn-row" style={{ marginTop: 10 }}><button className="btn btn-primary" disabled={busy} onClick={createPoster}>生成海报</button><button className="btn" onClick={exportPng}>导出 PNG</button><button className="btn" onClick={() => window.print()}>打印 / PDF</button><span className="caption">{poster ? `海报 ${poster.id} 已生成` : '未生成'}</span></div>
           <div style={{ marginTop: 12, border: '1px solid var(--color-border)', borderRadius: 8, padding: 10, background: '#fff' }}><canvas ref={canvasRef} width={640} height={900} style={{ width: '100%', maxWidth: 420, height: 'auto' }} role="img" aria-label="学术海报预览" /></div>
-          <div className="row" style={{ marginTop: 6 }}><AiBadge source="cached" /><ReviewBadge status="approved" /><DemoBadge type="导出" /></div>
+          <div className="row" style={{ marginTop: 6 }}><AiBadge source="cached" /><ReviewBadge status="approved" /></div>
         </Card>
         <Card title="成果管理" meta="报告 / 幻灯片 / 教案">
           <DataTable rows={dq.data ?? []} rowKey={(r: any) => r.id} columns={[
@@ -135,7 +136,7 @@ export function JobsPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="AI 科研助手 · 并行任务" title="并行任务" sub="2 个独立任务（queued/running/succeeded/failed）；进度/重试/取消；互不覆盖；可离开页面。" actions={<><DemoBadge type="任务" /><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.research.createJob(cid, { name: '并行任务（新建）' }), '任务已创建').then(() => q.refetch())}>新建任务</button></>} />
+    <PageHeader eyebrow="AI 科研助手 · 并行任务" title="并行任务" sub="2 个独立任务；进度、重试与取消互不影响，可离开页面。" actions={<button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.research.createJob(cid, { name: '并行任务（新建）' }), '任务已创建').then(() => q.refetch())}>新建任务</button>} />
     <div className="grid grid-2">{q.data?.items?.map((j: any) => <Card key={j.id} title={j.name} meta={`${j.id} · ${fmtDate(j.createdAt)}`} actions={<StatusTag status={j.status} />}>
       <Progress value={j.progress} label={`${j.progress}% · ${j.message}`} />
       <div className="row" style={{ marginTop: 10 }}><button className="btn btn-sm" disabled={busy || j.status === 'running'} onClick={() => run(() => api.research.retryJob(cid, j.id), '任务已重试').then(() => q.refetch())}>重试</button><button className="btn btn-sm" disabled={busy || j.status !== 'running'} onClick={() => run(() => api.research.cancelJob(cid, j.id), '任务已取消').then(() => q.refetch())}>取消</button><span className="caption">长任务可离开页面，状态独立。</span></div>

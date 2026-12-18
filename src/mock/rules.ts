@@ -1,4 +1,5 @@
 import type { DB, GateRule, TaskPoint, TierRule, Question, PairDiff, Paper, Warning } from '@/types/domain';
+import { generateAdaptivePapers } from '@/domain/papers';
 
 export interface GateResult {
   locked: boolean; reason: string; rate: number | null; avg: number | null;
@@ -59,80 +60,33 @@ export interface PaperResult {
   ok: boolean; code?: string; message?: string; details?: Record<string, unknown>;
   papers?: Paper[]; repeatRateRequested?: number; repeatRateActual?: number; repeatRateBasis?: 'cross_set';
   crossSetRepeatRate?: number; intraSetRepeatRate?: number; sharedCount?: number; formula?: string;
-  diffDefinition?: string; pairwise?: PairDiff[]; seed?: number; emptyBank?: boolean;
+  diffDefinition?: string; pairwise?: PairDiff[]; seed?: number; emptyBank?: boolean; plan?: import('@/domain/papers').PaperPlan;
 }
-export function generatePapers(db: DB, input: { questionCount: number; setCount: number; repeatRate: number; courseId?: string; kpIds?: string[]; seed?: number; idPrefix?: string }): PaperResult {
-  const { questionCount: n, setCount, repeatRate: r } = input;
-  // 课程作用域是唯一题目来源：显式入参优先；直接调用未传时回退到主课（非课程壳），
-  // 绝不把其他课程题库当作当前课程题库。
+export function generatePapers(db: DB, input: { questionCount?: number; setCount: number; repeatRate: number; courseId?: string; kpIds?: string[]; seed?: number; idPrefix?: string }): PaperResult {
   const courseId = input.courseId ?? db.courses.find((c) => !c.shell)?.id ?? db.courses[0]?.id;
   if (!courseId) return { ok: false, code: 'VALIDATION_FAILED', message: '课程不存在' };
-  const courseBank = db.questions.filter((q) => q.courseId === courseId);
-  if (!Number.isInteger(n) || n < 1) return { ok: false, code: 'VALIDATION_FAILED', message: '题量必须为正整数' };
+  const setCount = input.setCount ?? 3;
   if (!Number.isInteger(setCount) || setCount < 1 || setCount > 10) return { ok: false, code: 'VALIDATION_FAILED', message: '套数必须为 1–10 的整数' };
-  const percent = Math.round(r * 100);
-  if (r !== 0 && (percent < 1 || percent > 80 || Math.abs(r * 100 - percent) > 1e-9)) return { ok: false, code: 'REPEAT_RATE_UNREACHABLE', message: '重复率仅支持 0 或 1%–80% 的整数百分比', details: { requested: r, rateStep: 1 / n } };
-  const bp = Math.round(r * 10000);
-  const kExact = (n * bp) / 10000;
-  if (!Number.isInteger(kExact)) {
-    const nearest = nearestRate(n, r);
-    const min = findMinAchievable(courseBank.length, setCount);
-    const message = courseBank.length === 0
-      ? `当前课程题库为空，无法计算重复率可达题量；请先建设本课程题库（请求题量 ${n}、重复率 ${(r * 100).toFixed(1)}%）。`
-      : `当前题量 ${n} 的重复率步长为 ${(100 / n).toFixed(1)}%（1 题）；最近可达 ${(nearest.nearestBelow * 100).toFixed(1)}% / ${(nearest.nearestAbove * 100).toFixed(1)}%。若改单套题量为 ${min.minNonZeroAchievableQuestionCount}，${(Number(min.minNonZeroAchievableWithBank) * 100).toFixed(0)}% 可达（当前 ${courseBank.length} 题库、${setCount} 套可支持）。`;
-    return {
-      ok: false, code: 'REPEAT_RATE_UNREACHABLE', message,
-      details: { requested: r, questionCount: n, setCount, rateStep: 1 / n, nearestBelow: nearest.nearestBelow, nearestAbove: nearest.nearestAbove, availableBankCount: courseBank.length, ...min }
-    };
-  }
-  const k = kExact;
-  const seed = input.seed ?? 20261209;
-  // 空题库课程（如仅含章节的条件性课程壳）不借用其他课程题目：生成 0 题占位试卷，
-  // 使写操作归属当前 :cid，同时明确提示需先建设本课程题库。
-  if (courseBank.length === 0) {
-    const idPrefix = input.idPrefix ?? 'PAPER';
+  const percent = Math.round(input.repeatRate * 100);
+  if (!Number.isInteger(percent) || percent < 1 || percent > 80) return { ok: false, code: 'PAPER_RATE_INVALID', message: '重复率请输入 1%–80% 的整数' };
+  const bank = db.questions.filter((q) => q.courseId === courseId && (!input.kpIds?.length || input.kpIds.includes(q.kpId)));
+  if (!bank.length) {
     const papers: Paper[] = Array.from({ length: setCount }, (_, s) => ({
-      id: `${idPrefix}-${String.fromCharCode(65 + s)}-${seed}`, courseId, name: `生成试卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
-      questionCount: 0, repeatRateRequested: r, repeatRateActual: 0, repeatRateBasis: 'cross_set', crossSetRepeatRate: 0, intraSetRepeatRate: 0,
-      sharedCount: 0, items: [], seed: seed + s, createdAt: db.meta.demoNow
+      id: `${input.idPrefix ?? 'PAPER'}-${String.fromCharCode(65 + s)}-${input.seed ?? 20261209}`, courseId, name: `刑事侦查学综合卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
+      questionCount: 0, repeatRateRequested: percent / 100, repeatRateActual: 0, repeatRateBasis: 'cross_set', crossSetRepeatRate: 0, intraSetRepeatRate: 0,
+      sharedCount: 0, items: [], seed: (input.seed ?? 20261209) + s, createdAt: db.meta.teachingNow
     }));
-    const pairwise: PairDiff[] = [];
-    for (let i = 0; i < papers.length; i += 1) for (let j = i + 1; j < papers.length; j += 1) {
-      pairwise.push({ pair: [papers[i].id, papers[j].id], same: 0, diff: 0, uniqueToBase: 0, uniqueToTarget: 0, symmetricDiff: 0 });
-    }
-    return { ok: true, papers, repeatRateRequested: r, repeatRateActual: 0, repeatRateBasis: 'cross_set', crossSetRepeatRate: 0, intraSetRepeatRate: 0, sharedCount: 0, formula: 'k = n × r（必须为整数）；same = k；diff = n − k；symmetricDiff = 2 × diff', diffDefinition: 'diff = n − k（单套中不与该套共享的题数）；symmetricDiff = 2 × diff（两套对称差）', pairwise, seed, emptyBank: true };
+    return { ok: true, papers, repeatRateRequested: percent / 100, repeatRateActual: 0, repeatRateBasis: 'cross_set', crossSetRepeatRate: 0, intraSetRepeatRate: 0, sharedCount: 0, formula: '题库为空，未生成题目', diffDefinition: '题库为空时生成 0 题试卷，不引用其他课程题目', pairwise: [], seed: input.seed ?? 20261209, emptyBank: true };
   }
-  const requiredDistinct = k + setCount * (n - k);
-  const bank = courseBank.filter((q) => !input.kpIds?.length || input.kpIds.includes(q.kpId));
-  if (requiredDistinct > bank.length) {
-    let maxQuestionCount = 0;
-    for (let q = 1; q <= bank.length; q += 1) {
-      const kk = (q * bp) / 10000;
-      if (!Number.isInteger(kk)) continue;
-      if (kk + setCount * (q - kk) <= bank.length) maxQuestionCount = q;
-    }
-    return { ok: false, code: 'PAPER_BANK_INSUFFICIENT', message: `所需不同题目 ${requiredDistinct} 道，题库可用 ${bank.length} 道；当前重复率/套数下最大可行题量为 ${maxQuestionCount} 道。`, details: { requiredDistinct, availableBankCount: bank.length, maxQuestionCount, requested: r, questionCount: n, setCount } };
-  }
-  const shared = bank.slice(0, k);
-  const pool = bank.slice(k);
-  const papers: Paper[] = [];
-  for (let s = 0; s < setCount; s += 1) {
-    const unique = pool.slice(s * (n - k), (s + 1) * (n - k));
-    const qs = [...shared, ...unique];
-    papers.push({
-      id: `${input.idPrefix ?? 'PAPER'}-${String.fromCharCode(65 + s)}-${seed}`, courseId, name: `生成试卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
-      questionCount: n, repeatRateRequested: r, repeatRateActual: k / n, repeatRateBasis: 'cross_set', crossSetRepeatRate: k / n, intraSetRepeatRate: 0,
-      sharedCount: k, items: qs.map((q, i) => ({ questionId: q.id, orderNo: i + 1 })), seed: seed + s, createdAt: db.meta.demoNow
-    });
-  }
-  const pairwise: PairDiff[] = [];
-  for (let i = 0; i < papers.length; i += 1) for (let j = i + 1; j < papers.length; j += 1) {
-    const a = new Set(papers[i].items.map((x) => x.questionId));
-    const b = new Set(papers[j].items.map((x) => x.questionId));
-    const same = [...a].filter((x) => b.has(x)).length;
-    pairwise.push({ pair: [papers[i].id, papers[j].id], same, diff: n - same, uniqueToBase: n - same, uniqueToTarget: n - same, symmetricDiff: 2 * (n - same) });
-  }
-  return { ok: true, papers, repeatRateRequested: r, repeatRateActual: k / n, repeatRateBasis: 'cross_set', crossSetRepeatRate: k / n, intraSetRepeatRate: 0, sharedCount: k, formula: 'k = n × r（必须为整数）；same = k；diff = n − k；symmetricDiff = 2 × diff', diffDefinition: 'diff = n − k（单套中不与该套共享的题数）；symmetricDiff = 2 × diff（两套对称差）', pairwise, seed };
+  const generated = generateAdaptivePapers(db, { courseId, ratePercent: percent, setCount, seed: input.seed, idPrefix: input.idPrefix, kpIds: input.kpIds });
+  if (!generated.ok) return { ok: false, code: generated.code, message: generated.message, details: generated.details };
+  const d = generated.data;
+  return {
+    ok: true, papers: d.papers, repeatRateRequested: percent / 100, repeatRateActual: d.plan.k / d.plan.n, repeatRateBasis: 'cross_set',
+    crossSetRepeatRate: d.plan.k / d.plan.n, intraSetRepeatRate: 0, sharedCount: d.plan.k,
+    formula: d.formula, diffDefinition: d.diffDefinition, pairwise: d.pairwise, seed: input.seed ?? 20261209,
+    plan: d.plan
+  };
 }
 
 export function paperDiff(paper: Paper, other: Paper): PairDiff {
@@ -205,7 +159,7 @@ export function scopeStudents(db: DB, scope = '班级', range = '本学期', cou
   let students = courseId ? db.students.filter((s) => s.courseId === courseId) : db.students;
   if (scope === '分组') students = students.filter((_, i) => i % 2 === 0);
   const days = range === '近 7 天' ? 7 : range === '近 30 天' ? 30 : null;
-  const cutoff = days == null ? null : new Date(db.meta.demoNow).getTime() - days * 86_400_000;
+  const cutoff = days == null ? null : new Date(db.meta.teachingNow || db.meta.demoNow || new Date().toISOString()).getTime() - days * 86_400_000;
   if (cutoff != null) {
     const active = new Set<string>();
     db.progress.forEach((p) => { if ((!courseId || p.courseId === courseId) && new Date(p.updatedAt).getTime() >= cutoff) active.add(p.studentId); });

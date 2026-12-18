@@ -52,6 +52,10 @@ export const api = {
     updateTask: (cid: string, tid: string, body: any) => put<any>(`${c(cid)}/tasks/${tid}`, body),
     task: (cid: string, tid: string) => get<any>(`${c(cid)}/tasks/${tid}`),
     taskpoint: (cid: string, tpid: string, studentId?: string) => get<any>(`${c(cid)}/taskpoints/${tpid}`, { studentId }),
+    createTaskpoint: (cid: string, body: any) => post<any>(`${c(cid)}/taskpoints`, body),
+    checkIn: (cid: string, tpid: string) => post<any>(`${c(cid)}/taskpoints/${tpid}/check-in`),
+    publishTask: (cid: string, tid: string, body: any) => post<any>(`${c(cid)}/tasks/${tid}/publish`, body),
+    cloneTask: (cid: string, tid: string, body: any) => post<any>(`${c(cid)}/tasks/${tid}/clone`, body),
     updateTaskpoint: (cid: string, tpid: string, body: any) => put<TaskPoint>(`${c(cid)}/taskpoints/${tpid}`, body),
     elective: (cid: string, tpid: string, elective: boolean) => put<any>(`${c(cid)}/taskpoints/${tpid}/elective`, { elective }),
     chain: (cid: string, tpid: string) => get<any>(`${c(cid)}/taskpoints/${tpid}/chain`)
@@ -61,7 +65,12 @@ export const api = {
     updateGate: (cid: string, gid: string, body: any) => put<any>(`${c(cid)}/task-groups/${gid}/gate`, body),
     tiers: (cid: string) => get<{ tiers: (TierRule & { taskPoints: TaskPoint[] })[] }>(`${c(cid)}/tiers`),
     saveTiers: (cid: string, tiers: any[]) => put<{ tiers: TierRule[] }>(`${c(cid)}/tiers`, { tiers }),
+    kps: (cid: string, query?: Q) => get<any>(`${c(cid)}/kps`, query),
+    updateKp: (cid: string, kpid: string, body: any) => put<any>(`${c(cid)}/kps/${kpid}`, body),
+    kpRelations: (cid: string, kpid: string) => get<any>(`${c(cid)}/kps/${kpid}/relations`),
+    addKpRelation: (cid: string, kpid: string, body: any) => post<any>(`${c(cid)}/kps/${kpid}/relations`, body),
     learningPath: (cid: string, sid: string) => get<any>(`${c(cid)}/learning-path/${sid}`),
+    saveTier: (cid: string, tierId: string, body: any) => request<any>('PATCH', `${c(cid)}/tiers/${tierId}`, body),
     groupStatus: (cid: string, gid: string, studentId?: string) => get<any>(`${c(cid)}/groups/${gid}/status`, { studentId }),
     complete: (cid: string, taskPointId: string, evidence: Record<string, unknown> = {}) => post<any>(`${c(cid)}/progress`, { taskPointId, ...evidence })
   },
@@ -94,6 +103,9 @@ export const api = {
   },
   media: {
     decks: (cid: string) => get<any[]>(`${c(cid)}/decks`),
+    pptxDecks: (cid: string) => get<any[]>(`${c(cid)}/pptx-decks`),
+    uploadPptx: (cid: string, body: any) => post<any>(`${c(cid)}/pptx-decks`, body),
+    pptxDeck: (cid: string, id: string) => get<any>(`${c(cid)}/pptx-decks/${id}`),
     deck: (cid: string, did: string) => get<any>(`${c(cid)}/decks/${did}`),
     setRange: (cid: string, did: string, startPage: number, endPage: number) => put<any>(`${c(cid)}/decks/${did}/range`, { startPage, endPage }),
     quizResponse: (cid: string, did: string, answer: string) => post<any>(`${c(cid)}/decks/${did}/quiz-responses`, { answer }),
@@ -117,6 +129,7 @@ export const api = {
     get: (cid: string, mid: string) => get<any>(`${c(cid)}/models/${mid}`),
     saveHotspots: (cid: string, mid: string, hotspots: any[]) => put<any>(`${c(cid)}/models/${mid}/hotspots`, { hotspots }),
     detect: (cid: string, mid: string) => post<any>(`${c(cid)}/models/${mid}/detect`),
+    generate: (cid: string, mid: string, body: any) => post<any>(`${c(cid)}/models/${mid}/generate`, body),
     embed: (cid: string, mid: string, taskPointId: string) => post<any>(`${c(cid)}/models/${mid}/embed`, { taskPointId })
   },
   attendance: {
@@ -124,7 +137,9 @@ export const api = {
     savePolicy: (cid: string, body: any) => put<any>(`${c(cid)}/attendance/policy`, body),
     capture: (cid: string, body: any) => post<any>(`${c(cid)}/attendance/capture`, body),
     records: (cid: string, query?: Q) => get<any>(`${c(cid)}/attendance/records`, query),
-    image: (cid: string, rid: string) => get<any>(`${c(cid)}/attendance/records/${rid}/image`)
+    image: (cid: string, rid: string) => get<any>(`${c(cid)}/attendance/records/${rid}/image`),
+    enter: (cid: string, body?: any) => post<any>(`${c(cid)}/attendance/enter`, body ?? {}),
+    saveImage: (cid: string, rid: string, body: any) => put<any>(`${c(cid)}/attendance/records/${rid}/image`, body)
   },
   practice: {
     list: (cid: string) => get<PracticeScenario[]>(`${c(cid)}/practice/scenarios`),
@@ -157,6 +172,7 @@ export const api = {
     grade: (cid: string, sheetId: string, body: any) => put<any>(`${c(cid)}/answer-sheets/${sheetId}/grade`, body),
     annotate: (cid: string, sheetId: string, body: any) => post<any>(`${c(cid)}/answer-sheets/${sheetId}/annotations`, body),
     gradeQuestion: (cid: string, sheetId: string, qid: string, score: number, comment?: string) => put<any>(`${c(cid)}/answer-sheets/${sheetId}/answers/${qid}`, { score, comment }),
+    aiGrade: (cid: string, sheetId: string, body: any) => post<any>(`${c(cid)}/answer-sheets/${sheetId}/ai-grade`, body),
     deleteAnnotation: (cid: string, sheetId: string, aid: string) => del<any>(`${c(cid)}/answer-sheets/${sheetId}/annotations/${aid}`)
   },
   peer: {
@@ -170,6 +186,9 @@ export const api = {
     assignments: (cid: string) => get<{ items: any[]; total: number }>(`${c(cid)}/assignments`),
     get: (cid: string, aid: string, library = 'ALL') => get<any>(`${c(cid)}/assignments/${aid}/dedup`, { library }),
     recheck: (cid: string, assignmentId: string, library: string) => post<any>(`${c(cid)}/dedup/recheck`, { assignmentId, library }),
+    createAssignment: (cid: string, body: any) => post<any>(`${c(cid)}/assignments`, body),
+    detect: (cid: string, body: any) => post<any>(`${c(cid)}/dedup/detect`, body),
+    exportReport: (cid: string, rid: string) => get<any>(`${c(cid)}/dedup/reports/${rid}/export`),
     libraries: (cid: string) => get<any[]>(`${c(cid)}/dedup/libraries`)
   },
   analytics: {
@@ -194,6 +213,7 @@ export const api = {
     quizzes: (cid: string, lid: string, query?: Q) => get<any>(`${c(cid)}/research/literatures/${lid}/quizzes`, query),
     page: (cid: string, lid: string, pageNo: number) => get<any>(`${c(cid)}/research/literatures/${lid}/pages/${pageNo}`),
     search: (cid: string, lid: string, q: string) => get<any>(`${c(cid)}/research/literatures/${lid}/search`, { q }),
+    pdfInfo: (cid: string, lid: string) => get<any>(`${c(cid)}/research/literatures/${lid}/pdf-info`),
     translation: (cid: string, lid: string) => get<any>(`${c(cid)}/research/literatures/${lid}/translation`),
     chains: (cid: string) => get<StarChain[]>(`${c(cid)}/research/chains`),
     createChain: (cid: string, body: any) => post<StarChain>(`${c(cid)}/research/chains`, body),
@@ -214,6 +234,12 @@ export const api = {
     createJob: (cid: string, body: any) => post<Job>(`${c(cid)}/research/jobs`, body),
     retryJob: (cid: string, jid: string) => post<any>(`${c(cid)}/research/jobs/${jid}/retry`),
     cancelJob: (cid: string, jid: string) => post<any>(`${c(cid)}/research/jobs/${jid}/cancel`)
+  },
+  enrollment: {
+    list: (cid: string) => get<any>(`${c(cid)}/enrollments`),
+    join: (cid: string, body: any) => post<any>(`${c(cid)}/enrollments`, body),
+    saveCampaign: (cid: string, id: string, body: any) => put<any>(`${c(cid)}/enrollments/campaigns/${id}`, body),
+    export: (cid: string) => get<any>(`${c(cid)}/enrollments/export`)
   },
   admin: {
     demoStatus: () => get<any>('/admin/demo/status'),

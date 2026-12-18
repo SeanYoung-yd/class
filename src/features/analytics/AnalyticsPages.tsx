@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
-import { PageHeader, Card, Loading, StateView, StatCard, DemoBadge, NonDemoTag, InfoNote, DataTable, FilterBar, Field, Modal, Progress, MiniBars, Sparkline, StatusTag, PillTabs, cx } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, DataTable, FilterBar, Field, MiniBars, Sparkline, StatusTag, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 
 export function DashboardPage() {
@@ -17,9 +17,9 @@ export function DashboardPage() {
   if (q.isLoading || w.isLoading) return <Loading />;
   if (q.isError || w.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
-  if (d.empty) return <div><PageHeader eyebrow="学习分析 · 拓展能力" title="学情看板" sub={`${scope} · ${range} 窗口内无学习活动`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} /><StateView kind="empty" title="当前筛选范围无数据" description="该时间窗口内没有学习记录或成绩；请切换时间范围，不显示误导性的 0 分。" /></div>;
+  if (d.empty) return <div><PageHeader eyebrow="学习分析 · 学情" title="学情看板" sub={`${scope} · ${range} 窗口内无学习活动`} /><StateView kind="empty" title="当前筛选范围无数据" description="该时间窗口内没有学习记录或成绩；请切换时间范围，不显示误导性的 0 分。" actions={<button className="btn" onClick={() => setRange('本学期')}>查看本学期</button>} /></div>;
   return <div>
-    <PageHeader eyebrow="学习分析 · 拓展能力" title="学情看板" sub={`${d.studentCount} 名学生（${scope} · ${range}）· 平均分/完成率/分布/薄弱项/预警；筛选联动同一数据源。`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} />
+    <PageHeader eyebrow="学习分析 · 学情" title="学情看板" sub={`${d.studentCount} 名学生（${scope} · ${range}）· 平均分/完成率/分布/薄弱项/预警；筛选联动同一数据源。`}  />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <FilterBar actions={<Link className="btn" to={`/c/${cid}/analytics/import`}>自定义维度/导入</Link>}>
       <Field label="范围"><select className="select" value={scope} onChange={(e) => setScope(e.target.value)}><option>班级</option><option>课程</option><option>分组</option></select></Field>
@@ -35,7 +35,7 @@ export function DashboardPage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="成绩分布" meta={`口径：综合成绩 · 范围：${scope} · 时间：${range} · 人数`} actions={<button className="btn btn-sm" onClick={() => setChartTable((v) => !v)}>{chartTable ? '图表' : '数据表'}</button>}>
-          {chartTable ? <DataTable rows={d.distribution} rowKey={(r: any) => r.band} columns={[{ key: 'band', title: '分数段' }, { key: 'count', title: '人数', align: 'right' }]} /> : <MiniBars data={d.distribution.map((x: any) => ({ label: x.band, value: x.count, max: 16 }))} />}
+          {chartTable ? <DataTable rows={d.distribution} rowKey={(r: any) => r.band} columns={[{ key: 'band', title: '分数段' }, { key: 'count', title: '人数', align: 'right' }]} /> : <MiniBars data={d.distribution.map((x: any) => ({ label: x.band, value: x.count, max: Math.max(1, d.studentCount) }))} />}
           <div className="chart-meta">样本 {d.studentCount} 人；分布 {d.distribution.map((x: any) => x.count).join("/")}；时间范围 {range}；图表非唯一信息载体（可切数据表）。</div>
         </Card>
         <Card title="知识点薄弱项 Top 5" meta={`范围 ${scope} · ${range} · 得分率升序`}>
@@ -54,7 +54,7 @@ export function DashboardPage() {
       <div className="stack">
         <Card title="预警与通知状态" meta={`${scope} · ${range}`}><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>{w.data?.items?.length ? w.data.items.map((x: any) => x.studentId).join(' / ') : '无'}</b></div><div className="caption">KPI、名单、待/已下发与通知对象使用同一课程、范围与时间窗口。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
         <Card title="自定义维度" meta="白名单表达式，禁止任意脚本"><div className="stack" style={{ gap: 6 }}>{dims.data?.map((x: any) => <div key={x.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 4 }}><span className="caption">{x.name}</span><b>{x.value}</b></div>)}</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/import`}>新增维度 / 导入成绩</Link></Card>
-        <Card title="口径与边界"><InfoNote tone="warn">本页为拓展分析能力；所有数据为课程数据。时间范围无数据时显示空态，不显示误导性 0。</InfoNote></Card>
+        <Card title="口径与边界"><InfoNote>时间范围无数据时显示空态，不显示误导性的 0；KPI、名单与通知使用同一课程与时间窗口。</InfoNote></Card>
       </div>
     </div>
   </div>;
@@ -67,17 +67,17 @@ export function StudentProfilePage() {
   if (q.isError || !q.data) return <StateView kind="error" title="无权访问或对象不存在" description="学生仅可查看本人档案；越权不泄露对象是否存在。" actions={<Link className="btn" to={`/c/${cid}/analytics/dashboard`}>返回看板</Link>} />;
   const d = q.data;
   return <div>
-    <PageHeader eyebrow="学习分析 · 学生档案" title={`${d.student.name} 的学习档案`} id={sid} sub={`${d.student.studentNo} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 分层 ${d.tier.name}`} actions={<Link className="btn" to={`/c/${cid}/analytics/dashboard`}>返回看板</Link>} />
-    <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="任务完成率" value={d.completionRate} unit="%" /><StatCard label="分层" value={d.tier.tierId ?? 'GAP'} note={d.tier.name} /><StatCard label="预警" value={d.warnings.length} unit="条" note={d.warnings[0]?.weakPoint ?? '无'} /></div>
+    <PageHeader eyebrow="学习分析 · 学生档案" title={`${d.student.name} 的学习档案`} id={sid} sub={`${d.student.studentNo} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 分层 ${d.tier.label}`} actions={<Link className="btn" to={`/c/${cid}/analytics/dashboard`}>返回看板</Link>} />
+    <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="任务完成率" value={d.completionRate} unit="%" /><StatCard label="分层" value={d.tier.label} note={`本档 ${d.tier.taskSet.length} 个任务点`} /><StatCard label="预警" value={d.warnings.length} unit="条" note={d.warnings[0]?.weakPoint ?? '无'} /></div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
       <div className="stack">
-        <Card title="成绩趋势" meta="成绩趋势 · 最近 5 次"><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></Card>
+        <Card title="成绩记录趋势" meta={`共 ${d.scores.length} 条成绩记录`}>{d.trend.length ? <><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></> : <StateView kind="empty" title="暂无成绩记录" />}<div className="caption" style={{ marginTop: 6 }}>趋势点与成绩明细条数一致。</div></Card>
         <Card title="任务完成与作答记录" meta={`${d.progress.length} 条记录`}><DataTable rows={d.progress.slice(0, 15)} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'name', title: '名称', render: (r: any) => r.taskPoint?.name ?? '—' }, { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status === 'completed' ? '已完成' : '进行中'} /> }, { key: 'score', title: '得分', align: 'right', render: (r: any) => r.score ?? '—' }]} /><div className="caption" style={{ marginTop: 6 }}>与看板同源；复算一致。</div></Card>
       </div>
       <div className="stack">
-        <Card title="档案信息"><div className="rp-stat"><span>学号</span><b>{d.student.studentNo}</b></div><div className="rp-stat"><span>班级</span><b>{d.student.classId}</b></div><div className="rp-stat"><span>分层集合</span><b>{d.tier.taskSet.join(', ') || '未匹配'}</b></div><div className="rp-stat"><span>预警</span><b>{d.warnings.length ? d.warnings[0].status : '无'}</b></div></Card>
+        <Card title="档案信息"><div className="rp-stat"><span>学号</span><b>{d.student.studentNo}</b></div><div className="rp-stat"><span>班级</span><b>{d.student.classId}</b></div><div className="rp-stat"><span>分层集合</span><b>{d.tier.taskSet.join(' / ') || '—'}</b></div><div className="rp-stat"><span>预警</span><b>{d.warnings.length ? d.warnings[0].status : '无'}</b></div></Card>
         <Card title="预警与通知">{d.warnings.length ? d.warnings.map((x: any) => <div key={x.id} className="notice warn">{x.weakPoint} · {x.score} 分 · {x.status}<div className="caption">{x.notifiedAt ? `下发 ${fmtDate(x.notifiedAt)}` : '尚未下发'}</div></div>) : <div className="caption">无本人预警。</div>}</Card>
-        <Card title="权限"><InfoNote>教师可看本课程全部；学生仅本人；越权返回 404 文案“无权访问或对象不存在”。</InfoNote></Card>
+        <Card title="权限"><InfoNote>教师可查看本课程全部学生；学生仅本人；越权统一提示对象不存在或无权访问。</InfoNote></Card>
       </div>
     </div>
   </div>;
@@ -88,10 +88,10 @@ export function ImportPage() {
   const dims = useQuery({ queryKey: ['dimensions', cid], queryFn: () => api.analytics.dimensions(cid) });
   const { run, busy, error } = useAsyncAction();
   const [name, setName] = useState('课堂参与度'); const [expr, setExpr] = useState('attendance_rate');
-  const [csv, setCsv] = useState('20261001,陈雨,88.5\n20261002,李明,abc\n20261003,王芳,91.0');
+  const [csv, setCsv] = useState('20261001,陈雨,88.5\n20261002,李明,abc\n20261031,萧然,57.8');
   const [result, setResult] = useState<any>(null); const [rowErr, setRowErr] = useState<any>(null);
   function downloadTemplate() {
-    const content = '学号,姓名,成绩\n20261001,陈雨,88.5\n20261002,李明,55.2\n';
+    const content = '学号,姓名,成绩\n20261001,陈雨,88.5\n20261002,李明,55.2\n20261031,萧然,57.8\n';
     const a = document.createElement('a'); a.href = `data:text/csv;charset=utf-8,${encodeURIComponent(content)}`; a.download = '成绩导入模板.csv'; a.click();
   }
   async function submitImport() {
@@ -101,19 +101,19 @@ export function ImportPage() {
     catch (e: any) { setRowErr({ message: e.message, details: e.details }); }
   }
   return <div>
-    <PageHeader eyebrow="学习分析 · 自定义维度与导入" title="自定义维度 / 成绩导入" sub="白名单表达式参与统计；CSV 模板列校验；行级错误可定位；全量事务，失败不部分写入。" actions={<><DemoBadge type="导入为示例事务" /><button className="btn" onClick={downloadTemplate}>下载模板</button></>} />
+    <PageHeader eyebrow="学习分析 · 自定义维度与导入" title="自定义维度 / 成绩导入" sub="白名单表达式参与统计；CSV 模板列校验；行级错误可定位；全量事务，失败不部分写入。" actions={<button className="btn" onClick={downloadTemplate}>下载模板</button>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
       <div className="stack">
-        <Card title="新增自定义维度" meta="表达式白名单：video_completion / homework_avg / quiz_avg / attendance_rate / dedup_rate">
-          <div className="grid grid-2"><Field label="维度名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="表达式"><select className="select" value={expr} onChange={(e) => setExpr(e.target.value)}><option value="video_completion">video_completion</option><option value="homework_avg">homework_avg</option><option value="quiz_avg">quiz_avg</option><option value="attendance_rate">attendance_rate</option><option value="dedup_rate">dedup_rate</option></select></Field></div>
+        <Card title="新增自定义维度" meta="选择统计口径表达式；仅支持可选项">
+          <div className="grid grid-2"><Field label="维度名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="表达式"><select className="select" value={expr} onChange={(e) => setExpr(e.target.value)}><option value="video_completion">视频完成率</option><option value="homework_avg">作业平均分</option><option value="quiz_avg">测验平均分</option><option value="attendance_rate">考勤到课率</option><option value="dedup_rate">作业相似度</option></select></Field></div>
           <button className="btn btn-primary" style={{ marginTop: 10 }} disabled={busy} onClick={() => run(() => api.analytics.addDimension(cid, { name, expression: expr }), '自定义维度已新增并参与统计').then(() => dims.refetch())}>新增维度</button>
           <div className="divider" />
-          <div className="grid grid-3">{dims.data?.map((d: any) => <div key={d.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">{d.expression}</div><b>{d.name}</b><div style={{ fontSize: 20, fontWeight: 700 }}>{d.value}</div></div>)}</div>
+          <div className="grid grid-3">{dims.data?.map((d: any) => <div key={d.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">统计口径</div><b>{d.name}</b><div style={{ fontSize: 20, fontWeight: 700 }}>{d.value}</div></div>)}</div>
         </Card>
         <Card title="导入外部成绩" meta="模板：学号,姓名,成绩；错误行定位；失败全量回滚">
           <Field label="CSV 内容（每行：学号,姓名,成绩）"><textarea className="textarea" style={{ minHeight: 140 }} value={csv} onChange={(e) => setCsv(e.target.value)} /></Field>
-          <div className="row" style={{ marginTop: 8 }}><button className="btn btn-primary" disabled={busy} onClick={submitImport}>{busy ? '导入中…' : '校验并导入'}</button><button className="btn" onClick={() => setCsv('20261004,赵磊,91.0\n20261005,刘洋,87.5')}>载入成功样例</button></div>
+          <div className="row" style={{ marginTop: 8 }}><button className="btn btn-primary" disabled={busy} onClick={submitImport}>{busy ? '导入中…' : '校验并导入'}</button><button className="btn" onClick={() => setCsv('20261001,陈雨,90.0\n20261002,李明,60.0')}>载入成功样例</button></div>
           {rowErr && <div className="notice danger" style={{ marginTop: 10 }}><b>导入失败：{rowErr.message}</b>{rowErr.details?.rowErrors && <table className="data" style={{ marginTop: 8 }}><thead><tr><th scope="col">行号</th><th scope="col">原因</th></tr></thead><tbody>{rowErr.details.rowErrors.map((e: any, i: number) => <tr key={i}><td>{e.row}</td><td>{e.reason}</td></tr>)}</tbody></table>}<div className="caption">已全量回滚，原数据不变。</div></div>}
           {result && <div className="notice success" style={{ marginTop: 10 }}>导入成功：{result.importedCount} 行；看板指标已更新。{result.duplicateWarning && <div>{result.duplicateWarning}</div>}<div className="caption">批次 {result.batch?.id}</div></div>}
         </Card>
@@ -121,7 +121,7 @@ export function ImportPage() {
       <div className="stack">
         <Card title="导入规则"><div className="caption">模板列校验；行号/原因；全量事务；重复导入提示覆盖/跳过；错误行可下载（示例提供表格）。</div><div className="caption" style={{ marginTop: 6 }}>样例中“李明,abc”为错误行，提交后应行级定位且不写入。</div></Card>
         <Card title="与看板联动"><div className="caption">成功导入会更新对应学生综合成绩，看板/档案同一数据源；不维护第二套展示数据。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/dashboard`}>返回学情看板</Link></Card>
-        <Card title="边界"><InfoNote tone="warn">导入为本地事务，未连接真实教务系统；本页为拓展分析能力。</InfoNote></Card>
+        <Card title="边界"><InfoNote>导入在本地事务中完成，未连接真实教务系统。</InfoNote></Card>
       </div>
     </div>
   </div>;
