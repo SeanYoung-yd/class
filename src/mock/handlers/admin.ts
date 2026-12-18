@@ -22,7 +22,7 @@ export const adminRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/admin/score-sheet', handler: (ctx) => {
     requireTeacher(ctx); const db = getDb(); const saved = (db.meta as any).scoreSheet ?? { scores: {}, reviewer: '', signedAt: null, deviceChecked: false };
-    return ok({ sheet: SCORE_SHEET, capability: CAPABILITY, saved, total: 16, durationLimit: '25:00', demoSplit: '模块完整 3 + 功能完整 6 + 操作与运行 7', devices: ['演示笔记本（本机）','备用浏览器 Chrome/Edge','投屏/扩展屏','离线静态包','可选的摄像头/麦克风'] });
+    return ok({ sheet: SCORE_SHEET, capability: CAPABILITY, saved, total: 16, durationLimit: '25:00', demoSplit: '模块完整 3 + 功能完整 6 + 操作与运行 7', devices: ['示例笔记本（本机）','备用浏览器 Chrome/Edge','投屏/扩展屏','离线静态包','可选的摄像头/麦克风'] });
   }},
   { method: 'POST', pattern: '/admin/score-sheet/sign', handler: (ctx) => {
     requireTeacher(ctx); const next = { scores: ctx.body?.scores ?? {}, reviewer: String(ctx.body?.reviewer ?? ''), signedAt: new Date().toISOString(), deviceChecked: !!ctx.body?.deviceChecked, note: '评分表签名为本地记录，不代表采购人验收结论' };
@@ -39,11 +39,11 @@ export const adminRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/admin/integration', handler: (ctx) => {
     requireTeacher(ctx); const db = getDb();
-    return ok({ sso: { mode: 'mock', status: '本地 Mock', mappedUsers: 3, note: '未接入真实 IdP；SSO 不可用时可使用本地账号' }, academic: { status: (db.meta as any).academicSync?.status ?? '待联调', lastAt: (db.meta as any).academicSync?.lastAt ?? null, jobId: 'SYNC-001', conflicts: 1, note: '教务同步为 Mock，未执行真实联调' }, fallback: '本地账号 / 保留上次成功快照' });
+    return ok({ sso: { mode: 'mock', status: '本地数据', mappedUsers: 3, note: '未接入真实 IdP；SSO 不可用时可使用本地账号' }, academic: { status: (db.meta as any).academicSync?.status ?? '待联调', lastAt: (db.meta as any).academicSync?.lastAt ?? null, jobId: 'SYNC-001', conflicts: 1, note: '教务同步为 本地，未执行真实联调' }, fallback: '本地账号 / 保留上次成功快照' });
   }},
   { method: 'POST', pattern: '/admin/integration/academic-sync', handler: (ctx) => {
     requireMaintenance(ctx); const next = { status: 'succeeded', lastAt: new Date().toISOString(), mode: 'mock' };
-    patchMeta({ academicSync: next }); return ok({ ...next, jobId: 'SYNC-001', synced: 40, conflicts: 1, note: '演示同步完成；未连接真实教务系统' });
+    patchMeta({ academicSync: next }); return ok({ ...next, jobId: 'SYNC-001', synced: 40, conflicts: 1, note: '同步完成；未连接真实教务系统' });
   }},
   { method: 'GET', pattern: '/admin/asset-specs', handler: (ctx) => {
     requireTeacher(ctx); const db = getDb();
@@ -54,7 +54,7 @@ export const adminRoutes: Route[] = [
     return ok({ settings: (db.meta as any).demoSettings ?? { aiMode: 'cached', recognition: 'simulated', capture: 'preset', academicSearch: 'local', sso: 'mock', maintenance: true, audit: true }, maintenance: ctx.session?.role === 'maintenance', counts: counts() });
   }},
   { method: 'PUT', pattern: '/admin/demo/settings', handler: (ctx) => {
-    requireTeacher(ctx); patchMeta({ demoSettings: ctx.body }); return ok({ settings: ctx.body, note: '仅本地演示设置，不改变真实服务配置' });
+    requireTeacher(ctx); patchMeta({ demoSettings: ctx.body }); return ok({ settings: ctx.body, note: '仅本地平台设置，不改变真实服务配置' });
   }},
   { method: 'GET', pattern: '/admin/audit', handler: (ctx) => { requireTeacher(ctx); return ok(paginate(getAudit(), ctx.query)); }},
   { method: 'GET', pattern: '/admin/demo/export', handler: (ctx) => { requireTeacher(ctx); return ok({ fileName: 'demo-store.json', note: '导出不含密码/令牌；由前端触发下载' }); }},

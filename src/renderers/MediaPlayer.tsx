@@ -22,7 +22,7 @@ export function MediaPlayer({ durationSec, title, startSec = 0, endSec, onTime, 
     ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.arc(W * 0.7, H * 0.36, 64, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(W * 0.7, H * 0.36, 42, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#D6E4F2'; ctx.font = '600 15px sans-serif'; ctx.fillText(title, 18, 26);
-    ctx.fillStyle = '#8FB0CF'; ctx.font = '10px sans-serif'; ctx.fillText('演示占位媒体 · Canvas 模拟播放器 · 非真实视频文件', 18, 42);
+    ctx.fillStyle = '#8FB0CF'; ctx.font = '10px sans-serif'; ctx.fillText('占位媒体 · Canvas 模拟播放器 · 非真实视频文件', 18, 42);
     ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '11px sans-serif'; ctx.fillText(`画面帧 ${Math.floor(t / 2)} · ${fmt(t)} / ${fmt(durationSec)}`, 18, H - 40);
     // progress
     ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(18, H - 24, W - 36, 6);
@@ -31,7 +31,7 @@ export function MediaPlayer({ durationSec, title, startSec = 0, endSec, onTime, 
     ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'; ctx.fillText(`片段 ${fmt(startSec)}–${fmt(limit)}`, W - 18, H - 40); ctx.textAlign = 'left';
   }
   return <div className="canvas-wrap">
-    <div className="canvas-note">演示占位媒体</div>
+    <div className="canvas-note">占位媒体</div>
     <canvas ref={ref} width={960} height={420} style={{ width: '100%', height: 'auto', aspectRatio: '16/7' }} role="img" aria-label={`${title} 模拟播放器`} />
     <div style={{ padding: 12, background: '#fff', borderTop: '1px solid var(--color-border)' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -41,7 +41,7 @@ export function MediaPlayer({ durationSec, title, startSec = 0, endSec, onTime, 
           <button className="btn btn-sm" onClick={() => setSubtitleOn((v) => !v)} aria-pressed={subtitleOn}>字幕 {subtitleOn ? '开' : '关'}</button>
           <button className="btn btn-sm" onClick={() => setMuted((v) => !v)} aria-pressed={muted}>{muted ? '静音' : '取消静音'}</button>
         </div>
-        <div className="row"><DemoBadge type={microcourse ? '微课占位' : '演示占位媒体'} /><span className="caption">播放速度：演示 8×</span></div>
+        <div className="row"><DemoBadge type={microcourse ? '微课占位' : '占位媒体'} /><span className="caption">播放速度：8×</span></div>
       </div>
       <label className="sr-only" htmlFor={`seek-${title}`}>播放进度</label>
       <input id={`seek-${title}`} className="range" type="range" min={startSec} max={durationSec} step={1} value={Math.min(time, durationSec)} onChange={(e) => { setTime(Number(e.target.value)); setPlaying(false); }} style={{ marginTop: 8 }} />

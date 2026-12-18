@@ -45,7 +45,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     } catch (e) {
       if (e instanceof MockError) return { error: e.toJSON() };
       const err = e as Error;
-      return { error: { status: 500, code: 'INTERNAL_ERROR', message: err.message || '演示数据层异常', traceId: `mock-${Date.now().toString(36)}` } };
+      return { error: { status: 500, code: 'INTERNAL_ERROR', message: err.message || '课程数据层异常', traceId: `mock-${Date.now().toString(36)}` } };
     }
   }
   return { error: { status: 404, code: 'NOT_FOUND', message: `接口不存在：${method} ${path}`, traceId: `mock-${Date.now().toString(36)}` } };

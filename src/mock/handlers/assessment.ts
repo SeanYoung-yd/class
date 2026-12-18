@@ -86,7 +86,7 @@ export const assessmentRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/exams/:eid/events', handler: (ctx) => {
     const { db, session, cid } = courseOf(ctx); if (session.role !== 'student' && !ctx.body?.simulate) throw new MockError(403, 'PREVIEW_READONLY', '教师预览不产生考试记录'); const e = courseObject(db.exams, ctx.params.eid, cid, '考试不存在');
-    const ev = { id: `PE-${Date.now().toString(36)}`, examId: e.id, studentId: String(ctx.body?.studentId ?? ctx.session?.studentId ?? 'STU-01'), type: String(ctx.body?.type ?? '切屏'), at: new Date().toISOString(), detail: String(ctx.body?.detail ?? '演示事件'), source: 'simulated' };
+    const ev = { id: `PE-${Date.now().toString(36)}`, examId: e.id, studentId: String(ctx.body?.studentId ?? ctx.session?.studentId ?? 'STU-01'), type: String(ctx.body?.type ?? '切屏'), at: new Date().toISOString(), detail: String(ctx.body?.detail ?? '事件'), source: 'simulated' };
     createItem('proctorEvents', ev, { actor: ctx.session?.userId ?? 'unknown', action: '监控事件', detail: ev.type });
     return ok(ev);
   }},

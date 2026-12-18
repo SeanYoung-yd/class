@@ -5,8 +5,8 @@ export const CAPABILITY = {
   modules: 15,
   demoScore: 16,
   split: [3, 6, 7] as [number, number, number],
-  label: '14 项现场演示能力 + 学情看板 1 项非演示能力（共 15 个功能模块）',
-  shortLabel: '14 项现场演示 + 1 项非演示',
+  label: '14 项核心能力 + 学情看板 1 项拓展能力（共 15 个功能模块）',
+  shortLabel: '14 项核心能力 + 1 项拓展',
   demoItems: [
     '知识图谱', '岗位能力图谱', '任务与闯关', '课程虚拟展厅', '课程知识库', '富媒体课程制作',
     '视频任务点虚拟剪辑', '3D 模型与知识热点', '课堂与考勤', 'AI 实践空间', '组卷与阅卷',

@@ -16,7 +16,7 @@ export function CompetencyPage() {
   if (q.isError || !q.data) return <StateView kind="error" />;
   const c = q.data.counts; const isStudent = user?.role === 'student';
   return <div>
-    <PageHeader eyebrow="课程设计 · ● 演示项 02" title="岗位能力图谱" sub="五层结构：岗位群 → 岗位 → 项目 → 任务 → 任务点；教师/学生点击同一对象进入不同模式。" actions={<><DemoBadge type="演示数据" /><span className="tag blue">{isStudent ? '学习态' : '建设态'}</span></>} />
+    <PageHeader eyebrow="课程设计 · 岗位能力图谱" title="岗位能力图谱" sub="五层结构：岗位群 → 岗位 → 项目 → 任务 → 任务点；教师/学生点击同一对象进入不同模式。" actions={<><DemoBadge type="课程数据" /><span className="tag blue">{isStudent ? '学习态' : '建设态'}</span></>} />
     <div className="grid grid-5" style={{ marginBottom: 14 }}>
       <StatCard label="岗位群 / 岗位" value={`${c.jobGroups} / ${c.jobs}`} note="侦查岗位群 · 刑事侦查员" accent />
       <StatCard label="项目" value={c.projects} note="现场勘查 / 侦查措施 / 讯问证据" />
@@ -165,7 +165,7 @@ export function TaskPointPage() {
           {locked ? <StateView kind="locked" description={locked.notice} /> : !learning ? <StateView kind="empty" title="未绑定学习内容" description="请联系教师绑定资源后再学习。" /> : <>
             {learning.kind === 'video' && <div className="stack">
               <div style={{ background: '#0F233A', color: '#D6E4F2', borderRadius: 8, padding: 18 }}>
-                <div className="between"><b>{learning.title}</b><span className="tag blue">演示播放器</span></div>
+                <div className="between"><b>{learning.title}</b><span className="tag blue">教学播放器</span></div>
                 <div style={{ marginTop: 10, height: 8, background: 'rgba(255,255,255,.18)', borderRadius: 4 }}><div style={{ width: `${Math.min(100, (watchedSec / Math.max(1, learning.durationSec)) * 100)}%`, height: '100%', background: '#C9A227', borderRadius: 4 }} /></div>
                 <div className="between" style={{ marginTop: 6, fontSize: 11.5 }}><span>{formatClock(watchedSec)} / {formatClock(learning.durationSec)}</span><span>需观看 ≥ {formatClock(learning.requireWatchSec)}</span></div>
               </div>
@@ -191,8 +191,8 @@ export function TaskPointPage() {
             </div>}
             {learning.kind === 'homework' && <div className="stack">
               <div className="notice">作业要求：{learning.prompt}</div>
-              <Field label={`提交内容（至少 ${learning.requireChars} 字）`}><textarea className="textarea" style={{ minHeight: 140 }} value={submission} onChange={(e) => setSubmission(e.target.value)} placeholder="请结合课堂内容提交作业正文（演示评分，不真实提交到外部系统）" /></Field>
-              <div className="caption">已输入 {submission.trim().length} 字；提交后按完整度生成演示分数。</div>
+              <Field label={`提交内容（至少 ${learning.requireChars} 字）`}><textarea className="textarea" style={{ minHeight: 140 }} value={submission} onChange={(e) => setSubmission(e.target.value)} placeholder="请结合课堂内容提交作业正文（模拟评分，不真实提交到外部系统）" /></Field>
+              <div className="caption">已输入 {submission.trim().length} 字；提交后按完整度生成分数。</div>
             </div>}
           </>}
         </Card>}
@@ -239,7 +239,7 @@ export function TaskPointPage() {
             <div className="notice" style={{ marginTop: 10 }}>教师预览学生学习态不写记录；请使用 STU-01/STU-02 完成学习。</div>
           </>}
         </Card>
-        <Card title="演示落点"><div className="caption">AC-14 学生落点 / AC-47 节点反查 / AC-48 资源规则绑定 / AC-49 完成→成绩→看板。锁定不返回学习内容。</div><div className="btn-row" style={{ marginTop: 8 }}><Link className="btn" to={`/c/${cid}/student/tasks`}>学生任务列表</Link></div></Card>
+        <Card title="能力落点"><div className="caption">AC-14 学生落点 / AC-47 节点反查 / AC-48 资源规则绑定 / AC-49 完成→成绩→看板。锁定不返回学习内容。</div><div className="btn-row" style={{ marginTop: 8 }}><Link className="btn" to={`/c/${cid}/student/tasks`}>学生任务列表</Link></div></Card>
       </div>
     </div>
   </div>;

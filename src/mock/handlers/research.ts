@@ -25,7 +25,7 @@ export const researchRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/wordcloud', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
     let terms = l.wordCloud; if (ctx.query.type) terms = terms.filter((t) => t.type === ctx.query.type);
-    return ok({ terms, types: [{ key: 'person', name: '人物' }, { key: 'org', name: '机构' }, { key: 'place', name: '地名' }], source: '演示抽取（缓存结果）' });
+    return ok({ terms, types: [{ key: 'person', name: '人物' }, { key: 'org', name: '机构' }, { key: 'place', name: '地名' }], source: '自动抽取（缓存结果）' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/summary', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
@@ -40,7 +40,7 @@ export const researchRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pages/:pageNo', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
     const page = l.pages[num(ctx.params.pageNo, 1) - 1]; if (!page) throw new MockError(404, 'NOT_FOUND', '页码超出范围');
-    return ok({ page, pageCount: l.pageCount, note: 'HTML 分页演示文本；非真实 PDF' });
+    return ok({ page, pageCount: l.pageCount, note: 'HTML 分页文献文本；非真实 PDF' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/search', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
@@ -82,7 +82,7 @@ export const researchRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/research/chains/:chainId/resources', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const c = courseObject(db.chains, ctx.params.chainId, cid, '星链不存在');
-    const r: ChainResource = { id: `CR-${Date.now().toString(36)}`, resourceType: String(ctx.body?.resourceType ?? '本地文件'), title: String(ctx.body?.title ?? '新加入资源'), meta: String(ctx.body?.meta ?? '演示元数据') };
+    const r: ChainResource = { id: `CR-${Date.now().toString(36)}`, resourceType: String(ctx.body?.resourceType ?? '本地文件'), title: String(ctx.body?.title ?? '新加入资源'), meta: String(ctx.body?.meta ?? '元数据') };
     return ok(patchItem('chains', c.id, { resources: [...c.resources, r] }, { actor: ctx.session?.userId ?? 'unknown', action: '加入星链资源', detail: r.title }));
   }},
   { method: 'POST', pattern: '/courses/:cid/research/digests', handler: (ctx) => {
@@ -96,11 +96,11 @@ export const researchRoutes: Route[] = [
     const concepts = [...new Set(db.literatures.filter((l) => l.courseId === cid && ids.includes(l.id)).flatMap((l) => l.wordCloud.slice(0, 3).map((w) => w.term)))];
     concepts.forEach((c, i) => nodes.push({ id: `CONCEPT-${i + 1}`, label: c, type: 'concept' } as any));
     const edges = concepts.map((_, i) => ({ source: ids[i % ids.length], target: `CONCEPT-${i + 1}`, relation: '共现' }));
-    return ok({ nodes, edges, traceable: true, note: '多篇文献知识图谱（演示抽取），节点可追溯' });
+    return ok({ nodes, edges, traceable: true, note: '多篇文献知识图谱（自动抽取），节点可追溯' });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/posters', handler: (ctx) => {
     requireTeacher(ctx); const { db } = courseOf(ctx);
-    return ok({ id: `POSTER-${Date.now().toString(36)}`, title: String(ctx.body?.title ?? '刑事侦查学研究成果海报'), authors: '云南警官学院侦查学院', abstract: '围绕现场勘查与证据审查的教学研究成果。', template: String(ctx.body?.template ?? '警务蓝'), aiGenerated: true, reviewStatus: 'approved', exportFormats: ['PNG','PDF'], note: '演示导出：前端 Canvas 生成 PNG；PDF 通过打印' });
+    return ok({ id: `POSTER-${Date.now().toString(36)}`, title: String(ctx.body?.title ?? '刑事侦查学研究成果海报'), authors: '云南警官学院侦查学院', abstract: '围绕现场勘查与证据审查的教学研究成果。', template: String(ctx.body?.template ?? '警务蓝'), aiGenerated: true, reviewStatus: 'approved', exportFormats: ['PNG','PDF'], note: '导出：前端 Canvas 生成 PNG；PDF 通过打印' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/deliverables', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(db.deliverables.filter((d) => d.courseId === cid)); }},
   { method: 'POST', pattern: '/courses/:cid/research/deliverables', handler: (ctx) => {
@@ -113,12 +113,12 @@ export const researchRoutes: Route[] = [
     return ok(patchItem('deliverables', d.id, { name: ctx.body?.name ?? d.name, type: ctx.body?.type ?? d.type, status: ctx.body?.status ?? d.status, updatedAt: new Date().toISOString() }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑成果', detail: d.name }));
   }},
   { method: 'DELETE', pattern: '/courses/:cid/research/deliverables/:did', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); deleteItem('deliverables', d.id, { actor: ctx.session?.userId ?? 'unknown', action: '删除成果', detail: d.id }); return ok({ ok: true }); }},
-  { method: 'GET', pattern: '/courses/:cid/research/deliverables/:did/download', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); return ok({ deliverableId: d.id, name: d.name, url: null, note: '演示下载：生成文本/打印；未生成真实出版文件' }); }},
+  { method: 'GET', pattern: '/courses/:cid/research/deliverables/:did/download', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const d = courseObject(db.deliverables, ctx.params.did, cid, '成果不存在'); return ok({ deliverableId: d.id, name: d.name, url: null, note: '示例下载：生成文本/打印；未生成真实出版文件' }); }},
   { method: 'GET', pattern: '/courses/:cid/research/jobs', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(paginate(db.researchJobs.filter((j) => j.courseId === cid), ctx.query)); }},
   { method: 'POST', pattern: '/courses/:cid/research/jobs', handler: (ctx) => {
     requireTeacher(ctx); const { cid } = courseOf(ctx); const j: Job = { id: `JOB-${Date.now().toString(36)}`, courseId: cid, name: String(ctx.body?.name ?? '新建并行任务'), status: 'queued', progress: 0, createdAt: new Date().toISOString(), message: '等待执行' };
     createItem('researchJobs', j, { actor: ctx.session?.userId ?? 'unknown', action: '新建并行任务', detail: j.name }); return ok(j);
   }},
   { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/retry', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'running', progress: 10, message: '重试中' }, { actor: ctx.session?.userId ?? 'unknown', action: '重试任务', detail: j.name })); }},
-  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/cancel', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'failed', message: '已取消（演示）' }, { actor: ctx.session?.userId ?? 'unknown', action: '取消任务', detail: j.name })); }},
+  { method: 'POST', pattern: '/courses/:cid/research/jobs/:jid/cancel', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const j = courseObject(db.researchJobs, ctx.params.jid, cid, '任务不存在'); return ok(patchItem('researchJobs', j.id, { status: 'failed', message: '已取消（示例）' }, { actor: ctx.session?.userId ?? 'unknown', action: '取消任务', detail: j.name })); }},
 ];

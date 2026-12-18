@@ -136,7 +136,7 @@ export function AppRoutes() {
         <Route path="/c/:cid/student/grades" element={<P roles={TS}><StudentGradesPage /></P>} />
         <Route path="/c/:cid/student/exams/:eid" element={<P roles={TS}><StudentExamPage /></P>} />
         <Route path="/c/:cid/student/practice" element={<P roles={TS}><StudentPracticePage /></P>} />
-        <Route path="/c/:cid/admin/demo-reset" element={<P roles={T}><DemoResetPage /></P>} />
+        <Route path="/c/:cid/admin/data-reset" element={<P roles={T}><DemoResetPage /></P>} />
         <Route path="/admin" element={<Navigate to="/admin/compliance" replace />} />
         <Route path="/admin/compliance" element={<P roles={T}><CompliancePage /></P>} />
         <Route path="/admin/tender-response" element={<P roles={T}><TenderResponsePage /></P>} />
@@ -144,7 +144,7 @@ export function AppRoutes() {
         <Route path="/admin/ai-review" element={<P roles={T}><AiReviewPage /></P>} />
         <Route path="/admin/integration" element={<P roles={T}><IntegrationPage /></P>} />
         <Route path="/admin/asset-spec" element={<P roles={T}><AssetSpecPage /></P>} />
-        <Route path="/demo/settings" element={<P roles={T}><DemoSettingsPage /></P>} />
+        <Route path="/settings" element={<P roles={T}><DemoSettingsPage /></P>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

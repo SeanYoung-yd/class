@@ -29,7 +29,7 @@ function learningFor(db: ReturnType<typeof getDb>, tp: TaskPoint) {
     const doc = db.documents.find((d) => d.id === tp.resourceId) ?? db.documents[0];
     const start = (Number(tp.id.split('-')[1]) * 2) % Math.max(1, (doc?.chunks.length ?? 1) - 2);
     const pages = (doc?.chunks ?? []).slice(start, start + 3).map((c) => ({ chunkId: c.id, title: c.title, content: c.content, page: c.pageStart }));
-    return { kind: 'doc', documentId: doc?.id ?? null, documentName: doc?.name ?? '演示文档', pages, requirePages: pages.length };
+    return { kind: 'doc', documentId: doc?.id ?? null, documentName: doc?.name ?? '课程文档', pages, requirePages: pages.length };
   }
   if (tp.type === 'quiz') {
     const items = quizQuestionsFor(db, tp).map((q) => ({ questionId: q.id, stem: q.stem, type: q.type, options: q.options }));
@@ -68,7 +68,7 @@ export const designRoutes: Route[] = [
     const id = newGraphId(source === 'ai' ? 'G-AI' : source === 'import' ? 'G-IMP' : 'G-CH');
     const graph: Graph = { id, courseId: cid, name: ctx.body?.name || (source === 'ai' ? 'AI 生成图谱（缓存结果）' : source === 'import' ? '导入图谱' : '章节转化图谱'), source, sourceKpId: null, nodes: base.nodes.map((n) => ({ ...n })), edges: base.edges.map((e) => ({ ...e })), form: 'tree', version: 1, updatedAt: new Date().toISOString(), aiGenerated: source === 'ai', reviewStatus: source === 'ai' ? 'pending' : undefined };
     createItem('graphs', graph, { actor: ctx.session?.userId ?? 'unknown', action: '新建图谱', detail: graph.name });
-    return ok({ graph, summary: graphSummary(graph), notice: source === 'ai' ? '已使用缓存结果（AI 演示）' : source === 'import' ? '导入成功，无半成品' : '章节转化成功，已关联资源' });
+    return ok({ graph, summary: graphSummary(graph), notice: source === 'ai' ? '已使用缓存结果（AI 示例）' : source === 'import' ? '导入成功，无半成品' : '章节转化成功，已关联资源' });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/import', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const base = db.graphs[0];
@@ -317,12 +317,12 @@ export const designRoutes: Route[] = [
     const { db, cid, course } = courseOf(ctx);
     // 门户按 courseId 分桶：只读当前课程自己的门户，未保存时使用当前课程默认简介。
     const bucket = ((db.meta as any).portals ?? {}) as Record<string, any>;
-    const p = bucket[cid] ?? { intro: course.description, images: 3, promo: '1 段片花（演示占位）', published: true, embedded: true, updatedAt: db.meta.demoNow };
+    const p = bucket[cid] ?? { intro: course.description, images: 3, promo: '1 段片花（占位）', published: true, embedded: true, updatedAt: db.meta.demoNow };
     return ok({ ...p, course, boards: db.boards.filter((b) => b.courseId === cid).length, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/portal', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    const next = { intro: String(ctx.body?.intro ?? '').slice(0, 600), images: num(ctx.body?.images, 3), promo: String(ctx.body?.promo ?? '1 段片花（演示占位）'), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: new Date().toISOString() };
+    const next = { intro: String(ctx.body?.intro ?? '').slice(0, 600), images: num(ctx.body?.images, 3), promo: String(ctx.body?.promo ?? '1 段片花（占位）'), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: new Date().toISOString() };
     // 只替换当前课程桶，其他课程门户原样保留；不存在主课/课程壳之间的门户同步。
     const portals = { ...(((db.meta as any).portals ?? {}) as Record<string, unknown>), [cid]: next };
     patchMeta({ portals }); return ok({ ...next, boards: db.boards.filter((b) => b.courseId === cid).length });
@@ -341,7 +341,7 @@ export const designRoutes: Route[] = [
     return ok(patchItem('boards', b.id, { ...ctx.body, id: b.id, courseId: b.courseId }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑展板', detail: b.title }));
   }},
   { method: 'DELETE', pattern: '/courses/:cid/exhibition/boards/:bid', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const b = courseObject(db.boards, ctx.params.bid, cid, '展板不存在'); deleteItem('boards', b.id, { actor: ctx.session?.userId ?? 'unknown', action: '删除展板', detail: b.id }); return ok({ ok: true, remaining: db.boards.filter((x) => x.courseId === cid).length }); }},
-  { method: 'POST', pattern: '/courses/:cid/exhibition/events', handler: () => ok({ accepted: true, note: '本地演示事件，未上报外部' }) },
+  { method: 'POST', pattern: '/courses/:cid/exhibition/events', handler: () => ok({ accepted: true, note: '本地事件，未上报外部' }) },
   { method: 'GET', pattern: '/courses/:cid/benchmarks', handler: (ctx) => { const { db } = courseOf(ctx); return ok(db.benchmarks); }},
 ];
 

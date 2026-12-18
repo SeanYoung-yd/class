@@ -11,13 +11,13 @@ export function LiteratureListPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="AI 科研助手 · ● 演示项 13" title="文献阅读" sub="2 篇文献（中文 18 页 / 英文 16 页）；默认问题、词云定位、章节摘要、脑图/Markdown、章节试题、全文检索。" actions={<><DemoBadge type="演示文本 · 非真实 PDF" /><span className="tag blue">AI 缓存结果</span></>} />
+    <PageHeader eyebrow="AI 科研助手 · 文献阅读" title="文献阅读" sub="2 篇文献（中文 18 页 / 英文 16 页）；默认问题、词云定位、章节摘要、脑图/Markdown、章节试题、全文检索。" actions={<><DemoBadge type="文献文本 · 非真实 PDF" /><span className="tag blue">AI 缓存结果</span></>} />
     <div className="grid grid-2">{q.data?.map((l: any) => <Card key={l.id} title={l.title} meta={`${l.id} · ${l.language === 'zh' ? '中文' : '英文'} · ${l.pageCount} 页 · ${l.category}`} actions={<span className="tag green">{l.status}</span>}>
       <div className="grid grid-3" style={{ gap: 8 }}><div><div className="caption">作者</div><b style={{ fontSize: 12 }}>{l.authors}</b></div><div><div className="caption">页数</div><b>{l.pageCount}</b></div><div><div className="caption">语言</div><b>{l.language === 'zh' ? '中文' : '英文'}</b></div></div>
       <div className="row" style={{ marginTop: 8 }}><AiBadge source="cached" /><ReviewBadge status={l.reviewStatus} /></div>
       <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn btn-primary" to={`/c/${cid}/research/literature/${l.id}`}>打开阅读</Link><span className="caption">≤20 页</span></div>
     </Card>)}</div>
-    <div style={{ marginTop: 12 }}><InfoNote>文献为自制结构化文本（演示文本），非真实版权 PDF；解析失败可重试/转文本；无文本层提示 OCR 不可用。</InfoNote></div>
+    <div style={{ marginTop: 12 }}><InfoNote>文献为自制结构化文本（文献文本），非真实版权 PDF；解析失败可重试/转文本；无文本层提示 OCR 不可用。</InfoNote></div>
   </div>;
 }
 
@@ -36,7 +36,7 @@ export function LiteratureReaderPage() {
   async function ask(text = question) { const r = await run(() => api.research.ask(cid, lid, text), '已生成带页码依据的回答'); if (r) setAnswer(r); }
   async function search() { if (!searchQ.trim()) return; const r = await api.research.search(cid, lid, searchQ); setSearchRes(r.results); }
   return <div>
-    <PageHeader eyebrow="AI 科研助手 · 文献阅读" title={d.title} id={lid} sub={`${d.authors} · ${d.language === 'zh' ? '中文' : '英文'} · ${d.pageCount} 页 · 演示文本（非真实 PDF）`} actions={<><DemoBadge type="演示文本" /><AiBadge source="cached" /><ReviewBadge status={d.reviewStatus} /><Link className="btn" to={`/c/${cid}/research/literature`}>返回列表</Link></>} />
+    <PageHeader eyebrow="AI 科研助手 · 文献阅读" title={d.title} id={lid} sub={`${d.authors} · ${d.language === 'zh' ? '中文' : '英文'} · ${d.pageCount} 页 · 文献文本（非真实 PDF）`} actions={<><DemoBadge type="文献文本" /><AiBadge source="cached" /><ReviewBadge status={d.reviewStatus} /><Link className="btn" to={`/c/${cid}/research/literature`}>返回列表</Link></>} />
     <div className="reader-layout">
       <aside className="reader-toc">
         <Card title="目录" meta={`${d.pageCount} 页`}><div style={{ maxHeight: 560, overflowY: 'auto' }}>{d.pages.map((p: any) => <button key={p.pageNo} className={cx('toc-item', page === p.pageNo && 'active')} onClick={() => setPage(p.pageNo)}>{p.pageNo}. {p.title.replace(/^第 \d+ 页 · /, '')}</button>)}</div></Card>
@@ -46,7 +46,7 @@ export function LiteratureReaderPage() {
         <div className="between"><div className="caption">{pageData?.title}</div><span className="tag">第 {page} / {d.pageCount} 页</span></div>
         <h2 style={{ margin: '10px 0 14px' }}>{pageData?.title}</h2>
         {pageData?.paragraphs.map((p: string, i: number) => <p key={i}>{p}</p>)}
-        <div className="row" style={{ marginTop: 16 }}><button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</button><span className="caption">{page} / {d.pageCount}</span><button className="btn" disabled={page >= d.pageCount} onClick={() => setPage(page + 1)}>下一页</button><span className="caption">页码定位 · 演示文本</span></div>
+        <div className="row" style={{ marginTop: 16 }}><button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</button><span className="caption">{page} / {d.pageCount}</span><button className="btn" disabled={page >= d.pageCount} onClick={() => setPage(page + 1)}>下一页</button><span className="caption">页码定位 · 文献文本</span></div>
         <div className="divider" />
         <div className="caption">引用页码：{d.pages[Math.min(d.pages.length - 1, page - 1)]?.pageNo}；本页为结构化文本，非 OCR/PDF 原文。</div>
       </main>
@@ -61,7 +61,7 @@ export function LiteratureReaderPage() {
             {answer && <div style={{ marginTop: 10 }}><div className="notice">{answer.answer}</div>{answer.table && <DataTable rows={answer.table} columns={Object.keys(answer.table[0] ?? {}).map((k) => ({ key: k, title: k }))} />}<div className="caption" style={{ marginTop: 4 }}>依据页码：{answer.citations?.[0]?.page}；{answer.noEvidence ? '未找到直接依据（谨慎归纳）' : '命中原文'}</div><div className="row" style={{ marginTop: 4 }}><AiBadge source="cached" /><ReviewBadge status="pending" /></div></div>}
           </div>}
           {tool === 'word' && <div>
-            <div className="caption">三类词云：人物 / 机构 / 地名 · 演示抽取</div>
+            <div className="caption">三类词云：人物 / 机构 / 地名 · 自动抽取</div>
             <div className="wordcloud">{d.wordCloud.map((w: any) => <button key={w.term} className={cx('word', w.type)} style={{ fontSize: 10 + Math.min(12, w.count / 2) }} onClick={() => setTerm(w)}>{w.term}</button>)}</div>
             {term && <div className="notice" style={{ marginTop: 8 }}><b>{term.term}</b> · {term.type === 'person' ? '人物' : term.type === 'org' ? '机构' : '地名'}<div>出现 {term.count} 次 · 页码 {term.pages.join(', ')}</div><div className="caption">原文：{term.context}</div><button className="btn btn-sm" style={{ marginTop: 6 }} onClick={() => setPage(term.pages[0])}>跳转页码</button></div>}
           </div>}

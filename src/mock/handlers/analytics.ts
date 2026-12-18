@@ -9,7 +9,7 @@ export const analyticsRoutes: Route[] = [
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const scope = String(ctx.query.scope ?? '班级'); const range = String(ctx.query.range ?? '本学期');
     const data = overview(db, scope, range, cid);
-    return ok({ ...data, threshold: Number((db.meta as any).warningThreshold ?? 60), nonDemo: true, capabilityNote: '学情看板为非演示能力，不计入 14 项/16 分' });
+    return ok({ ...data, threshold: Number((db.meta as any).warningThreshold ?? 60), nonDemo: true, capabilityNote: '学情看板为拓展分析能力' });
   }},
   { method: 'GET', pattern: '/courses/:cid/analytics/weak-points', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); return ok(overview(db, '班级', '本学期', cid).weakPoints); }},
   { method: 'GET', pattern: '/courses/:cid/analytics/warnings', handler: (ctx) => {

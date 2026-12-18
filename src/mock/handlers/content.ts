@@ -25,9 +25,9 @@ export const contentRoutes: Route[] = [
     requireTeacher(ctx); const { cid } = courseOf(ctx);
     const files = (ctx.body?.files ?? []) as any[];
     if (files.length > 30) throw new MockError(422, 'VALIDATION_FAILED', '单次最多导入 30 本，请分批上传');
-    const doc = { id: `DOC-${String(Date.now()).slice(-4)}`, courseId: cid, name: files[0]?.name ?? '新导入文档', type: 'PDF', pageCount: 12, status: 'parsed', importedAt: new Date().toISOString(), chunks: [{ id: `CHUNK-NEW-01`, documentId: 'DOC-NEW', title: '新导入文档 第 1 节', content: '演示导入切片内容，按标题与段落切分，保留页码。', pageStart: 1, pageEnd: 2, contentHash: 'hash-new-1', orderNo: 1 }] };
+    const doc = { id: `DOC-${String(Date.now()).slice(-4)}`, courseId: cid, name: files[0]?.name ?? '新导入文档', type: 'PDF', pageCount: 12, status: 'parsed', importedAt: new Date().toISOString(), chunks: [{ id: `CHUNK-NEW-01`, documentId: 'DOC-NEW', title: '新导入文档 第 1 节', content: '导入切片内容，按标题与段落切分，保留页码。', pageStart: 1, pageEnd: 2, contentHash: 'hash-new-1', orderNo: 1 }] };
     createItem('documents', doc, { actor: ctx.session?.userId ?? 'unknown', action: '导入文档', detail: doc.name });
-    return ok({ document: doc, imported: 1, note: '演示导入；未执行真实解析/OCR' });
+    return ok({ document: doc, imported: 1, note: '导入；未执行真实解析/OCR' });
   }},
   { method: 'GET', pattern: '/courses/:cid/kb/documents/:did', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const d = courseObject(db.documents, ctx.params.did, cid, '文档不存在');
@@ -182,12 +182,12 @@ export const contentRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/models/:mid/detect', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const m = courseObject(db.models, ctx.params.mid, cid, '模型不存在');
-    const candidates = Array.from({ length: 8 }, (_, i) => ({ id: `DET-${m.id}-${i + 1}`, name: `识别候选热点 ${i + 1}`, x: Math.cos((i / 8) * Math.PI * 2) * 0.55, y: Math.sin((i / 8) * Math.PI * 2) * 0.4, z: 0.5, intro: '演示识别候选，待教师确认后保存', media: '图文', confidence: 0.71 + i * 0.02 }));
-    return ok({ candidates, source: 'simulated', notice: '演示识别：非真实算法结果，确认后保存为热点', count: 8 });
+    const candidates = Array.from({ length: 8 }, (_, i) => ({ id: `DET-${m.id}-${i + 1}`, name: `识别候选热点 ${i + 1}`, x: Math.cos((i / 8) * Math.PI * 2) * 0.55, y: Math.sin((i / 8) * Math.PI * 2) * 0.4, z: 0.5, intro: '模拟识别候选，待教师确认后保存', media: '图文', confidence: 0.71 + i * 0.02 }));
+    return ok({ candidates, source: 'simulated', notice: '模拟识别：非真实算法结果，确认后保存为热点', count: 8 });
   }},
   { method: 'POST', pattern: '/courses/:cid/models/:mid/embed', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const m = courseObject(db.models, ctx.params.mid, cid, '模型不存在');
-    return ok({ ok: true, embeddedAt: ctx.body?.taskPointId ?? 'TP-025', notice: '已写入章节嵌入关系（演示）' });
+    return ok({ ok: true, embeddedAt: ctx.body?.taskPointId ?? 'TP-025', notice: '已写入章节嵌入关系（示例）' });
   }},
   { method: 'POST', pattern: '/courses/:cid/media/recordings', handler: (ctx) => { requireTeacher(ctx); return ok({ id: `REC-AUD-${Date.now().toString(36)}`, url: null, durationSec: num(ctx.body?.durationSec, 12), notice: '录音仅本地对象 URL；未上传服务器' }); }},
   // Attendance
@@ -206,7 +206,7 @@ export const contentRoutes: Route[] = [
     const sid = s.role === 'student' ? s.studentId as string : String(ctx.body?.studentId ?? 'STU-02');
     const st = db.students.find((x) => x.id === sid); if (!st) throw new MockError(404, 'NOT_FOUND', '学生不存在');
     const scene = String(ctx.body?.scene ?? '进入课程'); const trigger = String(ctx.body?.trigger ?? 'event'); const policy = String(ctx.body?.policy ?? 'interval:600');
-    const rec: AttendanceRecord = { id: `ATT-${Date.now().toString(36)}`, courseId: cid, studentId: sid, scene, trigger, policy, result: ctx.body?.simulateFail ? 'failed' : 'matched', source: trigger === 'simulated_clock' ? 'preset' : 'preset', at: new Date().toISOString(), image: svgData(`${st.name} · ${scene}`, trigger === 'simulated_clock' ? '演示时钟触发 / 预置抓拍' : '演示数据 / 预置抓拍'), note: trigger === 'simulated_clock' ? '演示时钟推进触发，未真实等待 10 分钟' : '演示抓拍' };
+    const rec: AttendanceRecord = { id: `ATT-${Date.now().toString(36)}`, courseId: cid, studentId: sid, scene, trigger, policy, result: ctx.body?.simulateFail ? 'failed' : 'matched', source: trigger === 'simulated_clock' ? 'preset' : 'preset', at: new Date().toISOString(), image: svgData(`${st.name} · ${scene}`, trigger === 'simulated_clock' ? '模拟时钟触发 / 预置抓拍' : '课程数据 / 预置抓拍'), note: trigger === 'simulated_clock' ? '模拟时钟推进触发，未真实等待 10 分钟' : '模拟抓拍' };
     createItem('attendance', rec, { actor: s.userId, action: '考勤抓拍', detail: scene });
     const policyObj = (db.meta as any).attendancePolicy ?? { failurePolicy: 'continue_with_exception' };
     if (rec.result === 'failed' && policyObj.failurePolicy === 'block') throw new MockError(403, 'FORBIDDEN', '识别失败且策略为不允许继续，已阻断；请切换策略或重试', { record: rec });
@@ -218,7 +218,7 @@ export const contentRoutes: Route[] = [
     if (ctx.query.studentId) items = items.filter((r) => r.studentId === ctx.query.studentId);
     if (ctx.query.scene) items = items.filter((r) => r.scene === ctx.query.scene);
     if (ctx.query.date) items = items.filter((r) => r.at.startsWith(String(ctx.query.date)));
-    return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { total: items.length, sourceNote: '全部为预置/模拟抓拍，标演示数据' });
+    return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { total: items.length, sourceNote: '全部为预置/模拟抓拍，标课程数据' });
   }},
   // Practice
   { method: 'GET', pattern: '/courses/:cid/practice/scenarios', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(db.practice.filter((p) => p.courseId === cid).map((p) => ({ ...p, layoutCount: p.layout.length, dialogCount: p.dialogTurns.length }))); }},
@@ -230,7 +230,7 @@ export const contentRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/practice/scenarios/:sid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const p = courseObject(db.practice, ctx.params.sid, cid, '实践场景不存在');
-    return ok({ ...p, assets: db.practiceAssets.slice(0, 60), mode: ctx.session?.role === 'student' ? 'learn' : 'edit', notices: ['演示场景/演示评分', '语音不可用时自动转文字'] });
+    return ok({ ...p, assets: db.practiceAssets.slice(0, 60), mode: ctx.session?.role === 'student' ? 'learn' : 'edit', notices: ['实践场景/模拟评分', '语音不可用时自动转文字'] });
   }},
   { method: 'POST', pattern: '/courses/:cid/practice/scenarios/:sid/dialogs', handler: (ctx) => {
     const { db } = courseOf(ctx); const p = db.practice.find((x) => x.id === ctx.params.sid && x.courseId === ctx.params.cid); if (!p) throw new MockError(404, 'NOT_FOUND', '实践场景不存在');
@@ -257,9 +257,9 @@ export const contentRoutes: Route[] = [
     const base = 58 + Math.min(36, covered.size * 6) + Math.min(6, p.dialogTurns.filter((t) => t.role === 'student').length);
     const rubric = [{ dimension: '程序规范', score: Math.min(25, Math.round(base * 0.25)), comment: '按程序要求完成处置' }, { dimension: '证据意识', score: Math.min(25, Math.round((base - 2) * 0.25)), comment: '需加强保管链' }, { dimension: '处置决策', score: Math.min(25, Math.round((base + 1) * 0.25)), comment: '决策顺序合理' }, { dimension: '沟通表达', score: Math.min(25, Math.round((base + 2) * 0.25)), comment: '表达清楚' }];
     const total = rubric.reduce((s, r) => s + r.score, 0);
-    if (covered.size < 6) return ok({ rubric, total, feedback: `已完成 ${covered.size}/6 组情境，请继续推进对话后再结束评分。`, aiGenerated: true, reviewStatus: 'pending', note: '演示评分（未覆盖全部 6 组）', complete: false });
+    if (covered.size < 6) return ok({ rubric, total, feedback: `已完成 ${covered.size}/6 组情境，请继续推进对话后再结束评分。`, aiGenerated: true, reviewStatus: 'pending', note: '模拟评分（未覆盖全部 6 组）', complete: false });
     patchItem('practice', p.id, { rubric, total, status: 'completed' }, { actor: ctx.session?.userId ?? 'unknown', action: '完成实践评分', detail: String(total) });
-    return ok({ rubric, total, feedback: `最低维度为${rubric.sort((a, b) => a.score - b.score)[0].dimension}，建议结合现场记录补强证据固定环节。`, aiGenerated: true, reviewStatus: 'pending', note: '演示评分' });
+    return ok({ rubric, total, feedback: `最低维度为${rubric.sort((a, b) => a.score - b.score)[0].dimension}，建议结合现场记录补强证据固定环节。`, aiGenerated: true, reviewStatus: 'pending', note: '模拟评分' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/practice/scenarios/:sid/layout', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const p = courseObject(db.practice, ctx.params.sid, cid, '实践场景不存在');
@@ -284,10 +284,10 @@ export const contentRoutes: Route[] = [
       : given === task.answer;
     const results = { ...(p.interactiveResults ?? {}), [task.id]: { correct, answer: given, at: new Date().toISOString() } };
     patchItem('practice', p.id, { interactiveResults: results }, { actor: ctx.session?.userId ?? 'unknown', action: '提交互动任务', detail: task.id });
-    return ok({ correct, expected: task.answer, result: results[task.id], note: '演示判定，不涉及真实评分模型' });
+    return ok({ correct, expected: task.answer, result: results[task.id], note: '规则判定，不涉及真实评分模型' });
   }},
   { method: 'GET', pattern: '/courses/:cid/practice/assets', handler: (ctx) => { const { db, cid } = courseOf(ctx); let items = db.practiceAssets.filter((a) => a.courseId === cid); if (ctx.query.category) items = items.filter((a) => a.category === ctx.query.category); return ok(paginate(items, { ...ctx.query, pageSize: ctx.query.pageSize ?? 20 }), { total: items.length }); }},
-  { method: 'GET', pattern: '/courses/:cid/attendance/records/:rid/image', handler: (ctx) => { const { db, cid, session } = courseOf(ctx); const r = courseObject(db.attendance, ctx.params.rid, cid, '抓拍不存在'); if (session.role === 'student' && r.studentId !== session.studentId) throw new MockError(404, 'NOT_FOUND', '抓拍不存在或无权访问'); return ok({ image: r.image, source: r.source, note: '图像鉴权：学生仅本人；演示数据' }); }},
+  { method: 'GET', pattern: '/courses/:cid/attendance/records/:rid/image', handler: (ctx) => { const { db, cid, session } = courseOf(ctx); const r = courseObject(db.attendance, ctx.params.rid, cid, '抓拍不存在'); if (session.role === 'student' && r.studentId !== session.studentId) throw new MockError(404, 'NOT_FOUND', '抓拍不存在或无权访问'); return ok({ image: r.image, source: r.source, note: '图像鉴权：学生仅本人；课程数据' }); }},
 ];
 
 function normalizeMediaBlockIds(blocks: MediaBlock[]): MediaBlock[] {

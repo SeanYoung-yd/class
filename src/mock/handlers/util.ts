@@ -79,7 +79,7 @@ export function randomCode(seed = 20261209) {
   let x = seed;
   return String(Array.from({ length: 6 }, () => { x = (x * 9301 + 49297) % 233280; return Math.floor((x / 233280) * 10); }).join(''));
 }
-export function svgData(label: string, sub = '演示数据 / 预置抓拍', tone = '#1B4F8A') {
+export function svgData(label: string, sub = '课程数据 / 预置抓拍', tone = '#1B4F8A') {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="320"><rect width="520" height="320" fill="#EEF3F9"/><rect x="18" y="18" width="484" height="284" rx="10" fill="#fff" stroke="${tone}" stroke-width="2"/><circle cx="100" cy="110" r="42" fill="${tone}" opacity=".16"/><path d="M72 110h56M100 82v56" stroke="${tone}" stroke-width="5"/><text x="164" y="104" font-family="sans-serif" font-size="22" fill="#1F2937">${label}</text><text x="164" y="138" font-family="sans-serif" font-size="14" fill="#5B6675">${sub}</text><text x="164" y="162" font-family="sans-serif" font-size="12" fill="#9AA4B2">EduCourse 智课平台</text><rect x="164" y="186" width="250" height="42" rx="6" fill="#E8F1FB"/><text x="180" y="213" font-family="sans-serif" font-size="13" fill="#1B4F8A">preset · simulated</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }

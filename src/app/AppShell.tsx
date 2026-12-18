@@ -49,7 +49,7 @@ export function AppShell() {
   useEffect(() => {
     setPanelOpen(false);
     const label = moduleLabel(loc.pathname);
-    const moduleName = label !== '课程' ? label : (current.module?.name ?? '课程');
+    const moduleName = current.module?.name ?? (label !== '课程' ? label : '课程');
     document.title = `${moduleName} · ${current.workspace?.name ?? '课程'} · ${BRAND}`;
     const main = document.getElementById('main-content');
     if (main) main.focus({ preventScroll: true });
@@ -90,7 +90,7 @@ export function AppShell() {
     const segs = activePath.split('/').filter(Boolean);
     const last = segs[segs.length - 1] ?? '';
     if (current.module && last && last !== current.module.key && !/^\d+$/.test(last)) {
-      if (/^(TP|PROJ|TASK|G|DOC|LIT|CHAIN|SHEET|EXAM|PAPER|MODEL|BRD|STU|FLOW)-/.test(last) || last.length > 8) return last;
+      if (/^(TP|PROJ|TASK|G|DOC|LIT|CHAIN|SHEET|EXAM|PAPER|MODEL|BRD|STU|FLOW)-/.test(last)) return last;
     }
     return null;
   })();
@@ -112,7 +112,7 @@ export function AppShell() {
       <aside className={cx('sidebar', mobileNavOpen && 'mobile-open')} aria-label="工作区导航">
         <div className="brand">
           <div className="brand-mark">EC</div>
-          <div><div className="brand-name">EduCourse</div><div className="brand-sub">智课平台 · 演示系统</div></div>
+          <div><div className="brand-name">EduCourse</div><div className="brand-sub">智课平台</div></div>
         </div>
         <div className="sidebar-scroll">
           <nav aria-label="五工作区与 AI 科研助手">
@@ -127,7 +127,7 @@ export function AppShell() {
                   </button>
                   {open && <div className="nav-modules">
                     {w.modules.map((m) => <NavLink key={m.key} to={m.path} className={({ isActive: a }) => cx('nav-module', (a || activePath.startsWith(m.path + '/')) && 'active')} end={false}>
-                      <span>{m.name}</span>{m.nonDemo ? <span className="nav-tag">非演示</span> : null}
+                      <span>{m.name}</span>{m.nonDemo ? <span className="nav-tag">拓展</span> : null}
                     </NavLink>)}
                   </div>}
                 </div>
@@ -135,10 +135,10 @@ export function AppShell() {
             })}
           </nav>
           <div style={{ marginTop: 14, padding: '0 8px' }}>
-            <div className="rp-note" style={{ color: '#8DA7C3', fontSize: 10.5 }}>{CAPABILITY.demo} 项现场演示 + 学情看板 1 项非演示</div>
+            <div className="rp-note" style={{ color: '#8DA7C3', fontSize: 10.5 }}>{CAPABILITY.demo} 项核心能力 + 学情看板 1 项拓展</div>
           </div>
         </div>
-        <div className="sidebar-foot">EduCourse 智课平台<br />演示数据 · 本地 Mock · 非生产环境</div>
+        <div className="sidebar-foot">EduCourse 智课平台<br />课程数据 · 本地存储</div>
       </aside>
       {mobileNavOpen && <button className="sidebar-mask" aria-label="关闭导航菜单" onClick={() => setMobileNavOpen(false)} />}
 
@@ -159,7 +159,7 @@ export function AppShell() {
           </nav>
         </div>
         <div className="topbar-right">
-          <span className="sync-state" title="本地 Mock 数据通过 BroadcastChannel 同步"><span className="sync-dot" />{syncState}</span>
+          <span className="sync-state" title="课程数据通过 BroadcastChannel 同步"><span className="sync-dot" />{syncState}</span>
           <button className="btn btn-sm" aria-label="打开辅助面板" onClick={() => setPanelOpen((v) => !v)}>辅助面板</button>
           <div className="user-chip">
             <div className="avatar" aria-hidden="true">{user?.name?.slice(0, 1) ?? '?'}</div>
@@ -170,7 +170,7 @@ export function AppShell() {
       </header>
 
       {previewMode && <div className="notice warn no-print" style={{ position: 'fixed', top: 56, left: 0, right: 0, zIndex: 30, borderRadius: 0 }} role="status">预览（不产生记录）：教师正在查看学生学习态；所有写接口将拒绝并标注 PREVIEW_READONLY。</div>}
-      {offline && <div className="notice warn no-print" style={{ position: 'fixed', top: 56, left: 0, right: 0, zIndex: 30, borderRadius: 0 }} role="status">离线模式：本地页面与 Mock 数据继续可用；外部 AI/检索/SSO 将降级并标注。</div>}
+      {offline && <div className="notice warn no-print" style={{ position: 'fixed', top: 56, left: 0, right: 0, zIndex: 30, borderRadius: 0 }} role="status">离线模式：本地页面与课程数据继续可用；外部 AI/检索/SSO 将降级并标注。</div>}
 
       <div className={cx('workarea', !current.module && 'no-right')}>
         <div className="main-col">
@@ -179,7 +179,7 @@ export function AppShell() {
           </main>
           <footer className="context-footer">
             <span>当前课程 · {courseName} · {current.workspace?.name ?? '公共'} · {current.module?.name ?? moduleLabel(loc.pathname)}</span>
-            <span>14 项现场演示 + 学情看板 1 项非演示 · Mock 数据</span>
+            <span>14 项核心能力 + 学情看板 1 项拓展 · 课程数据</span>
           </footer>
         </div>
         {current.module && <aside className={cx('right-panel', panelOpen && 'open')} aria-label="辅助面板">
@@ -203,7 +203,7 @@ function fallbackNav(cid: string, pathname: string): { workspace: NavWorkspace |
   if (pathname.includes('/research/outputs')) return { workspace: { key: 'research', name: 'AI 科研助手', modules: [] }, module: mk('chains', '成果与海报', pathname) };
   if (pathname.includes('/research/jobs')) return { workspace: { key: 'research', name: 'AI 科研助手', modules: [] }, module: mk('chains', '并行任务', pathname) };
   if (pathname.includes('/student/')) return { workspace: { key: 'student', name: '学生端', modules: [] }, module: mk('student', label, pathname) };
-  if (pathname.startsWith('/admin') || pathname.startsWith('/demo') || pathname.includes('/admin/')) return { workspace: { key: 'admin', name: '后台', modules: [] }, module: mk('admin', label, pathname) };
+  if (pathname.startsWith('/admin') || pathname.startsWith('/settings') || pathname.includes('/admin/')) return { workspace: { key: 'admin', name: '后台', modules: [] }, module: mk('admin', label, pathname) };
   return { workspace: null, module: null };
 }
 
@@ -214,12 +214,12 @@ function ModulePanel({ module, workspace, counts, courseName, role }: { module: 
       <div className="rp-stat"><span>课程</span><b>{courseName}</b></div>
       <div className="rp-stat"><span>工作区</span><b>{workspace?.name}</b></div>
       <div className="rp-stat"><span>模块</span><b>{module.name}</b></div>
-      {module.nonDemo ? <div style={{ marginTop: 6 }}><NonDemoTag /></div> : <div style={{ marginTop: 6 }}><DemoBadge type="● 现场演示" /></div>}
+      {module.nonDemo ? <div style={{ marginTop: 6 }}><NonDemoTag /></div> : <div style={{ marginTop: 6 }}><DemoBadge type="● 功能核验" /></div>}
     </div>
     {role === 'student' && module.key === 'dashboard' ? <div className="rp-section"><h3>模块统计</h3><p className="rp-note">学生账号不展示班级看板指标；请使用“学生端 → 我的成绩”查看本人数据。</p></div> : <PanelStats moduleKey={module.key} counts={counts} />}
     <div className="rp-section">
       <h3>口径与状态</h3>
-      <p className="rp-note">数据来自浏览器内 Mock 层；页面标识“演示数据/等效呈现/未校验”处不代表真实采集或生产指标。</p>
+      <p className="rp-note">数据来自浏览器内数据层；页面标识“等效呈现/未校验”处不代表真实采集或生产指标。</p>
       <p className="rp-note" style={{ marginTop: 6 }}>状态：本地同步可用；无外链/CDN；刷新与 Hash 深链可用。</p>
     </div>
   </>;
@@ -240,7 +240,7 @@ function PanelStats({ moduleKey, counts }: { moduleKey: string; counts: any }) {
     questions: [['题库', counts.questions ?? 200], ['知识点', '5'], ['题型', '3'], ['单选/多选/判断', '100/50/50']],
     papers: [['套数', '3'], ['题量', '20'], ['20% 差异', '4/16/32'], ['不可达', '1%/2%/3%']],
     dedup: [['作业', '3'], ['库', '5'], ['逐句高亮', '支持'], ['无命中', '0.0%']],
-    dashboard: [['学生', counts.students ?? 40], ['预警', '2'], ['平均分', '76.4'], ['完成率', '78.5%'], ['标注', '非演示']],
+    dashboard: [['学生', counts.students ?? 40], ['预警', '2'], ['平均分', '76.4'], ['完成率', '78.5%'], ['标注', '拓展']],
     literature: [['文献', '2'], ['中文/英文', '18 / 16 页'], ['词云', '3 类'], ['AI 标识', '有']],
     chains: [['星链', '4'], ['团队/个人', '2 / 2'], ['加入方式', '4'], ['成果', '3']]
   };

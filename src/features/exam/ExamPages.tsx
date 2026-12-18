@@ -21,7 +21,7 @@ export function QuestionsPage() {
     ? '0 题 · 0 个知识点（本课程题库为空；不读取其他课程题目）'
     : `${stats?.total ?? 0} 题 · ${stats?.kpCount ?? 0} 个知识点；单选 ${stats?.byType?.single ?? 0} / 多选 ${stats?.byType?.multiple ?? 0} / 判断 ${stats?.byType?.judge ?? 0}；题干指纹唯一。`;
   return <div>
-    <PageHeader eyebrow="考核评价 · ● 演示项 11" title="题库" sub={sub} actions={<DemoBadge type="演示题库" />} />
+    <PageHeader eyebrow="考核评价 · 题库" title="题库" sub={sub} actions={<DemoBadge type="题库" />} />
     <div className="grid grid-4" style={{ marginBottom: 12 }}>
       <StatCard label="总题量" value={stats?.total ?? 0} unit="题" accent />
       <StatCard label="覆盖知识点" value={stats?.kpCount ?? 0} unit="个" note="不是图谱知识点总数 64" />
@@ -142,14 +142,14 @@ export function ExamMonitorPage() {
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
   return <div>
-    <PageHeader eyebrow="考核评价 · 考试监控" title={d.name} id={eid} sub={`${fmtDate(d.startAt)} — ${fmtDate(d.endAt)} · ${d.durationMin} 分钟 · IP 白名单 + 考试码 + 抓拍/切屏/人脸事件`} actions={<><DemoBadge type="演示抓拍/模拟识别" /><button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.assessment.addEvent(cid, eid, { type: '切屏', detail: '手动触发：演示切屏事件', simulate: true }), '已记录切屏事件'); if (r) q.refetch(); }}>模拟切屏事件</button></>} />
+    <PageHeader eyebrow="考核评价 · 考试监控" title={d.name} id={eid} sub={`${fmtDate(d.startAt)} — ${fmtDate(d.endAt)} · ${d.durationMin} 分钟 · IP 白名单 + 考试码 + 抓拍/切屏/人脸事件`} actions={<><DemoBadge type="模拟抓拍/模拟识别" /><button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.assessment.addEvent(cid, eid, { type: '切屏', detail: '手动触发：示例切屏事件', simulate: true }), '已记录切屏事件'); if (r) q.refetch(); }}>模拟切屏事件</button></>} />
     {startMsg && <div className={cx('notice', startMsg.ok ? 'success' : 'danger')} style={{ marginBottom: 12 }}>{startMsg.ok ? 'IP 与考试码校验通过，允许开考。' : `开考被拦截：${startMsg.message}`}</div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="事件时间线" meta={`${d.events?.length ?? 0} 条 · 抓拍/切屏/人脸/开考`}>
           <div className="timeline">{d.events?.map((ev: any) => <div className="timeline-item" key={ev.id}><div className="t-head"><span>{ev.type}</span><span className="caption">{fmtDate(ev.at)}</span></div><div className="t-body">{ev.studentId} · {ev.detail} · 来源 {ev.source}</div></div>)}</div>
         </Card>
-        <Card title="答卷与考生" meta="3 名演示考生；可进入阅卷">
+        <Card title="答卷与考生" meta="3 名考生；可进入阅卷">
           <DataTable rows={[{ id: 'STU-01', name: '陈雨', status: '进行中', ip: '10.24.8.36', switches: 1 }, { id: 'STU-02', name: '李明', status: '进行中', ip: '10.24.8.37', switches: 2 }, { id: 'STU-03', name: '王芳', status: '已提交', ip: '10.24.8.38', switches: 0 }]} rowKey={(r: any) => r.id} columns={[{ key: 'id', title: '学生 ID' }, { key: 'name', title: '姓名' }, { key: 'status', title: '状态', render: (r: any) => <span className={cx('tag', r.status === '已提交' ? 'green' : 'blue')}>{r.status}</span> }, { key: 'ip', title: '来源 IP' }, { key: 'switches', title: '切屏', align: 'right' }]} />
         </Card>
       </div>
@@ -180,7 +180,7 @@ export function GradingListPage() {
   const activeQid = qid || questionIds[0] || '';
   const questionMeta = rows[0]?.answers?.find((a: any) => a.questionId === activeQid)?.question;
   return <div>
-    <PageHeader eyebrow="考核评价 · 阅卷" title="阅卷列表" sub="3 份手写答卷；按人/按题两种视图共享同一题级 Grade；图片批注归一化坐标。" actions={<><DemoBadge type="演示答卷" /><PillTabs value={view} onChange={setView} items={[{ key: 'person', label: '按人' }, { key: 'question', label: '按题' }]} /></>} />
+    <PageHeader eyebrow="考核评价 · 阅卷" title="阅卷列表" sub="3 份手写答卷；按人/按题两种视图共享同一题级 Grade；图片批注归一化坐标。" actions={<><DemoBadge type="答卷" /><PillTabs value={view} onChange={setView} items={[{ key: 'person', label: '按人' }, { key: 'question', label: '按题' }]} /></>} />
     {view === 'person' ? <Card title="按人阅卷" meta="待阅/已阅；点击进入单份阅卷">
       <DataTable rows={rows} rowKey={(r: any) => r.id} columns={[
         { key: 'id', title: '答卷 ID', render: (r: any) => <Link className="mono" to={`/c/${cid}/assessment/grading/${r.id}`}>{r.id}</Link> },
@@ -246,7 +246,7 @@ export function GradingSheetPage() {
         </Card>
         <Card title="答卷图与批注" meta="点击图片添加批注；坐标归一化">
           <div className="annotation-stage" onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); const x = (e.clientX - rect.left) / rect.width; const y = (e.clientY - rect.top) / rect.height; setClick({ x, y }); setAnn((a) => ({ ...a, x, y })); }}>
-            <img src={d.image} alt={`${d.studentName} 手写答卷（演示合成图）`} style={{ width: '100%', display: 'block' }} />
+            <img src={d.image} alt={`${d.studentName} 手写答卷（合成示意图）`} style={{ width: '100%', display: 'block' }} />
             {d.annotations.map((a: any) => <div key={a.id} className="annotation-box" style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%`, borderColor: a.color }} title={`${a.note}${a.questionId ? `（${a.questionId}）` : ''}`}><span style={{ background: a.color }}>{a.note}</span></div>)}
           </div>
           <div className="row" style={{ marginTop: 8 }}><input className="input" style={{ flex: 1 }} placeholder="批注备注" value={ann.note} onChange={(e) => setAnn((a) => ({ ...a, note: e.target.value }))} /><input className="input" style={{ width: 56 }} type="color" value={ann.color} onChange={(e) => setAnn((a) => ({ ...a, color: e.target.value }))} /><button className="btn" disabled={busy || !ann.note || !selectedQid} onClick={async () => { const r = await run(() => api.grading.annotate(cid, sheetId, { ...ann, questionId: selectedQid }), '批注已保存'); if (r) { setAnn((a) => ({ ...a, note: '' })); q.refetch(); } }}>添加批注</button></div>
@@ -263,7 +263,7 @@ export function GradingSheetPage() {
           <button className="btn" style={{ width: '100%', marginTop: 8 }} disabled={busy} onClick={() => run(() => api.grading.grade(cid, sheetId, { score: Number(d.score ?? 0), comment }), '评语已保存')}>保存评语</button>
           <div className="caption" style={{ marginTop: 8 }}>整卷分数只由题级得分合计，不提供第二套手填总分；保存后状态为已阅。</div>
         </Card>
-        <Card title="图片与异常"><div className="caption">答卷为 SVG 合成演示图；图片失败可重试；409 显示差异。</div><DemoBadge type="演示答卷" /></Card>
+        <Card title="图片与异常"><div className="caption">答卷为 SVG 合成示意图；图片失败可重试；409 显示差异。</div><DemoBadge type="答卷" /></Card>
       </div>
     </div>
   </div>;
@@ -280,7 +280,7 @@ export function PeerPage() {
   if (weightsQ.isError || listQ.isError) return <StateView kind="error" />;
   const sum = w.teacherWeight + w.studentWeight + w.participationWeight;
   return <div>
-    <PageHeader eyebrow="考核评价 · 互评" title="生生互评与权重" sub="最终成绩 = T×wT + S×wS + P×wP；三项权重合计 100%；非 100% 保存禁用；参与率可见。" actions={<DemoBadge type="演示互评" />} />
+    <PageHeader eyebrow="考核评价 · 互评" title="生生互评与权重" sub="最终成绩 = T×wT + S×wS + P×wP；三项权重合计 100%；非 100% 保存禁用；参与率可见。" actions={<DemoBadge type="互评" />} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <Card title="互评任务与结果" meta="参与率=已提交/应评；结果可追溯">
         <DataTable rows={listQ.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
