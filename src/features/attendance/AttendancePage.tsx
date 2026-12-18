@@ -5,7 +5,7 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, Toggle, DataTable, StatCard, FilterBar, Modal, cx, useToast, FileDropzone } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { cameraErrorMessage, captureFrame, openCamera, stopStream } from '@/lib/camera';
-import { sourceLabel } from '@/data/labels';
+import { ATTENDANCE_STRATEGY_LABEL, FAILURE_POLICY_LABEL, attendanceStrategyLabel, failurePolicyLabel, keyOfLabel, sourceLabel } from '@/data/labels';
 
 const SCENES = ['进入课程','视频开始','播放中定时','暂停再播','播放中随机','视频结束'];
 
@@ -98,10 +98,10 @@ export function AttendancePage() {
       <div className="stack">
         {!isStudent && <Card title="策略配置" meta="保存后即时生效">
           <div className="stack">
-            <Field label="策略类型"><select className="select" value={policy.strategy} onChange={(e) => setPolicy({ ...policy, strategy: e.target.value })}><option value="interval">定时（默认 600 秒）</option><option value="random">随机（300–900 秒）</option></select></Field>
+            <Field label="策略类型"><select className="select" value={attendanceStrategyLabel(policy.strategy)} onChange={(e) => setPolicy({ ...policy, strategy: keyOfLabel(ATTENDANCE_STRATEGY_LABEL, e.target.value, 'interval') })}>{Object.keys(ATTENDANCE_STRATEGY_LABEL).map((key) => <option key={key} value={ATTENDANCE_STRATEGY_LABEL[key]}>{key === 'interval' ? '定时（默认 600 秒）' : '随机（300–900 秒）'}</option>)}</select></Field>
             <Field label="定时间隔（秒）"><input className="input" type="number" value={policy.intervalSec} onChange={(e) => setPolicy({ ...policy, intervalSec: Number(e.target.value) })} /></Field>
             <Field label="随机范围（秒）"><div className="row"><input className="input" type="number" value={policy.randomRange?.[0] ?? 300} onChange={(e) => setPolicy({ ...policy, randomRange: [Number(e.target.value), policy.randomRange?.[1] ?? 900] })} /><span>—</span><input className="input" type="number" value={policy.randomRange?.[1] ?? 900} onChange={(e) => setPolicy({ ...policy, randomRange: [policy.randomRange?.[0] ?? 300, Number(e.target.value)] })} /></div></Field>
-            <Field label="失败策略"><select className="select" value={policy.failurePolicy} onChange={(e) => setPolicy({ ...policy, failurePolicy: e.target.value })}><option value="continue_with_exception">记录异常后继续</option><option value="block">不允许继续</option></select></Field>
+            <Field label="失败策略"><select className="select" value={failurePolicyLabel(policy.failurePolicy)} onChange={(e) => setPolicy({ ...policy, failurePolicy: keyOfLabel(FAILURE_POLICY_LABEL, e.target.value, 'continue_with_exception') })}>{Object.keys(FAILURE_POLICY_LABEL).map((key) => <option key={key} value={FAILURE_POLICY_LABEL[key]}>{FAILURE_POLICY_LABEL[key]}</option>)}</select></Field>
             <div className="row"><Toggle checked={!!policy.sceneEnter} onChange={(v) => setPolicy({ ...policy, sceneEnter: v })} label="进入课程记录" /><Toggle checked={!!policy.videoNodes} onChange={(v) => setPolicy({ ...policy, videoNodes: v })} label="视频四个节点" /></div>
             <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.attendance.savePolicy(cid, policy), '考勤策略已保存')}>保存策略</button>
           </div>

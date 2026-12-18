@@ -72,7 +72,7 @@ export function GroupRulePage() {
           <Field label="要求平均分（0–100）" hint="未评分按 0 计并页面标注"><input className="input" type="number" min={0} max={100} value={avg} onChange={(e) => setAvg(Number(e.target.value))} /></Field>
         </div>
         <div style={{ marginTop: 10 }}><Toggle checked={enabled} onChange={setEnabled} label="启用该门禁规则" /></div>
-        <div className="notice" style={{ marginTop: 10 }}>默认：TG-01/TG-02 的 requiredAvgScore=0，只按完成率；空分母返回 EMPTY_SOURCE 并默认解锁。</div>
+        <div className="notice" style={{ marginTop: 10 }}>默认：TG-01、TG-02 只按完成率判断；前置组没有可统计任务点时默认解锁。</div>
         <div className="form-actions" style={{ marginTop: 14 }}>
           <span className="caption">保存后规则即时生效；页面显示当前学生进度。</span>
           <div className="btn-row"><Link className="btn" to={`/c/${cid}/design/tasks`}>取消</Link><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.rules.updateGate(cid, gid, { requiredCompletionRate: rate, requiredAvgScore: avg, enabled }), '门禁规则已保存')}>{busy ? '保存中…' : '保存门禁'}</button></div>

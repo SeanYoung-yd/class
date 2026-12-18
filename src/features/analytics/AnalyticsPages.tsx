@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, DataTable, FilterBar, Field, MiniBars, Sparkline, StatusTag, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
+import { DIMENSION_EXPRESSION_LABEL, dimensionExpressionLabel, keyOfLabel } from '@/data/labels';
 
 export function DashboardPage() {
   const cid = useCid();
@@ -38,7 +39,7 @@ export function DashboardPage() {
           {chartTable ? <DataTable rows={d.distribution} rowKey={(r: any) => r.band} columns={[{ key: 'band', title: '分数段' }, { key: 'count', title: '人数', align: 'right' }]} /> : <MiniBars data={d.distribution.map((x: any) => ({ label: x.band, value: x.count, max: Math.max(1, d.studentCount) }))} />}
           <div className="chart-meta">样本 {d.studentCount} 人；分布 {d.distribution.map((x: any) => x.count).join("/")}；时间范围 {range}；图表非唯一信息载体（可切数据表）。</div>
         </Card>
-        <Card title="知识点薄弱项 Top 5" meta={`范围 ${scope} · ${range} · 得分率升序`}>
+        <Card title="知识点薄弱项前 5 项" meta={`范围 ${scope} · ${range} · 得分率升序`}>
           <div className="chart-fallback">{d.weakPoints.map((p: any) => <div className="meter-row" key={p.kpId}><span className="truncate" title={p.name}>{p.name}</span><div className="bar"><span style={{ width: `${p.rate}%`, background: p.rate < 62 ? '#C62828' : '#B26A00' }} /></div><span className="mono">{p.rate}%</span></div>)}</div>
           <div className="caption" style={{ marginTop: 8 }}>薄弱项由题目得分率聚合；点击学生档案可查看明细。</div>
         </Card>
@@ -52,9 +53,9 @@ export function DashboardPage() {
         </Card>
       </div>
       <div className="stack">
-        <Card title="预警与通知状态" meta={`${scope} · ${range}`}><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>{w.data?.items?.length ? w.data.items.map((x: any) => x.studentId).join(' / ') : '无'}</b></div><div className="caption">KPI、名单、待/已下发与通知对象使用同一课程、范围与时间窗口。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
+        <Card title="预警与通知状态" meta={`${scope} · ${range}`}><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>{w.data?.items?.length ? w.data.items.map((x: any) => x.studentId).join(' / ') : '无'}</b></div><div className="caption">核心指标、名单、待/已下发与通知对象使用同一课程、范围与时间窗口。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
         <Card title="自定义维度" meta="白名单表达式，禁止任意脚本"><div className="stack" style={{ gap: 6 }}>{dims.data?.map((x: any) => <div key={x.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 4 }}><span className="caption">{x.name}</span><b>{x.value}</b></div>)}</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/import`}>新增维度 / 导入成绩</Link></Card>
-        <Card title="口径与边界"><InfoNote>时间范围无数据时显示空态，不显示误导性的 0；KPI、名单与通知使用同一课程与时间窗口。</InfoNote></Card>
+        <Card title="口径与边界"><InfoNote>时间范围无数据时显示空态，不显示误导性的 0；核心指标、名单与通知使用同一课程与时间窗口。</InfoNote></Card>
       </div>
     </div>
   </div>;
@@ -106,7 +107,7 @@ export function ImportPage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="新增自定义维度" meta="选择统计口径表达式；仅支持可选项">
-          <div className="grid grid-2"><Field label="维度名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="表达式"><select className="select" value={expr} onChange={(e) => setExpr(e.target.value)}><option value="video_completion">视频完成率</option><option value="homework_avg">作业平均分</option><option value="quiz_avg">测验平均分</option><option value="attendance_rate">考勤到课率</option><option value="dedup_rate">作业相似度</option></select></Field></div>
+          <div className="grid grid-2"><Field label="维度名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="表达式"><select className="select" value={dimensionExpressionLabel(expr)} onChange={(e) => setExpr(keyOfLabel(DIMENSION_EXPRESSION_LABEL, e.target.value, 'attendance_rate'))}>{Object.keys(DIMENSION_EXPRESSION_LABEL).map((key) => <option key={key} value={DIMENSION_EXPRESSION_LABEL[key]}>{DIMENSION_EXPRESSION_LABEL[key]}</option>)}</select></Field></div>
           <button className="btn btn-primary" style={{ marginTop: 10 }} disabled={busy} onClick={() => run(() => api.analytics.addDimension(cid, { name, expression: expr }), '自定义维度已新增并参与统计').then(() => dims.refetch())}>新增维度</button>
           <div className="divider" />
           <div className="grid grid-3">{dims.data?.map((d: any) => <div key={d.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">统计口径</div><b>{d.name}</b><div style={{ fontSize: 20, fontWeight: 700 }}>{d.value}</div></div>)}</div>

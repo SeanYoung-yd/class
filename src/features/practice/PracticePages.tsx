@@ -6,6 +6,7 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, AiBadge, ReviewBadge, InfoNote, Field, Modal, Tabs, Progress, StatCard, DataTable, cx } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
 import { PracticeScene } from '@/renderers/three/Scenes';
+import { PRACTICE_TASK_TYPE_LABEL, keyOfLabel, practiceTaskTypeLabel } from '@/data/labels';
 
 export function PracticeListPage() {
   const cid = useCid(); const user = useSession((s) => s.user); const isStudent = user?.role === 'student';
@@ -133,7 +134,7 @@ export function PracticeScenePage() {
         : { type: 'quiz', question: taskQ, answer: taskA, options: taskOptions.split(',').map((s) => s.trim()).filter(Boolean) };
       const r = await run(() => api.practice.addInteractive(cid, sid, body), '互动任务已创建'); if (r) { setTaskOpen(false); q.refetch(); }
     }}>创建</button></>}>
-      <div className="stack"><Field label="类型"><select className="select" value={taskType} onChange={(e) => setTaskType(e.target.value as 'quiz' | 'match')}><option value="quiz">答题闯关</option><option value="match">知识连线</option></select></Field><Field label="题目"><input className="input" value={taskQ} onChange={(e) => setTaskQ(e.target.value)} /></Field>{taskType === 'quiz' ? <><Field label="选项（逗号分隔）"><input className="input" value={taskOptions} onChange={(e) => setTaskOptions(e.target.value)} /></Field><Field label="参考答案"><input className="input" value={taskA} onChange={(e) => setTaskA(e.target.value)} /></Field></> : <Field label="匹配项（每行：左=右）"><textarea className="textarea" value={taskPairs} onChange={(e) => setTaskPairs(e.target.value)} /></Field>}</div>
+      <div className="stack"><Field label="类型"><select className="select" value={practiceTaskTypeLabel(taskType)} onChange={(e) => setTaskType(keyOfLabel(PRACTICE_TASK_TYPE_LABEL, e.target.value, 'quiz') as 'quiz' | 'match')}>{Object.keys(PRACTICE_TASK_TYPE_LABEL).map((key) => <option key={key} value={PRACTICE_TASK_TYPE_LABEL[key]}>{PRACTICE_TASK_TYPE_LABEL[key]}</option>)}</select></Field><Field label="题目"><input className="input" value={taskQ} onChange={(e) => setTaskQ(e.target.value)} /></Field>{taskType === 'quiz' ? <><Field label="选项（逗号分隔）"><input className="input" value={taskOptions} onChange={(e) => setTaskOptions(e.target.value)} /></Field><Field label="参考答案"><input className="input" value={taskA} onChange={(e) => setTaskA(e.target.value)} /></Field></> : <Field label="匹配项（每行：左=右）"><textarea className="textarea" value={taskPairs} onChange={(e) => setTaskPairs(e.target.value)} /></Field>}</div>
     </Modal>
   </div>;
 }

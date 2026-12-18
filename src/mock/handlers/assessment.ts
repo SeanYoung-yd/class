@@ -51,7 +51,7 @@ export const assessmentRoutes: Route[] = [
     const items = p.items.map((it) => ({ ...it, question: db.questions.find((q) => q.id === it.questionId) }));
     const others = db.papers.filter((x) => x.courseId === cid && x.id !== p.id);
     const pairwise = others.map((o) => paperDiff(p, o));
-    return ok({ ...p, items, pairwise, diffDefinition: 'diff = n − k（单套独有）；symmetricDiff = 2 × diff', formula: 'k = n × r；same = k；diff = n − k；symmetricDiff = 2 × diff' });
+    return ok({ ...p, items, pairwise, diffDefinition: '每套独有题 = 单套题量 − 共同题；两套差异合计 = 2 × 每套独有题', formula: '共同题 = 题量 × 重复率；每套独有 = 题量 − 共同题；两套差异合计 = 2 × 每套独有' });
   }},
   { method: 'GET', pattern: '/courses/:cid/papers/:pid/diff', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = courseObject(db.papers, ctx.params.pid, cid, '试卷不存在');
@@ -59,7 +59,7 @@ export const assessmentRoutes: Route[] = [
     const othersItems = others.map((o) => ({ paper: o, diff: paperDiff(p, o) }));
     const first = others[0];
     const a = new Set(p.items.map((x) => x.questionId)); const b = new Set((first?.items ?? []).map((x) => x.questionId));
-    return ok({ paperId: p.id, formula: 'same = k；diff = n − k；symmetricDiff = 2 × diff', diffDefinition: 'diff 为单套独有，不是两套差异之和', same: [...a].filter((x) => b.has(x)).length, diff: p.questionCount - [...a].filter((x) => b.has(x)).length, symmetricDiff: 2 * (p.questionCount - [...a].filter((x) => b.has(x)).length), sharedIds: [...a].filter((x) => b.has(x)), uniqueToBaseIds: [...a].filter((x) => !b.has(x)), uniqueToTargetIds: [...b].filter((x) => !a.has(x)), pairwise: othersItems.map((o) => o.diff) });
+    return ok({ paperId: p.id, formula: '共同题 = 题量 × 重复率；每套独有 = 题量 − 共同题；两套差异合计 = 2 × 每套独有', same: [...a].filter((x) => b.has(x)).length, diff: p.questionCount - [...a].filter((x) => b.has(x)).length, symmetricDiff: 2 * (p.questionCount - [...a].filter((x) => b.has(x)).length), sharedIds: [...a].filter((x) => b.has(x)), uniqueToBaseIds: [...a].filter((x) => !b.has(x)), uniqueToTargetIds: [...b].filter((x) => !a.has(x)), pairwise: othersItems.map((o) => o.diff) });
   }},
   { method: 'GET', pattern: '/courses/:cid/exams/:eid', handler: (ctx) => {
     const { db } = courseOf(ctx); const e = db.exams.find((x) => x.id === ctx.params.eid && x.courseId === ctx.params.cid); if (!e) throw new MockError(404, 'NOT_FOUND', '考试不存在');

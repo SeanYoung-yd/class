@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, InfoNote, Field, Modal, DataTable, StatusTag, Progress, StatCard, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
+import { CHAIN_TYPE_LABEL, chainTypeLabel, keyOfLabel } from '@/data/labels';
 
 export function ChainsPage() {
   const cid = useCid();
@@ -21,7 +22,7 @@ export function ChainsPage() {
     </Card>)}</div>
     <div style={{ marginTop: 12 }}><InfoNote>个人链仅本人可见；团队链可发布/订阅/对话。学术检索不可用时显示“本地检索”，不伪造外部结果。</InfoNote></div>
     <Modal open={open} title="新建知识星链" onClose={() => setOpen(false)} footer={<><button className="btn" onClick={() => setOpen(false)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.research.createChain(cid, { name, type }), '星链已创建'); if (r) setOpen(false); }}>创建</button></>}>
-      <div className="stack"><Field label="名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="类型"><select className="select" value={type} onChange={(e) => setType(e.target.value)}><option value="team">团队链</option><option value="personal">个人链</option></select></Field></div>
+      <div className="stack"><Field label="名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="类型"><select className="select" value={chainTypeLabel(type)} onChange={(e) => setType(keyOfLabel(CHAIN_TYPE_LABEL, e.target.value, 'team'))}>{Object.keys(CHAIN_TYPE_LABEL).map((key) => <option key={key} value={CHAIN_TYPE_LABEL[key]}>{CHAIN_TYPE_LABEL[key]}</option>)}</select></Field></div>
     </Modal>
   </div>;
 }
@@ -98,7 +99,7 @@ export function OutputsPage() {
   if (dq.isLoading) return <Loading />;
   if (dq.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="AI 科研助手 · 成果与海报" title="成果与海报" sub="Canvas 生成 PNG / 打印 PDF；3 份成果可改/删/下载；并行任务状态独立。" actions={<><AiBadge source="cached" /><Link className="btn" to={`/c/${cid}/research/jobs`}>并行任务</Link></>} />
+    <PageHeader eyebrow="AI 科研助手 · 成果与海报" title="成果与海报" sub="画布生成 PNG / 打印 PDF；3 份成果可改/删/下载；并行任务状态独立。" actions={<><AiBadge source="cached" /><Link className="btn" to={`/c/${cid}/research/jobs`}>并行任务</Link></>} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="海报生成" meta="模板 + 标题/作者/摘要/图表；导出件带 AI 标识与审核状态">

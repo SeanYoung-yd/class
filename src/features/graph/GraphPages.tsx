@@ -5,7 +5,7 @@ import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, Toggle, ConfirmDialog, cx, useToast } from '@/components/ui';
 import { GraphCanvas, GraphListTable, FORMS } from '@/renderers/GraphCanvas';
-import { taskPointTypeLabel } from '@/data/labels';
+import { taskPointTypeLabel, graphFormLabel } from '@/data/labels';
 import { useAsyncAction, useCid, go } from '../common';
 import { beautifyFeedback } from './beautify';
 import type { GraphForm, GraphNode, GraphEdge } from '@/types/domain';
@@ -35,7 +35,7 @@ export function GraphListPage() {
       <h2 style={{ marginTop: 8 }}>{g.name}</h2>
       <div className="mono caption" style={{ marginTop: 2 }}>{g.id}</div>
       <div className="grid grid-4" style={{ marginTop: 12, gap: 8 }}>
-        <div><div className="caption">节点</div><b>{g.nodeCount}</b></div><div><div className="caption">关系</div><b>{g.edgeCount}</b></div><div><div className="caption">层级</div><b>{g.maxLevel}</b></div><div><div className="caption">形态</div><b>{g.form}</b></div>
+        <div><div className="caption">节点</div><b>{g.nodeCount}</b></div><div><div className="caption">关系</div><b>{g.edgeCount}</b></div><div><div className="caption">层级</div><b>{g.maxLevel}</b></div><div><div className="caption">形态</div><b>{graphFormLabel(g.form)}</b></div>
       </div>
       <div className="btn-row" style={{ marginTop: 14 }}><Link className="btn btn-primary" to={`/c/${cid}/design/graph/${g.id}`}>打开图谱</Link><Link className="btn" to={`/c/${cid}/design/graph/${g.id}/problem`}>问题图谱</Link></div>
       {g.aiGenerated && <div className="row" style={{ marginTop: 8 }}><AiBadge source="cached" /><ReviewBadge status={g.reviewStatus ?? 'pending'} /></div>}
@@ -44,7 +44,7 @@ export function GraphListPage() {
       <div className="stack"><InfoNote>生成内容带“AI 生成/待审核”标识，审核前不发布到学生端。</InfoNote><Field label="来源章节"><select className="select"><option>全部章节（5 章 / 12 节 / 64 知识点）</option></select></Field><Field label="图谱名称"><input className="input" value="AI 生成知识图谱" readOnly /></Field></div>
     </Modal>
     <Modal open={modal === 'import'} title="导入图谱（JSON）" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('import')} disabled={busy}>{busy ? '导入中…' : '校验并导入'}</button></>}>
-      <div className="stack"><InfoNote>支持 JSON 导入；失败整批不写入，并给出行级错误提示。留空则使用导入模板。</InfoNote><textarea className="textarea" style={{ minHeight: 200 }} value={json} onChange={(e) => setJson(e.target.value)} placeholder='{"nodes":[{"id":"GN-X","name":"示例","level":3,"parentId":"GN-0001","sourceKpId":null}],"edges":[]}' /></div>
+      <div className="stack"><InfoNote>支持 JSON 导入；失败整批不写入，并给出行级错误提示。留空则使用导入模板。</InfoNote><textarea className="textarea" style={{ minHeight: 200 }} value={json} onChange={(e) => setJson(e.target.value)} placeholder="粘贴包含节点与关系的 JSON 数据；留空时使用导入模板" /></div>
     </Modal>
     <Modal open={modal === 'chapters'} title="由章节一键转化" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('chapters')} disabled={busy}>{busy ? '转化中…' : '开始转化'}</button></>}>
       <div className="stack"><InfoNote>读取 5 章 / 12 节 / 64 知识点，自动生成节点并关联资源；资源缺失仅告警，不写半成品。</InfoNote><div className="grid grid-3"><div className="stat-card"><div className="stat-label">章节</div><div className="stat-value">5</div></div><div className="stat-card"><div className="stat-label">知识点</div><div className="stat-value">64</div></div><div className="stat-card"><div className="stat-label">预计节点</div><div className="stat-value">82</div></div></div></div>
@@ -156,7 +156,7 @@ export function GraphEditPage() {
         <Card title="保存与版本">
           <div className="rp-stat"><span>版本</span><b>v{version}</b></div>
           <div className="rp-stat"><span>未保存修改</span><b>{dirty ? '有' : '无'}</b></div>
-          <div className="caption" style={{ marginTop: 6 }}>保存使用版本号，冲突返回 STALE_VERSION；保存成功清 dirty。刷新保留形态选择。</div>
+          <div className="caption" style={{ marginTop: 6 }}>保存时校验版本号；如遇版本冲突会提示重新加载，保存成功后清除未保存标记。刷新保留形态选择。</div>
           {!isStudent && <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn" to={`/c/${cid}/design/graph`}>返回列表</Link><button className="btn" onClick={() => { setNodes(q.data!.nodes); setEdges(q.data!.edges); setDirty(false); setSelected(null); }}>放弃修改</button></div>}{isStudent && <div className="caption">学生只读：不能编辑节点、关系或保存；可切换 8 形态与查看列表替代。</div>}
         </Card>
       </div>

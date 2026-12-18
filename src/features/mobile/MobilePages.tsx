@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { Loading, StateView, StatusTag, cx, useToast } from '@/components/ui';
-import { taskPointTypeLabel } from '@/data/labels';
+import { PRODUCT, taskPointTypeLabel } from '@/data/labels';
 
 const TITLES: Record<string, string> = { graph: '知识图谱', outline: '课程大纲', map: '学习地图' };
 
@@ -17,6 +17,11 @@ export function MobileLearnPage() {
   const { push } = useToast();
   const [answerOpen, setAnswerOpen] = useState(false);
   const title = TITLES[view] ?? '课程学习';
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${title} · 我的学习 · ${PRODUCT.name}`;
+    return () => { document.title = previous; };
+  }, [title]);
 
   async function checkIn() {
     const r = await run(() => api.attendance.enter(cid), '已记录签到');

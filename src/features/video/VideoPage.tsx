@@ -6,6 +6,7 @@ import { PageHeader, Card, Loading, StateView, MaterialBadge, InfoNote, Field, M
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { MediaPlayer, fmt, type MeasuredMeta } from '@/renderers/MediaPlayer';
 import { putMedia, sha256 } from '@/lib/mediaStore';
+import { learningEventLabel } from '@/data/labels';
 
 export function VideoPage() {
   const cid = useCid(); const { tpid = 'TP-001' } = useParams();
@@ -68,7 +69,7 @@ export function VideoPage() {
         </Card>
         <Card title="学习记录与成绩" meta={`记录 ${d.records?.length ?? 0} 条 · 成绩 ${d.scores?.length ?? 0} 条；上传只新增版本，不重算历史`}>
           <div className="grid grid-2" style={{ alignItems: 'start' }}>
-            <div><div className="caption" style={{ marginBottom: 6 }}>学习记录</div><DataTable rows={d.records ?? []} rowKey={(r: any) => r.id} columns={[{ key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> }, { key: 'studentId', title: '学生' }, { key: 'event', title: '事件' }, { key: 'positionSec', title: '位置', kind: 'number', render: (r: any) => r.positionSec != null ? `${r.positionSec}s` : '—' }]} /></div>
+            <div><div className="caption" style={{ marginBottom: 6 }}>学习记录</div><DataTable rows={d.records ?? []} rowKey={(r: any) => r.id} columns={[{ key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> }, { key: 'studentId', title: '学生' }, { key: 'event', title: '事件', render: (r: any) => learningEventLabel(r.event) }, { key: 'positionSec', title: '位置', kind: 'number', render: (r: any) => r.positionSec != null ? `${r.positionSec}s` : '—' }]} /></div>
             <div><div className="caption" style={{ marginBottom: 6 }}>成绩</div><DataTable rows={d.scores ?? []} rowKey={(r: any) => r.id} columns={[{ key: 'studentId', title: '学生' }, { key: 'score', title: '分数', kind: 'number' }, { key: 'gradedAt', title: '时间', render: (r: any) => fmtDate(r.gradedAt) }]} /></div>
           </div>
         </Card>
@@ -86,7 +87,7 @@ export function VideoPage() {
           <div className="rp-stat"><span>文件</span><b>{asset.file?.name ?? '未上传'}</b></div>
           <div className="rp-stat"><span>编码/帧率</span><b>由内容方核验</b></div>
           <div className="rp-stat"><span>字幕</span><b>{asset.subtitles ? `${asset.subtitles.maxCharsPerLine} 字/行` : '未提供'}</b></div>
-          <InfoNote>任务点视频建议 8–12 分钟、1080p/25fps/H.264/AAC；当前展示浏览器实测的时长、分辨率与平均码率。</InfoNote>
+          <InfoNote>任务点视频建议 8–12 分钟、1080p/25 帧每秒/H.264/AAC；当前展示浏览器实测的时长、分辨率与平均码率。</InfoNote>
         </Card>
       </div>
     </div>

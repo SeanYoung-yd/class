@@ -5,6 +5,7 @@ import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, AiBadge, ReviewBadge, InfoNote, Field, DataTable, cx, useToast } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
 import { downloadBlob, generatePdf } from '@/lib/pdf';
+import { literatureStatusLabel } from '@/data/labels';
 import type { LiteratureFigure } from '@/types/domain';
 
 function FigureView({ figure }: { figure?: LiteratureFigure }) {
@@ -24,7 +25,7 @@ export function LiteratureListPage() {
   if (q.isError) return <StateView kind="error" />;
   return <div>
     <PageHeader eyebrow="AI 科研助手 · 文献阅读" title="文献阅读" sub="2 篇课程资料；中文讲义 18 页并配有图表，支持目录跳转与 PDF 下载。" />
-    <div className="grid grid-2">{q.data?.map((l: any) => <Card key={l.id} title={l.title} meta={`${l.id} · ${l.language === 'zh' ? '中文' : '英文'} · ${l.pageCount} 页 · ${l.category}`} actions={<span className="tag green">{l.status}</span>}>
+    <div className="grid grid-2">{q.data?.map((l: any) => <Card key={l.id} title={l.title} meta={`${l.id} · ${l.language === 'zh' ? '中文' : '英文'} · ${l.pageCount} 页 · ${l.category}`} actions={<span className="tag green">{literatureStatusLabel(l.status)}</span>}>
       <div className="grid grid-3" style={{ gap: 8 }}><div><div className="caption">作者</div><b style={{ fontSize: 13 }}>{l.authors}</b></div><div><div className="caption">页数</div><b>{l.pageCount}</b></div><div><div className="caption">语言</div><b>{l.language === 'zh' ? '中文' : '英文'}</b></div></div>
       <div className="row" style={{ marginTop: 8 }}><AiBadge source="cached" /><ReviewBadge status={l.reviewStatus} /></div>
       <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn btn-primary" to={`/c/${cid}/research/literature/${l.id}`}>打开阅读</Link><span className="caption">支持目录跳转与图表查看</span></div>
@@ -100,7 +101,7 @@ export function LiteratureReaderPage() {
             <div className="stack" style={{ gap: 6 }}>{quizzes.map((qq: any) => <div key={qq.id} className="card card-pad" style={{ boxShadow: 'none', padding: 8 }}><div className="between"><b style={{ fontSize: 12 }}>{qq.stem}</b><span className="tag">{qq.type}</span></div><div className="caption">答案：{qq.answer} · 页码 {qq.page}</div></div>)}</div>
           </div>}
           {tool === 'search' && <div><div className="row"><input className="input" value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="全文检索关键词" onKeyDown={(e) => { if (e.key === 'Enter') search(); }} /><button className="btn" onClick={search}>检索</button></div>{searchRes && <div className="stack" style={{ gap: 6, marginTop: 8 }}>{searchRes.length === 0 ? <StateView kind="empty" title="无命中" description="换一个关键词试试。" /> : searchRes.map((r: any, i: number) => <button key={i} className="toc-item" onClick={() => setPage(r.page)}><b>第 {r.page} 页</b> · {r.text.slice(0, 60)}…</button>)}</div>}<div className="caption" style={{ marginTop: 6 }}>命中后跳转到对应页。</div></div>}
-          {tool === 'trans' && <div>{d.translation.length === 0 ? <StateView kind="empty" title="中文讲义无需翻译" description="英文文献提供左右分栏逐段对照。" /> : <div className="translation-grid">{d.translation.map((t: any, i: number) => <Fragment key={i}><div style={{ fontSize: 12 }}>{t.source}<div className="caption">Page {t.page}</div></div><div style={{ fontSize: 12 }}>{t.target}<div className="caption">对照译文</div></div></Fragment>)}</div>}<div className="caption" style={{ marginTop: 6 }}>翻译服务不可用时保留原文。</div></div>}
+          {tool === 'trans' && <div>{d.translation.length === 0 ? <StateView kind="empty" title="中文讲义无需翻译" description="英文文献提供左右分栏逐段对照。" /> : <div className="translation-grid">{d.translation.map((t: any, i: number) => <Fragment key={i}><div style={{ fontSize: 12 }}>{t.source}<div className="caption">第 {t.page} 页</div></div><div style={{ fontSize: 12 }}>{t.target}<div className="caption">对照译文</div></div></Fragment>)}</div>}<div className="caption" style={{ marginTop: 6 }}>翻译服务不可用时保留原文。</div></div>}
         </Card>
         <div className="caption" style={{ marginTop: 8 }}>AI 生成内容带标识；未审核不得导出为正式成果。</div>
       </aside>

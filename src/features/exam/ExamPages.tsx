@@ -6,6 +6,7 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Pagination, FilterBar, Field, Modal, StatCard as Kpi, StatusTag, Progress, cx, useToast, PillTabs } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { paperKpi } from './paperKpi';
+import { QUESTION_TYPE_LABEL, questionTypeKey, questionTypeLabel, sourceLabel } from '@/data/labels';
 
 export function QuestionsPage() {
   const cid = useCid();
@@ -30,7 +31,7 @@ export function QuestionsPage() {
     </div>
     <FilterBar actions={<button className="btn" onClick={() => { setKp(''); setType(''); setPage(1); }}>重置筛选</button>}>
       <Field label="知识点"><select className="select" value={kp} onChange={(e) => { setKp(e.target.value); setPage(1); }}><option value="">全部 {stats?.kpCount ?? 0} 个</option>{kpOptions.map((k) => <option key={k}>{k}</option>)}</select></Field>
-      <Field label="题型"><select className="select" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}><option value="">全部题型</option><option value="single">单选</option><option value="multiple">多选</option><option value="judge">判断</option><option value="short_answer">简答</option></select></Field>
+      <Field label="题型"><select className="select" value={type ? questionTypeLabel(type) : ''} onChange={(e) => { setType(questionTypeKey(e.target.value)); setPage(1); }}><option value="">全部题型</option>{Object.keys(QUESTION_TYPE_LABEL).map((key) => <option key={key} value={QUESTION_TYPE_LABEL[key]}>{QUESTION_TYPE_LABEL[key]}</option>)}</select></Field>
     </FilterBar>
     <Card title="题目列表" meta="筛选/排序/统计同源">
       <DataTable rows={q.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
@@ -152,7 +153,7 @@ export function ExamMonitorPage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="事件时间线" meta={`${d.events?.length ?? 0} 条 · 抓拍/切屏/人脸/开考`}>
-          <div className="timeline">{d.events?.map((ev: any) => <div className="timeline-item" key={ev.id}><div className="t-head"><span>{ev.type}</span><span className="caption">{fmtDate(ev.at)}</span></div><div className="t-body">{ev.studentId} · {ev.detail} · 来源 {ev.source}</div></div>)}</div>
+          <div className="timeline">{d.events?.map((ev: any) => <div className="timeline-item" key={ev.id}><div className="t-head"><span>{ev.type}</span><span className="caption">{fmtDate(ev.at)}</span></div><div className="t-body">{ev.studentId} · {ev.detail} · 来源 {sourceLabel(ev.source)}</div></div>)}</div>
         </Card>
         <Card title="答卷与考生" meta={`${d.roster?.length ?? 0} 名考生；名单与学生学习记录同源`}>
           <DataTable rows={d.roster ?? []} rowKey={(r: any) => r.studentId} columns={[{ key: 'studentId', title: '学生 ID' }, { key: 'name', title: '姓名' }, { key: 'status', title: '状态', render: (r: any) => <span className={cx('tag', r.status === '已提交' ? 'green' : 'blue')}>{r.status}</span> }, { key: 'ip', title: '来源 IP' }, { key: 'switches', title: '切屏', kind: 'number' }]} />
@@ -295,9 +296,9 @@ export function PeerPage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <Card title="互评任务与结果" meta="参与率=已提交/应评；结果可追溯">
         <DataTable rows={listQ.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
-          { key: 'studentId', title: '学生' }, { key: 'teacherScore', title: 'T 教师', align: 'right' },
+          { key: 'studentId', title: '学生' }, { key: 'teacherScore', title: '教师评分', align: 'right' },
           { key: 'score', title: 'S 互评均分', align: 'right' },
-          { key: 'submitted', title: 'P 参与率', align: 'right', render: (r: any) => `${Math.round((r.submittedCount / r.reviewerCount) * 100)}%` },
+          { key: 'submitted', title: '参与率', align: 'right', render: (r: any) => `${Math.round((r.submittedCount / r.reviewerCount) * 100)}%` },
           { key: 'total', title: '最终分', align: 'right', render: (r: any) => { const p = (r.submittedCount / r.reviewerCount) * 100; return Math.round((r.teacherScore * w.teacherWeight + r.score * w.studentWeight + p * w.participationWeight) / 100 * 10) / 10; } },
           { key: 'actions', title: '操作', render: (r: any) => <button className="link-btn" disabled={busy} onClick={() => run(() => api.peer.review(cid, r.id), '互评提交成功，参与率已更新').then(() => listQ.refetch())}>提交一次互评</button> }
         ]} />
@@ -306,15 +307,15 @@ export function PeerPage() {
       <div className="stack">
         {!isStudent && <Card title="权重配置" meta={`当前合计 ${sum}%`}>
           <div className="stack">
-            <Field label="教师评分权重 wT（%）"><input className="input" type="number" min={0} max={100} value={w.teacherWeight} onChange={(e) => setW({ ...w, teacherWeight: Number(e.target.value) })} /></Field>
-            <Field label="学生互评权重 wS（%）"><input className="input" type="number" min={0} max={100} value={w.studentWeight} onChange={(e) => setW({ ...w, studentWeight: Number(e.target.value) })} /></Field>
-            <Field label="参与率权重 wP（%）"><input className="input" type="number" min={0} max={100} value={w.participationWeight} onChange={(e) => setW({ ...w, participationWeight: Number(e.target.value) })} /></Field>
+            <Field label="教师评分权重（%）"><input className="input" type="number" min={0} max={100} value={w.teacherWeight} onChange={(e) => setW({ ...w, teacherWeight: Number(e.target.value) })} /></Field>
+            <Field label="学生互评权重（%）"><input className="input" type="number" min={0} max={100} value={w.studentWeight} onChange={(e) => setW({ ...w, studentWeight: Number(e.target.value) })} /></Field>
+            <Field label="参与率权重（%）"><input className="input" type="number" min={0} max={100} value={w.participationWeight} onChange={(e) => setW({ ...w, participationWeight: Number(e.target.value) })} /></Field>
           </div>
-          {sum !== 100 && <InlineError>三项权重合计必须为 100%，当前 {sum}%（WEIGHT_SUM_INVALID）</InlineError>}
+          {sum !== 100 && <InlineError>三项权重合计必须为 100%，当前 {sum}%，请调整后再保存</InlineError>}
           <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy || sum !== 100} onClick={() => run(() => api.peer.saveWeights(cid, w), '互评权重已保存')}>保存权重</button>
           <div className="caption" style={{ marginTop: 8 }}>非 100% 保存按钮禁用；总分复算与表格一致。</div>
         </Card>}
-        <Card title="公式"><div className="mono" style={{ fontSize: 12.5 }}>final = T×{w.teacherWeight}% + S×{w.studentWeight}% + P×{w.participationWeight}%</div><div className="caption" style={{ marginTop: 6 }}>T=教师评分，S=收到的有效互评均分，P=已提交/应评×100。</div></Card>
+        <Card title="计分公式"><div style={{ fontSize: 12.5 }}>最终分 = 教师评分×{w.teacherWeight}% + 学生互评均分×{w.studentWeight}% + 参与率×{w.participationWeight}%</div><div className="caption" style={{ marginTop: 6 }}>教师评分为教师给出的分数，学生互评均分为收到的有效互评平均分，参与率为已提交人数除以应评人数再乘以 100。</div></Card>
       </div>
     </div>
   </div>;

@@ -47,6 +47,18 @@ describe('R-09 课程对象隔离：课程壳不能读写主课对象', () => {
     expect(after.comment).toBe(comment);
     expect(after.annotations).toEqual(before.annotations);
   });
+  it('课程壳不能写入主课实践/图谱/展板对象', async () => {
+    const practiceBefore = getDb().practice.find((p) => p.id === 'SCN-001')!;
+    expect404(await call('PUT', `/courses/${SHELL}/practice/scenarios/SCN-001/layout`, { layout: [] }));
+    expect404(await call('POST', `/courses/${SHELL}/practice/scenarios/SCN-001/finish`));
+    expect404(await call('PUT', `/courses/${SHELL}/graphs/G-001`, { name: '跨课程改名' }));
+    expect404(await call('POST', `/courses/${SHELL}/graphs/G-001/beautify`, { instruction: '配色' }));
+    expect404(await call('PUT', `/courses/${SHELL}/exhibition/boards/BRD-001`, { title: '跨课程展板' }));
+    expect404(await call('DELETE', `/courses/${SHELL}/exhibition/boards/BRD-001`));
+    expect(getDb().practice.find((p) => p.id === 'SCN-001')!.layout).toEqual(practiceBefore.layout);
+    expect(getDb().graphs.find((g) => g.id === 'G-001')!.name).not.toBe('跨课程改名');
+    expect(getDb().boards.find((b) => b.id === 'BRD-001')).toBeTruthy();
+  });
   it('主课 teacher 路径不受影响，课程壳看板为空', async () => {
     expect((await call('GET', `/courses/${MAIN}/answer-sheets/SHEET-001`) as any).data.id).toBe('SHEET-001');
     expect((await call('GET', `/courses/${MAIN}/practice/scenarios/SCN-001`) as any).data.id).toBe('SCN-001');
@@ -128,6 +140,15 @@ describe('R-09 课程作用域数据隔离：组卷 / 门户 / 题库统计', ()
     expect(res.data.emptyBank).toBe(true);
     expect(res.data.papers.every((p: any) => p.questionCount === 0 && p.items.length === 0)).toBe(true);
     expect(papersOf(SHELL).every((p) => p.courseId === SHELL)).toBe(true);
+    expect(papersOf(MAIN)).toEqual(mainBefore);
+  });
+  it('课程壳重复组卷只更新自身：仍 3 套，主课内容不变', async () => {
+    const mainBefore = papersOf(MAIN);
+    await call('POST', `/courses/${SHELL}/papers/generate`, { setCount: 3, repeatRate: 0.2, seed: 20261209 });
+    const firstShell = papersOf(SHELL);
+    await call('POST', `/courses/${SHELL}/papers/generate`, { setCount: 3, repeatRate: 0.2, seed: 20261209 });
+    expect(papersOf(SHELL)).toEqual(firstShell);
+    expect(papersOf(SHELL)).toHaveLength(3);
     expect(papersOf(MAIN)).toEqual(mainBefore);
   });
   it('主课组卷只写主课：新增 3 套 100 题，课程壳不受影响', async () => {

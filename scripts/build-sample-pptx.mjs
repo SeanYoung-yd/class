@@ -1,6 +1,7 @@
 import pptxgen from 'pptxgenjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const pptx = new pptxgen();
 pptx.layout = 'LAYOUT_WIDE';
@@ -11,7 +12,66 @@ pptx.title = '刑事侦查学：现场勘查与证据审查';
 pptx.lang = 'zh-CN';
 pptx.theme = { headFontFace: 'Microsoft YaHei', bodyFontFace: 'Microsoft YaHei', lang: 'zh-CN' };
 const NAVY = '1F4E8C', BLUE = '2E7DD1', GREY = '6B7280', LIGHT = 'F5F7FA';
-const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+// 自制现场保护示意图：用像素绘制并编码为 PNG，避免使用外部版权素材或 1×1 占位图。
+function crc32(buf) {
+  let c;
+  const table = crc32.table ?? (crc32.table = Array.from({ length: 256 }, (_, n) => {
+    c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  }));
+  let crc = 0xFFFFFFFF;
+  for (const byte of buf) crc = table[(crc ^ byte) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const body = Buffer.concat([typeBuf, data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+function makeScenePng() {
+  const W = 960, H = 540;
+  const px = Buffer.alloc(W * H * 3, 0xF5);
+  const set = (x, y, r, g, b) => { if (x < 0 || y < 0 || x >= W || y >= H) return; const i = (y * W + x) * 3; px[i] = r; px[i + 1] = g; px[i + 2] = b; };
+  const rect = (x0, y0, x1, y1, color, width = 1) => {
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) if (x - x0 < width || x1 - x < width || y - y0 < width || y1 - y < width) set(x, y, ...color);
+  };
+  const fill = (x0, y0, x1, y1, color) => { for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) set(x, y, ...color); };
+  const line = (x0, y0, x1, y1, color, width = 3) => {
+    const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let err = dx - dy, x = x0, y = y0;
+    while (true) {
+      for (let oy = -Math.floor(width / 2); oy <= Math.floor(width / 2); oy += 1) for (let ox = -Math.floor(width / 2); ox <= Math.floor(width / 2); ox += 1) set(x + ox, y + oy, ...color);
+      if (x === x1 && y === y1) break;
+      const e2 = 2 * err;
+      if (e2 > -dy) { err -= dy; x += sx; }
+      if (e2 < dx) { err += dx; y += sy; }
+    }
+  };
+  const disc = (cx, cy, radius, color) => { for (let y = -radius; y <= radius; y += 1) for (let x = -radius; x <= radius; x += 1) if (x * x + y * y <= radius * radius) set(cx + x, cy + y, ...color); };
+  const digit = { '1': ['010', '110', '010', '010', '111'], '2': ['111', '001', '111', '100', '111'], '3': ['111', '001', '111', '001', '111'] };
+  const number = (n, x, y, scale, color) => { const glyph = digit[n]; glyph.forEach((row, ry) => row.split('').forEach((bit, rx) => { if (bit === '1') fill(x + rx * scale, y + ry * scale, x + rx * scale + scale - 1, y + ry * scale + scale - 1, color); })); };
+  fill(0, 0, W - 1, H - 1, [0xF5, 0xF7, 0xFA]);
+  rect(50, 60, 910, 480, [0x1F, 0x4E, 0x8C], 7);
+  fill(62, 72, 898, 468, [0xEA, 0xF1, 0xF9]);
+  rect(330, 180, 630, 360, [0xC0, 0x39, 0x2B], 6);
+  fill(342, 192, 618, 348, [0xFD, 0xEC, 0xEA]);
+  line(120, 430, 360, 275, [0x2E, 0x7D, 0xD1], 4);
+  line(360, 275, 470, 270, [0x2E, 0x7D, 0xD1], 4);
+  line(610, 220, 790, 150, [0xC8, 0x7A, 0x15], 4);
+  disc(90, 440, 26, [0x1E, 0x8E, 0x5A]); number('1', 82, 431, 4, [0xFF, 0xFF, 0xFF]);
+  disc(480, 270, 30, [0xC0, 0x39, 0x2B]); number('2', 470, 259, 4, [0xFF, 0xFF, 0xFF]);
+  disc(820, 140, 26, [0xC8, 0x7A, 0x15]); number('3', 812, 131, 4, [0xFF, 0xFF, 0xFF]);
+  for (let i = 0; i < 6; i += 1) fill(700 + i * 18, 380, 708 + i * 18, 388, [0x6B, 0x72, 0x80]);
+  const raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y += 1) { raw[y * (W * 3 + 1)] = 0; px.copy(raw, y * (W * 3 + 1) + 1, y * W * 3, (y + 1) * W * 3); }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
+const PNG = makeScenePng();
 
 function header(slide, title, no) {
   slide.background = { color: 'FFFFFF' };
@@ -64,7 +124,7 @@ tableSlide.addTable([
 // 图片页（第 12 页）
 const s = pptx.addSlide(); header(s, '现场保护示意', 12);
 s.addShape(pptx.ShapeType.rect, { x: 0.9, y: 1.4, w: 7.3, h: 4.4, fill: { color: LIGHT }, line: { color: 'E5E8EE' } });
-s.addImage({ data: PNG, x: 1.2, y: 1.7, w: 6.7, h: 3.8 });
+s.addImage({ data: PNG, x: 1.2, y: 1.7, w: 6.7, h: 3.8, altText: '现场保护示意图：警戒范围、中心现场与物证位置' });
 s.addText('图 1 · 警戒范围与中心现场', { x: 8.6, y: 1.6, w: 4.1, h: 1.2, fontSize: 16, color: '1F2937' });
 s.addText('示意图用于教学说明；实际现场以勘验笔录与照片为准。', { x: 8.6, y: 2.9, w: 4.0, h: 1.6, fontSize: 13, color: GREY });
 

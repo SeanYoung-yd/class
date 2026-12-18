@@ -76,6 +76,13 @@ describe('门禁与分层', () => {
     tp.elective = false;
     expect(evaluateGate(db, 'STU-01', 'TG-02').total).toBe(4);
   });
+  it('空分母默认解锁', () => {
+    const db = createSeed();
+    db.taskPoints.forEach((t) => { if (db.taskGroups[0].taskPointIds.includes(t.id)) t.elective = true; });
+    const g = evaluateGate(db, 'STU-01', 'TG-02');
+    expect(g.locked).toBe(false);
+    expect(g.reason).toBe('EMPTY_SOURCE');
+  });
   it('两档分层无交集、合计 6、60 分归高阶', () => {
     const db = createSeed();
     const low = db.tiers.find((t) => t.id === 'TIER-LOW')!;

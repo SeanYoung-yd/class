@@ -5,6 +5,7 @@ import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, DataTable, StatCard, Toggle, Field, ConfirmDialog, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
+import { ACADEMIC_SEARCH_LABEL, AI_MODE_LABEL, CAPTURE_MODE_LABEL, RECOGNITION_MODE_LABEL, SSO_MODE_LABEL, keyOfLabel } from '@/data/labels';
 
 const EVIDENCE_STATUS: Record<string, string> = { provided: '已提供', pending: '待提供', not_applicable: '不适用' };
 
@@ -94,7 +95,7 @@ export function AssetSpecPage() {
   return <div>
     <PageHeader eyebrow="平台设置 · 素材规格" title="视频与字幕素材规格" sub="规格以内容方提供的素材与检测结果为准；未提供时保持待检测。" />
     <div className="grid grid-3" style={{ marginBottom: 12 }}><StatCard label="素材" value={q.data?.summary?.total ?? 3} /><StatCard label="检测通过" value={q.data?.summary?.valid ?? 0} /><StatCard label="待检测" value={q.data?.summary?.invalid ?? 3} accent /></div>
-    <Card title="规格清单" meta="目标规格 1920×1080 / 25fps / H.264 / AAC；字幕每行不超过 14 字">
+    <Card title="规格清单" meta="目标规格 1920×1080 / 25 帧每秒 / H.264 / AAC；字幕每行不超过 14 字">
       <DataTable rows={q.data?.items ?? []} rowKey={(r: any) => r.assetId} columns={[
         { key: 'assetId', title: '素材', render: (r: any) => <span className="mono">{r.assetId}</span> }, { key: 'name', title: '名称' },
         { key: 'duration', title: '时长', kind: 'number', render: (r: any) => `${r.declared.durationSec}s` },
@@ -131,11 +132,11 @@ export function DemoSettingsPage() {
       <div className="stack">
         <Card title="能力模式">
           <div className="grid grid-2">
-            <Field label="AI 内容"><select className="select" value={s.aiMode} onChange={(e) => setS({ ...s, aiMode: e.target.value })}><option value="cached">知识库检索</option><option value="hybrid">检索优先，规则补充</option><option value="live">模型服务（需接入）</option></select></Field>
-            <Field label="考勤比对"><select className="select" value={s.recognition} onChange={(e) => setS({ ...s, recognition: e.target.value })}><option value="algorithm">算法比对</option><option value="manual">人工核验</option></select></Field>
-            <Field label="画面采集"><select className="select" value={s.capture} onChange={(e) => setS({ ...s, capture: e.target.value })}><option value="camera">摄像头抓拍</option><option value="upload">本地上传</option></select></Field>
-            <Field label="学术检索"><select className="select" value={s.academicSearch} onChange={(e) => setS({ ...s, academicSearch: e.target.value })}><option value="local">本地索引</option><option value="remote">外部服务（需接入）</option></select></Field>
-            <Field label="统一认证"><select className="select" value={s.sso} onChange={(e) => setS({ ...s, sso: e.target.value })}><option value="local">本地账号</option><option value="oidc">统一身份认证（需接入）</option></select></Field>
+            <Field label="AI 内容"><select className="select" value={AI_MODE_LABEL[s.aiMode] ?? '知识库检索'} onChange={(e) => setS({ ...s, aiMode: keyOfLabel(AI_MODE_LABEL, e.target.value, 'cached') })}>{Object.keys(AI_MODE_LABEL).map((key) => <option key={key} value={AI_MODE_LABEL[key]}>{AI_MODE_LABEL[key]}</option>)}</select></Field>
+            <Field label="考勤比对"><select className="select" value={RECOGNITION_MODE_LABEL[s.recognition] ?? '算法比对'} onChange={(e) => setS({ ...s, recognition: keyOfLabel(RECOGNITION_MODE_LABEL, e.target.value, 'algorithm') })}>{Object.keys(RECOGNITION_MODE_LABEL).map((key) => <option key={key} value={RECOGNITION_MODE_LABEL[key]}>{RECOGNITION_MODE_LABEL[key]}</option>)}</select></Field>
+            <Field label="画面采集"><select className="select" value={CAPTURE_MODE_LABEL[s.capture] ?? '摄像头抓拍'} onChange={(e) => setS({ ...s, capture: keyOfLabel(CAPTURE_MODE_LABEL, e.target.value, 'camera') })}>{Object.keys(CAPTURE_MODE_LABEL).map((key) => <option key={key} value={CAPTURE_MODE_LABEL[key]}>{CAPTURE_MODE_LABEL[key]}</option>)}</select></Field>
+            <Field label="学术检索"><select className="select" value={ACADEMIC_SEARCH_LABEL[s.academicSearch] ?? '本地索引'} onChange={(e) => setS({ ...s, academicSearch: keyOfLabel(ACADEMIC_SEARCH_LABEL, e.target.value, 'local') })}>{Object.keys(ACADEMIC_SEARCH_LABEL).map((key) => <option key={key} value={ACADEMIC_SEARCH_LABEL[key]}>{ACADEMIC_SEARCH_LABEL[key]}</option>)}</select></Field>
+            <Field label="统一认证"><select className="select" value={SSO_MODE_LABEL[s.sso] ?? '本地账号'} onChange={(e) => setS({ ...s, sso: keyOfLabel(SSO_MODE_LABEL, e.target.value, 'local') })}>{Object.keys(SSO_MODE_LABEL).map((key) => <option key={key} value={SSO_MODE_LABEL[key]}>{SSO_MODE_LABEL[key]}</option>)}</select></Field>
             <div className="field"><span className="field-label">开关</span><div className="stack" style={{ gap: 4 }}><Toggle checked={!!s.maintenance} onChange={(v) => setS({ ...s, maintenance: v })} label="维护入口" /><Toggle checked={!!s.audit} onChange={(v) => setS({ ...s, audit: v })} label="操作审计" /></div></div>
           </div>
           <div className="form-actions" style={{ marginTop: 12 }}><span className="caption">设置保存在本地，不改变外部服务配置。</span><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.admin.saveSettings(s), '已保存')}>保存设置</button></div>
