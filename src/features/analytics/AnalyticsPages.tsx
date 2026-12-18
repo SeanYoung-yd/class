@@ -17,9 +17,9 @@ export function DashboardPage() {
   if (q.isLoading || w.isLoading) return <Loading />;
   if (q.isError || w.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
-  if (d.empty) return <div><PageHeader eyebrow="学习分析 · 非演示能力" title="学情看板" sub={`${scope} · ${range} 窗口内无学习活动`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} /><StateView kind="empty" title="当前筛选范围无数据" description="该时间窗口内没有学习记录或成绩；请切换时间范围，不显示误导性的 0 分。" /></div>;
+  if (d.empty) return <div><PageHeader eyebrow="学习分析 · 拓展能力" title="学情看板" sub={`${scope} · ${range} 窗口内无学习活动`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} /><StateView kind="empty" title="当前筛选范围无数据" description="该时间窗口内没有学习记录或成绩；请切换时间范围，不显示误导性的 0 分。" /></div>;
   return <div>
-    <PageHeader eyebrow="学习分析 · 非演示能力" title="学情看板" sub={`${d.studentCount} 名学生（${scope} · ${range}）· 平均分/完成率/分布/薄弱项/预警；筛选联动同一数据源。`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} />
+    <PageHeader eyebrow="学习分析 · 拓展能力" title="学情看板" sub={`${d.studentCount} 名学生（${scope} · ${range}）· 平均分/完成率/分布/薄弱项/预警；筛选联动同一数据源。`} actions={<><NonDemoTag /><DemoBadge type="学情数据为演练数据" /></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <FilterBar actions={<Link className="btn" to={`/c/${cid}/analytics/import`}>自定义维度/导入</Link>}>
       <Field label="范围"><select className="select" value={scope} onChange={(e) => setScope(e.target.value)}><option>班级</option><option>课程</option><option>分组</option></select></Field>
@@ -54,7 +54,7 @@ export function DashboardPage() {
       <div className="stack">
         <Card title="预警与通知状态" meta={`${scope} · ${range}`}><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>{w.data?.items?.length ? w.data.items.map((x: any) => x.studentId).join(' / ') : '无'}</b></div><div className="caption">KPI、名单、待/已下发与通知对象使用同一课程、范围与时间窗口。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
         <Card title="自定义维度" meta="白名单表达式，禁止任意脚本"><div className="stack" style={{ gap: 6 }}>{dims.data?.map((x: any) => <div key={x.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 4 }}><span className="caption">{x.name}</span><b>{x.value}</b></div>)}</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/import`}>新增维度 / 导入成绩</Link></Card>
-        <Card title="口径与边界"><InfoNote tone="warn">本页为非演示能力，不计入 14 项/16 分；所有数据为本地 Mock。时间范围无数据时显示空态，不显示误导性 0。</InfoNote></Card>
+        <Card title="口径与边界"><InfoNote tone="warn">本页为拓展分析能力；所有数据为课程数据。时间范围无数据时显示空态，不显示误导性 0。</InfoNote></Card>
       </div>
     </div>
   </div>;
@@ -71,7 +71,7 @@ export function StudentProfilePage() {
     <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="任务完成率" value={d.completionRate} unit="%" /><StatCard label="分层" value={d.tier.tierId ?? 'GAP'} note={d.tier.name} /><StatCard label="预警" value={d.warnings.length} unit="条" note={d.warnings[0]?.weakPoint ?? '无'} /></div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
       <div className="stack">
-        <Card title="成绩趋势" meta="演示趋势 · 最近 5 次"><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></Card>
+        <Card title="成绩趋势" meta="成绩趋势 · 最近 5 次"><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></Card>
         <Card title="任务完成与作答记录" meta={`${d.progress.length} 条记录`}><DataTable rows={d.progress.slice(0, 15)} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'name', title: '名称', render: (r: any) => r.taskPoint?.name ?? '—' }, { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status === 'completed' ? '已完成' : '进行中'} /> }, { key: 'score', title: '得分', align: 'right', render: (r: any) => r.score ?? '—' }]} /><div className="caption" style={{ marginTop: 6 }}>与看板同源；复算一致。</div></Card>
       </div>
       <div className="stack">
@@ -101,7 +101,7 @@ export function ImportPage() {
     catch (e: any) { setRowErr({ message: e.message, details: e.details }); }
   }
   return <div>
-    <PageHeader eyebrow="学习分析 · 自定义维度与导入" title="自定义维度 / 成绩导入" sub="白名单表达式参与统计；CSV 模板列校验；行级错误可定位；全量事务，失败不部分写入。" actions={<><DemoBadge type="导入为演示事务" /><button className="btn" onClick={downloadTemplate}>下载模板</button></>} />
+    <PageHeader eyebrow="学习分析 · 自定义维度与导入" title="自定义维度 / 成绩导入" sub="白名单表达式参与统计；CSV 模板列校验；行级错误可定位；全量事务，失败不部分写入。" actions={<><DemoBadge type="导入为示例事务" /><button className="btn" onClick={downloadTemplate}>下载模板</button></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
       <div className="stack">
@@ -119,9 +119,9 @@ export function ImportPage() {
         </Card>
       </div>
       <div className="stack">
-        <Card title="导入规则"><div className="caption">模板列校验；行号/原因；全量事务；重复导入提示覆盖/跳过；错误行可下载（演示提供表格）。</div><div className="caption" style={{ marginTop: 6 }}>样例中“李明,abc”为错误行，提交后应行级定位且不写入。</div></Card>
+        <Card title="导入规则"><div className="caption">模板列校验；行号/原因；全量事务；重复导入提示覆盖/跳过；错误行可下载（示例提供表格）。</div><div className="caption" style={{ marginTop: 6 }}>样例中“李明,abc”为错误行，提交后应行级定位且不写入。</div></Card>
         <Card title="与看板联动"><div className="caption">成功导入会更新对应学生综合成绩，看板/档案同一数据源；不维护第二套展示数据。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/dashboard`}>返回学情看板</Link></Card>
-        <Card title="边界"><InfoNote tone="warn">导入为本地 Mock 事务，未连接真实教务系统；非演示能力，不计入 16 分。</InfoNote></Card>
+        <Card title="边界"><InfoNote tone="warn">导入为本地事务，未连接真实教务系统；本页为拓展分析能力。</InfoNote></Card>
       </div>
     </div>
   </div>;

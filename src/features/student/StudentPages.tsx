@@ -15,7 +15,7 @@ export function StudentTasksPage() {
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data; const mandatory = d.taskPoints.filter((t: any) => !t.elective); const completed = mandatory.filter((t: any) => t.progress?.status === 'completed').length;
   return <div>
-    <PageHeader eyebrow="学生端 · 学习" title="我的任务" sub={`${d.student.name} · 分层 ${d.tier.name} · 必做完成 ${completed}/${mandatory.length} · 选学不计入分母`} actions={<><DemoBadge type="学生演示账号" /><Link className="btn" to={`/c/${cid}/student/grades`}>我的成绩</Link><Link className="btn" to={`/c/${cid}/student/practice`}>实践入口</Link></>} />
+    <PageHeader eyebrow="学生端 · 学习" title="我的任务" sub={`${d.student.name} · 分层 ${d.tier.name} · 必做完成 ${completed}/${mandatory.length} · 选学不计入分母`} actions={<><DemoBadge type="学生登录账号" /><Link className="btn" to={`/c/${cid}/student/grades`}>我的成绩</Link><Link className="btn" to={`/c/${cid}/student/practice`}>实践入口</Link></>} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="完成率" value={Math.round((completed / Math.max(1, mandatory.length)) * 1000) / 10} unit="%" /><StatCard label="分层" value={d.tier.tierId === 'TIER-HIGH' ? '高分' : d.tier.tierId === 'TIER-LOW' ? '低分' : '未匹配'} note={d.tier.name} /><StatCard label="预警" value={d.student.overallScore < 60 ? '有' : '无'} note={d.student.weakPoint} /></div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
       <div className="stack">
@@ -73,34 +73,34 @@ export function StudentExamPage() {
   const [ip, setIp] = useState('10.24.8.36'); const [code, setCode] = useState('384915'); const [started, setStarted] = useState(false); const [submitted, setSubmitted] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({}); const [remaining, setRemaining] = useState(90 * 60); const [msg, setMsg] = useState(''); const realNow = useMemo(() => new Date().toISOString(), []); const [clock, setClock] = useState(realNow);
   useEffect(() => { if (!started || submitted) return; const t = setInterval(() => setRemaining((r) => Math.max(0, r - 1)), 1000); return () => clearInterval(t); }, [started, submitted]);
-  useEffect(() => { if (started && !submitted) { const on = () => { if (document.hidden) api.assessment.addEvent(cid, eid, { type: '切屏', detail: '页面隐藏（演示记录）' }).catch(() => {}); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); } }, [started, submitted, cid, eid]);
+  useEffect(() => { if (started && !submitted) { const on = () => { if (document.hidden) api.assessment.addEvent(cid, eid, { type: '切屏', detail: '页面隐藏（记录）' }).catch(() => {}); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); } }, [started, submitted, cid, eid]);
   if (exam.isLoading || paper.isLoading) return <Loading />;
   if (exam.isError || paper.isError || !exam.data || !paper.data) return <StateView kind="error" />;
   const e = exam.data; const p = paper.data;
   async function start() {
     setMsg('');
-    try { await api.assessment.start(cid, eid, { ip, accessCode: code, now: clock || realNow }); setStarted(true); setMsg(`IP、考试码与考试时间窗校验通过（演示时钟 ${clockLabel(clock || realNow)}），开始计时。`); }
+    try { await api.assessment.start(cid, eid, { ip, accessCode: code, now: clock || realNow }); setStarted(true); setMsg(`IP、考试码与考试时间窗校验通过（模拟时钟 ${clockLabel(clock || realNow)}），开始计时。`); }
     catch (err: any) { setMsg(`开考被拦截：${err.message}`); }
   }
   async function submit() { await run(() => api.assessment.addEvent(cid, eid, { type: '提交', detail: `已作答 ${Object.keys(answers).length}/${p.items.length} 题` }), '答卷已提交（只读）'); setSubmitted(true); }
   return <div>
-    <PageHeader eyebrow="学生端 · 考试作答" title={e.name} id={eid} sub={`${e.durationMin} 分钟 · ${p.items.length} 题 · IP 白名单 + 考试码；提交后只读，重复提交幂等`} actions={<><DemoBadge type="演示考试" />{started && !submitted && <span className={cx('tag', remaining < 300 ? 'red' : 'blue')}>剩余 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>}</>} />
+    <PageHeader eyebrow="学生端 · 考试作答" title={e.name} id={eid} sub={`${e.durationMin} 分钟 · ${p.items.length} 题 · IP 白名单 + 考试码；提交后只读，重复提交幂等`} actions={<><DemoBadge type="考试" />{started && !submitted && <span className={cx('tag', remaining < 300 ? 'red' : 'blue')}>剩余 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>}</>} />
     {!started ? <Card title="开考校验">
-      <div className="grid grid-4"><Field label="来源 IP"><select className="select" value={ip} onChange={(ev) => setIp(ev.target.value)}><option value="10.24.8.36">10.24.8.36（允许）</option><option value="203.0.113.9">203.0.113.9（非允许）</option></select></Field><Field label="考试码"><input className="input" value={code} onChange={(ev) => setCode(ev.target.value)} /></Field><Field label="演示时钟" hint="默认真实时间；切 08:30 演示有效，10:25/11:33 演示结束/过期"><select className="select" value={clock} onChange={(ev) => setClock(ev.target.value)}><option value={realNow}>当前真实时间 {clockLabel(realNow)}（默认）</option><option value={e.demoNow}>演示时钟 {clockLabel(e.demoNow)}（进行中）</option><option value={new Date(new Date(e.demoNow).getTime() + 115 * 60000).toISOString()}>10:25（考试已结束）</option><option value={new Date(new Date(e.demoNow).getTime() + 183 * 60000).toISOString()}>11:33（考试码已过期）</option></select></Field><div className="field"><span className="field-label">操作</span><button className="btn btn-primary" onClick={start}>校验并开始</button></div></div>
+      <div className="grid grid-4"><Field label="来源 IP"><select className="select" value={ip} onChange={(ev) => setIp(ev.target.value)}><option value="10.24.8.36">10.24.8.36（允许）</option><option value="203.0.113.9">203.0.113.9（非允许）</option></select></Field><Field label="考试码"><input className="input" value={code} onChange={(ev) => setCode(ev.target.value)} /></Field><Field label="模拟时钟" hint="默认真实时间；切 08:30 有效，10:25/11:33 结束/过期"><select className="select" value={clock} onChange={(ev) => setClock(ev.target.value)}><option value={realNow}>当前真实时间 {clockLabel(realNow)}（默认）</option><option value={e.demoNow}>模拟时钟 {clockLabel(e.demoNow)}（进行中）</option><option value={new Date(new Date(e.demoNow).getTime() + 115 * 60000).toISOString()}>10:25（考试已结束）</option><option value={new Date(new Date(e.demoNow).getTime() + 183 * 60000).toISOString()}>11:33（考试码已过期）</option></select></Field><div className="field"><span className="field-label">操作</span><button className="btn btn-primary" onClick={start}>校验并开始</button></div></div>
       {msg && <div className={cx('notice', msg.includes('拦截') ? 'danger' : 'success')} style={{ marginTop: 10 }}>{msg}</div>}
-      <div className="caption" style={{ marginTop: 8 }}>非指定 IP 被拦截；默认按真实时间校验，过期/未开始/已结束均给出明确提示。需要演示有效开考时选择“演示时钟 08:30”。允许范围 {e.ipAllowlist.join(', ')}。考试窗口 {clockLabel(e.startAt)}–{clockLabel(e.endAt)}，考试码至 {clockLabel(e.codeExpiresAt)}。</div>
+      <div className="caption" style={{ marginTop: 8 }}>非指定 IP 被拦截；默认按真实时间校验，过期/未开始/已结束均给出明确提示。需要有效开考时选择“模拟时钟 08:30”。允许范围 {e.ipAllowlist.join(', ')}。考试窗口 {clockLabel(e.startAt)}–{clockLabel(e.endAt)}，考试码至 {clockLabel(e.codeExpiresAt)}。</div>
     </Card> : <>
       {msg && <div className="notice success" style={{ marginBottom: 12 }}>{msg}</div>}
       {submitted && <div className="notice success" style={{ marginBottom: 12 }}>答卷已提交，页面只读。重复提交不会产生重复记录。</div>}
       <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 300px', alignItems: 'start' }}>
-        <Card title="试题" meta={`${p.items.length} 题 · 演示考试`}>
+        <Card title="试题" meta={`${p.items.length} 题 · 考试`}>
           <div className="stack">{p.items.map((it: any) => <div key={it.questionId} className="card card-pad" style={{ boxShadow: 'none' }}>
             <div className="between"><b style={{ fontSize: 13 }}>{it.orderNo}. {it.stem}</b><span className="tag">{it.type === 'single' ? '单选' : it.type === 'multiple' ? '多选' : '判断'}</span></div>
             <div className="row" style={{ marginTop: 6 }}>{it.options.map((o: string, i: number) => <label key={i} className="check"><input type={it.type === 'multiple' ? 'checkbox' : 'radio'} name={it.questionId} disabled={submitted} checked={(answers[it.questionId] ?? '').includes(String.fromCharCode(65 + i))} onChange={() => setAnswers((a) => ({ ...a, [it.questionId]: String.fromCharCode(65 + i) }))} />{o}</label>)}</div>
           </div>)}</div>
           <div className="form-actions" style={{ marginTop: 12 }}><span className="caption">已作答 {Object.keys(answers).length}/{p.items.length}</span><button className="btn btn-primary" disabled={busy || submitted} onClick={() => { if (confirm('确认提交？提交后只读。')) submit(); }}>{submitted ? '已提交' : '提交答卷'}</button></div>
         </Card>
-        <div className="stack"><Card title="考试信息"><div className="rp-stat"><span>开始</span><b>{fmtDate(e.startAt)}</b></div><div className="rp-stat"><span>结束</span><b>{fmtDate(e.endAt)}</b></div><div className="rp-stat"><span>切屏记录</span><b>{e.events?.filter((ev: any) => ev.type === '切屏').length ?? 0}</b></div><div className="rp-stat"><span>状态</span><b>{submitted ? '已提交' : '进行中'}</b></div></Card><Card title="警示"><InfoNote tone="warn">切屏/页面隐藏会记录监控事件；抓拍与识别为演示数据。考试码有效期与 IP 由教师配置。</InfoNote></Card></div>
+        <div className="stack"><Card title="考试信息"><div className="rp-stat"><span>开始</span><b>{fmtDate(e.startAt)}</b></div><div className="rp-stat"><span>结束</span><b>{fmtDate(e.endAt)}</b></div><div className="rp-stat"><span>切屏记录</span><b>{e.events?.filter((ev: any) => ev.type === '切屏').length ?? 0}</b></div><div className="rp-stat"><span>状态</span><b>{submitted ? '已提交' : '进行中'}</b></div></Card><Card title="警示"><InfoNote tone="warn">切屏/页面隐藏会记录监控事件；抓拍与识别为课程数据。考试码有效期与 IP 由教师配置。</InfoNote></Card></div>
       </div>
     </>}
   </div>;
@@ -112,12 +112,12 @@ export function StudentPracticePage() {
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="学生端 · 实践入口" title="实践空间入口" sub="进入本人实践场景；对话/评分记录仅本人可见；语音失败可转文字。" actions={<DemoBadge type="演示场景" />} />
+    <PageHeader eyebrow="学生端 · 实践入口" title="实践空间入口" sub="进入本人实践场景；对话/评分记录仅本人可见；语音失败可转文字。" actions={<DemoBadge type="实践场景" />} />
     <div className="grid grid-2">{q.data?.map((s: any) => <Card key={s.id} title={s.topic} meta={`${s.template} · ${s.status === 'completed' ? '已完成' : '进行中'}`}>
       <div className="grid grid-3" style={{ gap: 8 }}><div><div className="caption">对话</div><b>{s.dialogCount}</b></div><div><div className="caption">布展</div><b>{s.layoutCount}</b></div><div><div className="caption">评分</div><b>{s.total ?? '—'}</b></div></div>
       <Link className="btn btn-primary" style={{ marginTop: 10 }} to={`/c/${cid}/teaching/practice/${s.id}`}>进入实践场景</Link>
     </Card>)}</div>
-    <div style={{ marginTop: 12 }}><InfoNote>不显示他人对话/评分；实践场景为演示生成/预置模板，评分不构成真实考核结论。</InfoNote></div>
+    <div style={{ marginTop: 12 }}><InfoNote>不显示他人对话/评分；实践场景为生成/预置模板，评分不构成真实考核结论。</InfoNote></div>
   </div>;
 }
 

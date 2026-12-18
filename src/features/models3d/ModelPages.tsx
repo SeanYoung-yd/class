@@ -12,7 +12,7 @@ export function ModelsPage() {
   const [category, setCategory] = useState(''); const [qtext, setQtext] = useState(''); const [page, setPage] = useState(1);
   const q = useQuery({ queryKey: ['models', cid, category, qtext, page], queryFn: () => api.models.list(cid, { category: category || undefined, q: qtext || undefined, page, pageSize: 12 }) });
   return <div>
-    <PageHeader eyebrow="内容资源 · ● 演示项 08" title="3D 模型库" sub="模型库 120 个；3 个精模型 × 8 热点；Canvas 2.5D 等效呈现；批量识别为演示识别，待教师确认。" actions={<DemoBadge type="等效呈现 · 非真实 3D" />} />
+    <PageHeader eyebrow="内容资源 · 3D 模型库" title="3D 模型库" sub="模型库 120 个；3 个精模型 × 8 热点；Canvas 2.5D 等效呈现；批量识别为模拟识别，待教师确认。" actions={<DemoBadge type="等效呈现 · 非真实 3D" />} />
     <FilterBar actions={<button className="btn" onClick={() => { setCategory(''); setQtext(''); setPage(1); }}>重置</button>}>
       <Field label="分类"><select className="select" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}><option value="">全部分类</option>{['痕迹物证','现场重建','工具痕迹','生物物证'].map((c) => <option key={c}>{c}</option>)}</select></Field>
       <Field label="检索"><input className="input" value={qtext} onChange={(e) => { setQtext(e.target.value); setPage(1); }} placeholder="模型名称" /></Field>
@@ -40,8 +40,8 @@ export function ModelDetailPage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Model2DViewer hotspots={hotspots} title={m.name} selectedId={selected?.id} onSelect={setSelected} height={460} />
-        {!isStudent && <Card title="批量识别（演示识别）" meta="读取 parts.json 候选，生成 8 个候选热点；教师可编辑后保存">
-          <div className="btn-row"><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.models.detect(cid, mid), '已生成 8 个演示识别候选'); if (r) setCandidates(r.candidates); }}>{busy ? '识别中…' : '开始批量识别'}</button><span className="caption">来源 simulated · 非真实算法</span></div>
+        {!isStudent && <Card title="批量识别（模拟识别）" meta="读取 parts.json 候选，生成 8 个候选热点；教师可编辑后保存">
+          <div className="btn-row"><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.models.detect(cid, mid), '已生成 8 个模拟识别候选'); if (r) setCandidates(r.candidates); }}>{busy ? '识别中…' : '开始批量识别'}</button><span className="caption">来源 simulated · 非真实算法</span></div>
           {candidates.length > 0 && <div style={{ marginTop: 10 }}><div className="caption">候选（{candidates.length}）</div><div className="hotspot-list" style={{ marginTop: 6 }}>{candidates.map((c) => <div key={c.id} className="hotspot-item"><b>{c.name}</b><div className="caption">置信度 {c.confidence} · 待确认</div></div>)}</div><button className="btn" style={{ marginTop: 8 }} onClick={() => run(() => api.models.saveHotspots(cid, mid, candidates), '候选已保存为热点')}>全部确认保存</button></div>}
         </Card>}
       </div>
@@ -49,11 +49,11 @@ export function ModelDetailPage() {
         <Card title="热点列表" meta="点击选择；键盘 Tab 可达">
           <div className="hotspot-list">{hotspots.map((h) => <button key={h.id} className={cx('hotspot-item', selected?.id === h.id && 'active')} onClick={() => setSelected(h)}>{h.name}<div className="caption">{h.media}</div></button>)}</div>
         </Card>
-        {selected && <Card title={selected.name} meta={selected.id}><p className="muted" style={{ fontSize: 12.5 }}>{selected.intro}</p><div className="row" style={{ marginTop: 8 }}><span className="tag blue">{selected.media}</span><DemoBadge type="演示图文/音视频占位" /></div><div className="caption" style={{ marginTop: 6 }}>热点坐标归一化/局部坐标；重叠时以列表为准。</div></Card>}
+        {selected && <Card title={selected.name} meta={selected.id}><p className="muted" style={{ fontSize: 12.5 }}>{selected.intro}</p><div className="row" style={{ marginTop: 8 }}><span className="tag blue">{selected.media}</span><DemoBadge type="示意图文/音视频占位" /></div><div className="caption" style={{ marginTop: 6 }}>热点坐标归一化/局部坐标；重叠时以列表为准。</div></Card>}
         <Card title="识别与降级"><InfoNote tone="warn">Canvas 失败时显示静态图 + 热点列表 + 重试；音频被拦截显示“点击播放”；不声称真实批量识别。</InfoNote></Card>
       </div>
     </div>
-    <Modal open={embedOpen} title="嵌入章节" onClose={() => setEmbedOpen(false)} footer={<><button className="btn" onClick={() => setEmbedOpen(false)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.models.embed(cid, mid, taskPoint), '已写入章节嵌入关系（演示）'); if (r) setEmbedOpen(false); }}>确认嵌入</button></>}>
+    <Modal open={embedOpen} title="嵌入章节" onClose={() => setEmbedOpen(false)} footer={<><button className="btn" onClick={() => setEmbedOpen(false)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.models.embed(cid, mid, taskPoint), '已写入章节嵌入关系（示例）'); if (r) setEmbedOpen(false); }}>确认嵌入</button></>}>
       <div className="stack"><InfoNote>嵌入任务点后，学生端任务点内展示同一 2.5D 组件；只写关联，不复制模型。</InfoNote><Field label="目标任务点"><select className="select" value={taskPoint} onChange={(e) => setTaskPoint(e.target.value)}><option value="TP-025">TP-025 讯问模拟作业</option><option value="TP-026">TP-026 证据审查测验</option><option value="TP-001">TP-001 现场保护教学视频</option></select></Field></div>
     </Modal>
   </div>;

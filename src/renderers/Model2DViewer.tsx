@@ -51,6 +51,6 @@ export function Model2DViewer({ hotspots, title, onSelect, selectedId, height = 
       role="img" aria-label={`${title} 2.5D 模型，${hotspots.length} 个热点`}
       onMouseDown={(e) => setDrag({ x: e.clientX, rot: rotation })} onMouseMove={(e) => { if (drag) setRotation(drag.rot + (e.clientX - drag.x) * 0.01); }} onMouseUp={() => setDrag(null)} onMouseLeave={() => setDrag(null)}
       onTouchStart={(e) => { const t = e.touches[0]; setDrag({ x: t.clientX, rot: rotation }); }} onTouchMove={(e) => { if (drag && e.touches[0]) setRotation(drag.rot + (e.touches[0].clientX - drag.x) * 0.01); }} onTouchEnd={() => setDrag(null)} />
-    <div style={{ padding: 10, background: '#fff', borderTop: '1px solid var(--color-border)' }}><DemoBadge type="演示模型 / 等效呈现" /> <span className="caption">热点列表位于页面右侧，键盘可选择；旋转/缩放按钮替代手势。</span></div>
+    <div style={{ padding: 10, background: '#fff', borderTop: '1px solid var(--color-border)' }}><DemoBadge type="示意模型 / 等效呈现" /> <span className="caption">热点列表位于页面右侧，键盘可选择；旋转/缩放按钮替代手势。</span></div>
   </div>;
 }

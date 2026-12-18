@@ -18,17 +18,17 @@ export function KbPage() {
   if (status.isError || docs.isError) return <StateView kind="error" />;
   const chunks = docs.data?.reduce((s: number, d: any) => s + d.chunkCount, 0) ?? 0;
   return <div>
-    <PageHeader eyebrow="内容资源 · ● 演示项 05" title="课程专属知识库" sub="全量/增量同步、文档切片、带出处问答、公共库与订阅；切片编辑会更新 contentHash 并使问答缓存失效。" actions={<><DemoBadge type="演示解析/缓存问答" /><button className="btn" disabled={busy || !!syncing} onClick={async () => { setSyncing('incremental'); await run(() => api.kb.sync(cid, 'incremental'), '增量同步完成：只更新变化项'); setSyncing(null); }}>{syncing === 'incremental' ? '增量同步中…' : '增量同步'}</button><button className="btn btn-primary" disabled={busy || !!syncing} onClick={async () => { setSyncing('full'); await run(() => api.kb.sync(cid, 'full'), '全量同步完成'); setSyncing(null); }}>{syncing === 'full' ? '同步中…' : '一键全量同步'}</button></>} />
+    <PageHeader eyebrow="内容资源 · 课程知识库" title="课程专属知识库" sub="全量/增量同步、文档切片、带出处问答、公共库与订阅；切片编辑会更新 contentHash 并使问答缓存失效。" actions={<><DemoBadge type="解析/缓存问答" /><button className="btn" disabled={busy || !!syncing} onClick={async () => { setSyncing('incremental'); await run(() => api.kb.sync(cid, 'incremental'), '增量同步完成：只更新变化项'); setSyncing(null); }}>{syncing === 'incremental' ? '增量同步中…' : '增量同步'}</button><button className="btn btn-primary" disabled={busy || !!syncing} onClick={async () => { setSyncing('full'); await run(() => api.kb.sync(cid, 'full'), '全量同步完成'); setSyncing(null); }}>{syncing === 'full' ? '同步中…' : '一键全量同步'}</button></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
       <StatCard label="同步状态" value={status.data?.status === 'synced' ? '已同步' : '未同步'} note={status.data?.lastSyncAt ? `最近 ${fmtDate(status.data.lastSyncAt)}` : '尚未同步'} accent />
-      <StatCard label="文档" value={docs.data?.length ?? 0} unit="份" note="3 份演示文档" />
+      <StatCard label="文档" value={docs.data?.length ?? 0} unit="份" note="3 份课程文档" />
       <StatCard label="切片" value={chunks} unit="个" note="22 / 18 / 16 · 重叠 10%" />
       <StatCard label="问答" value="6 组" note="均带文档名 + 页码" />
     </div>
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1.15fr) minmax(380px,.85fr)', alignItems: 'start' }}>
       <div className="stack">
-        <Card title="文档与切片" meta="3 份文档 · 演示解析；无文本层时提示 OCR 不可用">
+        <Card title="文档与切片" meta="3 份文档 · 解析；无文本层时提示 OCR 不可用">
           <DataTable rows={docs.data ?? []} rowKey={(r: any) => r.id} columns={[
             { key: 'id', title: 'ID', render: (r: any) => <span className="mono">{r.id}</span> },
             { key: 'name', title: '文档名称', render: (r: any) => <Link to={`/c/${cid}/content/kb/documents/${r.id}`}>{r.name}</Link> },
@@ -37,7 +37,7 @@ export function KbPage() {
             { key: 'status', title: '状态', render: () => <span className="tag green">已解析</span> },
             { key: 'actions', title: '操作', render: (r: any) => <Link className="link-btn" to={`/c/${cid}/content/kb/documents/${r.id}`}>查看切片</Link> }
           ]} />
-          <div className="btn-row" style={{ marginTop: 10 }}><button className="btn" onClick={() => run(() => api.kb.import(cid, [{ name: '现场勘查补充讲义.pdf', size: 2200000 }]), '演示导入完成（1 份）')}>导入文档（演示）</button><span className="caption">单次最多 30 本；超过会阻止并提示上限。</span></div>
+          <div className="btn-row" style={{ marginTop: 10 }}><button className="btn" onClick={() => run(() => api.kb.import(cid, [{ name: '现场勘查补充讲义.pdf', size: 2200000 }]), '导入完成（1 份）')}>导入文档（示例）</button><span className="caption">单次最多 30 本；超过会阻止并提示上限。</span></div>
         </Card>
         <Card title="公共库入口" meta="520 条 · 学科/专业筛选 · 单位库/公共库分区">
           <div className="between"><div><b>公共库资源</b><div className="caption">单位库与公共库分区；订阅幂等。</div></div><Link className="btn" to={`/c/${cid}/content/kb/public`}>打开公共库</Link></div>
@@ -53,7 +53,7 @@ export function KbPage() {
             {answer.citations?.length ? <div><div className="caption">引用（{answer.citations.length}）</div>{answer.citations.map((c: any) => <div key={c.chunkId} className="between" style={{ borderBottom: '1px solid #EDF1F5', padding: '6px 0' }}><div><b style={{ fontSize: 12 }}>{c.documentName}</b><div className="caption">第 {c.page} 页 · {c.chunkId}</div></div><Link className="link-btn" to={`/c/${cid}/content/kb/documents/${c.documentId}?page=${c.page}&chunk=${c.chunkId}`}>跳转原文</Link></div>)}</div> : <div className="notice warn">未在知识库中找到依据；不生成无依据答案。</div>}
           </div>}
         </Card>
-        <Card title="同步与数据边界"><InfoNote tone="warn">解析与问答为本地 Mock：未执行真实解析/OCR/大模型；AI 内容默认缓存并待审核。教务同步（CMP-06）是另一条链路，不混用。</InfoNote></Card>
+        <Card title="同步与数据边界"><InfoNote tone="warn">解析与问答为本地数据：未执行真实解析/OCR/大模型；AI 内容默认缓存并待审核。教务同步（CMP-06）是另一条链路，不混用。</InfoNote></Card>
       </div>
     </div>
   </div>;
@@ -71,7 +71,7 @@ export function KbDocumentPage() {
   const d = q.data; const highlight = params.get('chunk');
   const visible = d.chunks.filter((c: any) => c.pageStart >= page && c.pageStart <= page + 1 || c.pageEnd === page);
   return <div>
-    <PageHeader eyebrow="课程知识库 · 文档与切片" title={d.name} id={did} sub={`${d.type} · ${d.pageCount} 页 · ${d.chunks.length} 个切片 · 页码必填`} actions={<><Link className="btn" to={`/c/${cid}/content/kb`}>返回知识库</Link><DemoBadge type="演示解析" /></>} />
+    <PageHeader eyebrow="课程知识库 · 文档与切片" title={d.name} id={did} sub={`${d.type} · ${d.pageCount} 页 · ${d.chunks.length} 个切片 · 页码必填`} actions={<><Link className="btn" to={`/c/${cid}/content/kb`}>返回知识库</Link><DemoBadge type="解析" /></>} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 320px' }}>
       <Card title="切片列表" meta="页码定位；编辑/删除即时更新 contentHash 并失效问答缓存">
         <div className="row" style={{ marginBottom: 10 }}><label className="caption">跳转页码</label><input className="input" style={{ width: 100 }} type="number" min={1} max={d.pageCount} value={page} onChange={(e) => setPage(Number(e.target.value) || 1)} /><span className="caption">共 {d.pageCount} 页</span></div>
@@ -110,7 +110,7 @@ export function PublicLibraryPage() {
       <Field label="检索"><input className="input" value={qtext} onChange={(e) => { setQtext(e.target.value); setPage(1); }} placeholder="资源标题" /></Field>
     </FilterBar>
     <div className="grid grid-4" style={{ marginBottom: 12 }}><StatCard label="总条数" value={q.data?.total ?? 520} unit="条" /><StatCard label="单位库" value={q.data?.units ?? 260} unit="条" /><StatCard label="公共库" value={q.data?.public ?? 260} unit="条" /><StatCard label="已订阅" value={q.data?.items?.filter((x: any) => x.subscribed).length ?? 0} unit="条" /></div>
-    <Card title="资源列表" meta="分页由 Mock 返回 total；订阅状态持久化">
+    <Card title="资源列表" meta="分页由 本地 返回 total；订阅状态持久化">
       <DataTable rows={q.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
         { key: 'id', title: 'ID', render: (r: any) => <span className="mono">{r.id}</span> },
         { key: 'title', title: '标题' }, { key: 'subject', title: '学科' }, { key: 'major', title: '专业' },

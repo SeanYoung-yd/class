@@ -40,7 +40,7 @@ export function ExhibitionStage({ boards, height = 520, compact = false, onBoard
       ctx.strokeStyle = '#FFF6D8'; ctx.lineWidth = 1.5; ctx.stroke();
     }
     ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.fillText('EduCourse 智课平台 · 虚拟展厅（Canvas 2.5D 等效呈现）', 16, H - 14);
-    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.textAlign = 'right'; ctx.fillText('演示占位 · 非真实 3D', W - 16, H - 14);
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.textAlign = 'right'; ctx.fillText('占位 · 非真实 3D', W - 16, H - 14);
   }, [path, index, compact]);
 
   useEffect(() => { draw(progress); }, [draw, progress]);
@@ -74,7 +74,7 @@ export function ExhibitionStage({ boards, height = 520, compact = false, onBoard
     <canvas ref={canvasRef} style={{ width: '100%', height }} aria-label="虚拟展厅 2.5D 场景" role="img" />
     <div className="exhibition-ui">
       <div className="exhibition-top">
-        <div className="row"><span className="tag gold">等效呈现（2.5D）</span><DemoBadge type="演示旁白/文字稿" /></div>
+        <div className="row"><span className="tag gold">等效呈现（2.5D）</span><DemoBadge type="旁白/文字稿" /></div>
         <div className="row" style={{ gap: 4 }}>
           <button className="btn btn-sm" onClick={() => setPlaying((v) => !v)} aria-label={playing ? '暂停导览' : '继续导览'}>{playing ? '暂停' : '继续'}</button>
           <button className="btn btn-sm" onClick={() => { setProgress(0); setPlaying(true); }}>重播</button>
@@ -89,7 +89,7 @@ export function ExhibitionStage({ boards, height = 520, compact = false, onBoard
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn btn-sm" onClick={speak} disabled={audioState === 'playing'}>{audioState === 'playing' ? '旁白播放中…' : '播放旁白'}</button>
             <button className="btn btn-sm" onClick={() => { try { window.speechSynthesis?.cancel(); } catch { /* noop */ } setAudioState('idle'); }}>停止</button>
-            <span className="caption">{audioState === 'unavailable' ? '语音不可用，文字稿始终可见' : '演示合成语音'}</span>
+            <span className="caption">{audioState === 'unavailable' ? '语音不可用，文字稿始终可见' : '示例合成语音'}</span>
           </div>
           <div className="tour-progress"><span style={{ width: `${Math.round(progress * 100)}%` }} /></div>
           <div className="caption" style={{ marginTop: 4 }}>导览进度 {Math.round(progress * 100)}% · {playing ? '自动导览中' : '已暂停'} · 4 块路径展板</div>

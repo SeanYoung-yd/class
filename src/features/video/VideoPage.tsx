@@ -11,7 +11,7 @@ export function VideoPage() {
   const q = useQuery({ queryKey: ['video', cid, tpid], queryFn: () => api.video.get(cid, tpid) });
   const { run, busy, error } = useAsyncAction();
   const [start, setStart] = useState(0); const [end, setEnd] = useState(0); const [time, setTime] = useState(0);
-  const [replaceOpen, setReplaceOpen] = useState(false); const [newDuration, setNewDuration] = useState(600); const [newName, setNewName] = useState('替换演示视频');
+  const [replaceOpen, setReplaceOpen] = useState(false); const [newDuration, setNewDuration] = useState(600); const [newName, setNewName] = useState('替换教学视频');
   const [invariants, setInvariants] = useState<any>(null);
   useEffect(() => { if (q.data?.asset) { setStart(q.data.asset.startSec); setEnd(q.data.asset.endSec); } }, [q.data]);
   if (q.isLoading) return <Loading />;
@@ -19,7 +19,7 @@ export function VideoPage() {
   const d = q.data; const asset = d.asset; const duration = asset.durationSec;
   const localError = end <= start ? '终点必须大于起点' : end - start < 5 ? '片段最短 5 秒' : end > duration ? `终点不能超过 ${duration} 秒` : start < 0 ? '起点不能小于 0' : '';
   return <div>
-    <PageHeader eyebrow="内容资源 · ● 演示项 07" title="视频任务点虚拟剪辑" id={tpid} sub={`${asset.name} · 源视频 ${fmt(duration)} · 当前片段 ${fmt(asset.startSec)}–${fmt(asset.endSec)} · 有效时长 ${asset.endSec - asset.startSec} 秒`} actions={<><DemoBadge type="演示占位媒体" /><SpecBadge specValid={asset.specValid} reason={asset.specValidReason} /><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link></>} />
+    <PageHeader eyebrow="内容资源 · 视频任务点" title="视频任务点虚拟剪辑" id={tpid} sub={`${asset.name} · 源视频 ${fmt(duration)} · 当前片段 ${fmt(asset.startSec)}–${fmt(asset.endSec)} · 有效时长 ${asset.endSec - asset.startSec} 秒`} actions={<><DemoBadge type="占位媒体" /><SpecBadge specValid={asset.specValid} reason={asset.specValidReason} /><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     {invariants && <div className="notice success" style={{ marginBottom: 12 }}>替换成功：历史学习记录 {invariants.learningRecordCount} 条、成绩 {invariants.scoreCount} 条，数量与数值均未改变。新版本：{asset.versions[asset.versions.length - 1]?.name}。</div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
@@ -66,7 +66,7 @@ export function VideoPage() {
       </div>
     </div>
     <Modal open={replaceOpen} title="替换视频" onClose={() => setReplaceOpen(false)} footer={<><button className="btn" onClick={() => setReplaceOpen(false)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.video.replace(cid, tpid, { name: newName, durationSec: newDuration }), '视频已替换，历史记录与成绩不变'); if (r) { setInvariants(r.invariants); setReplaceOpen(false); q.refetch(); } }}>{busy ? '替换中…' : '确认替换'}</button></>}>
-      <div className="stack"><InfoNote tone="warn">替换将新增版本并切换当前版本；历史学习记录/成绩不更新、不删除。演示用内置占位资产，不上传真实文件。</InfoNote><Field label="新视频名称"><input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} /></Field><Field label="新视频时长（秒）"><input className="input" type="number" min={1} value={newDuration} onChange={(e) => setNewDuration(Number(e.target.value))} /></Field></div>
+      <div className="stack"><InfoNote tone="warn">替换将新增版本并切换当前版本；历史学习记录/成绩不更新、不删除。可使用内置占位资产，不上传真实文件。</InfoNote><Field label="新视频名称"><input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} /></Field><Field label="新视频时长（秒）"><input className="input" type="number" min={1} value={newDuration} onChange={(e) => setNewDuration(Number(e.target.value))} /></Field></div>
     </Modal>
   </div>;
 }

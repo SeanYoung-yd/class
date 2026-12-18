@@ -13,7 +13,7 @@ export function DedupListPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="考核评价 · ● 演示项 12" title="作业智能查重" sub="3 份作业 · 5 库切换 · 总体/分段相似度 · 逐句高亮 + 来源类型/原文片段；无命中 0.0%。" actions={<><DemoBadge type="演示查重库" /><span className="tag blue">5 库</span></>} />
+    <PageHeader eyebrow="考核评价 · 作业智能查重" title="作业智能查重" sub="3 份作业 · 5 库切换 · 总体/分段相似度 · 逐句高亮 + 来源类型/原文片段；无命中 0.0%。" actions={<><DemoBadge type="查重库" /><span className="tag blue">5 库</span></>} />
     <div className="grid grid-4" style={{ marginBottom: 12 }}><StatCard label="作业" value={q.data?.total ?? 3} unit="份" /><StatCard label="查重库" value={libs.data?.length ?? 5} unit="个" note="ALL/BOOK/NON_BOOK/LAW/SELF" /><StatCard label="有命中" value={q.data?.items?.filter((a: any) => a.report?.overallRate > 0).length ?? 2} unit="份" /><StatCard label="无命中" value={q.data?.items?.filter((a: any) => (a.report?.overallRate ?? 0) === 0).length ?? 1} unit="份" note="显示 0.0%，不报错" /></div>
     <Card title="作业与查重结果" meta="点击进入报告；切库生成新报告版本，旧报告保留">
       <DataTable rows={q.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
@@ -43,7 +43,7 @@ export function DedupReportPage() {
   const mismatched = report.library !== lib;
   const paragraphs = buildDedupParagraphs(assignment.content, report.hits);
   return <div>
-    <PageHeader eyebrow="作业查重 · 报告" title={assignment.title} id={assignment.id} sub={`${assignment.studentName} · ${report.library} 库 · 总体 ${report.overallRate.toFixed(1)}% · 版本 v${report.version}`} actions={<><DemoBadge type="演示查重" /><Link className="btn" to={`/c/${cid}/assessment/dedup`}>返回列表</Link></>} />
+    <PageHeader eyebrow="作业查重 · 报告" title={assignment.title} id={assignment.id} sub={`${assignment.studentName} · ${report.library} 库 · 总体 ${report.overallRate.toFixed(1)}% · 版本 v${report.version}`} actions={<><DemoBadge type="查重" /><Link className="btn" to={`/c/${cid}/assessment/dedup`}>返回列表</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     {mismatched && <div className="notice warn" style={{ marginBottom: 12 }}>当前选择 {lib} 库；该库尚无报告，先展示最近版本 {report.library}。点击“按所选库重检”生成 {lib} 库报告。</div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>

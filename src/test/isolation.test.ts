@@ -235,7 +235,7 @@ describe('R-09 课程作用域数据隔离：组卷 / 门户 / 题库统计', ()
     const mainBefore = await call('GET', `/courses/${MAIN}/portal`) as any;
     const shellBefore = await call('GET', `/courses/${SHELL}/portal`) as any;
     expect(mainBefore.data.intro).toBe('面向侦查学专业核心课程，覆盖现场勘查、侦查措施、讯问与证据审查等 5 章 12 节 64 个知识点，配套 27 个任务点、3 组闯关与 2 套高阶分层。');
-    expect(shellBefore.data.intro).toBe('仅含章节结构的条件性课程壳，用于跨课程同步演示；AC-09 为条件项。');
+    expect(shellBefore.data.intro).toBe('仅含章节结构的条件性课程壳，用于跨课程同步示例；AC-09 为条件项。');
     const mainPortalBefore = { intro: mainBefore.data.intro, published: mainBefore.data.published, embedded: mainBefore.data.embedded, images: mainBefore.data.images, promo: mainBefore.data.promo };
     const shellText = '课程壳门户隔离验证（SHELL）：只写 COURSE-CSI-SHELL。';
 

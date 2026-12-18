@@ -1,7 +1,7 @@
 import type { Route } from '../router';
 import type { Annotation, DedupHit, DedupReport } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, counts } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, studentOrTeacher, num, paginate, MockError, randomCode, courseObject } from './util';
+import { ok, courseOf, requireTeacher, requireSession, studentOrTeacher, num, paginate, 本地Error, randomCode, courseObject } from './util';
 import { generatePapers, paperDiff, peerTotal, validateWeights, validateExamWindow, dedupSegments, dedupOverall } from '../rules';
 
 const LIBRARIES = [
@@ -30,12 +30,12 @@ export const assessmentRoutes: Route[] = [
   { method: 'POST', pattern: '/courses/:cid/papers/generate', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid, course } = courseOf(ctx);
     const n = num(ctx.body?.questionCount, 20); const setCount = num(ctx.body?.setCount, 3); const rate = num(ctx.body?.repeatRate, 0.2);
-    if (rate > 0 && rate < 0.01) throw new MockError(422, 'REPEAT_RATE_UNREACHABLE', '重复率仅支持 0 或 1%–80% 的整数百分比', { requested: rate, rateStep: 1 / n });
+    if (rate > 0 && rate < 0.01) throw new 本地Error(422, 'REPEAT_RATE_UNREACHABLE', '重复率仅支持 0 或 1%–80% 的整数百分比', { requested: rate, rateStep: 1 / n });
     const seed = Math.trunc(num(ctx.body?.seed, 20261209));
     // 课程作用域唯一来源：题库筛选、试卷 courseId、ID 前缀均取自路由 :cid，禁止跨课程兜底。
     const idPrefix = course.shell ? `PAPER-${cid.replace(/^COURSE-/, '')}` : 'PAPER';
     const result = generatePapers(db, { questionCount: n, setCount, repeatRate: rate, courseId: cid, kpIds: ctx.body?.kpIds, seed, idPrefix });
-    if (!result.ok || !result.papers) throw new MockError(422, result.code ?? 'VALIDATION_FAILED', result.message ?? '组卷失败', result.details);
+    if (!result.ok || !result.papers) throw new 本地Error(422, result.code ?? 'VALIDATION_FAILED', result.message ?? '组卷失败', result.details);
     for (const paper of result.papers) {
       const fixed = { ...paper, createdAt: db.meta.demoNow };
       const existing = db.papers.find((x) => x.id === fixed.id && x.courseId === cid);
@@ -47,7 +47,7 @@ export const assessmentRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/papers/:pid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.papers.find((x) => x.id === ctx.params.pid && x.courseId === cid);
-    if (!p) throw new MockError(404, 'NOT_FOUND', '试卷不存在');
+    if (!p) throw new 本地Error(404, 'NOT_FOUND', '试卷不存在');
     const items = p.items.map((it) => ({ ...it, question: db.questions.find((q) => q.id === it.questionId) }));
     const others = db.papers.filter((x) => x.courseId === cid && x.id !== p.id);
     const pairwise = others.map((o) => paperDiff(p, o));
@@ -62,31 +62,31 @@ export const assessmentRoutes: Route[] = [
     return ok({ paperId: p.id, formula: 'same = k；diff = n − k；symmetricDiff = 2 × diff', diffDefinition: 'diff 为单套独有，不是两套差异之和', same: [...a].filter((x) => b.has(x)).length, diff: p.questionCount - [...a].filter((x) => b.has(x)).length, symmetricDiff: 2 * (p.questionCount - [...a].filter((x) => b.has(x)).length), sharedIds: [...a].filter((x) => b.has(x)), uniqueToBaseIds: [...a].filter((x) => !b.has(x)), uniqueToTargetIds: [...b].filter((x) => !a.has(x)), pairwise: othersItems.map((o) => o.diff) });
   }},
   { method: 'GET', pattern: '/courses/:cid/exams/:eid', handler: (ctx) => {
-    const { db } = courseOf(ctx); const e = db.exams.find((x) => x.id === ctx.params.eid && x.courseId === ctx.params.cid); if (!e) throw new MockError(404, 'NOT_FOUND', '考试不存在');
+    const { db } = courseOf(ctx); const e = db.exams.find((x) => x.id === ctx.params.eid && x.courseId === ctx.params.cid); if (!e) throw new 本地Error(404, 'NOT_FOUND', '考试不存在');
     const student = ctx.session?.role === 'student';
     return ok({ ...e, accessCode: student ? '' : e.accessCode, demoNow: db.meta.demoNow, events: db.proctorEvents.filter((ev) => ev.examId === e.id), paper: db.papers.find((p) => p.id === e.paperId) ?? null, mode: student ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/exams/:eid/settings', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const e = courseObject(db.exams, ctx.params.eid, cid, '考试不存在');
     const ips = Array.isArray(ctx.body?.ipAllowlist) ? ctx.body.ipAllowlist.map(String).filter(Boolean) : e.ipAllowlist;
-    for (const ip of ips) { if (!/^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(ip)) throw new MockError(422, 'VALIDATION_FAILED', `IP 格式不合法：${ip}`); }
+    for (const ip of ips) { if (!/^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(ip)) throw new 本地Error(422, 'VALIDATION_FAILED', `IP 格式不合法：${ip}`); }
     const next = patchItem('exams', e.id, { ipAllowlist: ips, accessCode: ctx.body?.regenerateCode ? randomCode(num(ctx.body?.seed, Date.now() % 100000)) : e.accessCode, durationMin: num(ctx.body?.durationMin, e.durationMin) }, { actor: ctx.session?.userId ?? 'unknown', action: '保存考试设置', detail: `${ips.length} 个 IP` });
     return ok(next);
   }},
   { method: 'POST', pattern: '/courses/:cid/exams/:eid/start', handler: (ctx) => {
-    const { db, session, cid } = courseOf(ctx); if (session.role !== 'student' && !ctx.body?.simulate) throw new MockError(403, 'PREVIEW_READONLY', '教师预览不产生考试记录；请使用学生账号或标记模拟'); const e = courseObject(db.exams, ctx.params.eid, cid, '考试不存在');
+    const { db, session, cid } = courseOf(ctx); if (session.role !== 'student' && !ctx.body?.simulate) throw new 本地Error(403, 'PREVIEW_READONLY', '教师预览不产生考试记录；请使用学生账号或标记模拟'); const e = courseObject(db.exams, ctx.params.eid, cid, '考试不存在');
     const ip = String(ctx.body?.ip ?? '10.24.8.36'); const code = String(ctx.body?.accessCode ?? e.accessCode);
     const allowed = e.ipAllowlist.some((range) => range.endsWith('/8') ? ip.startsWith(range.split('.').slice(0, 1)[0] + '.') : ip === range);
-    if (!allowed) throw new MockError(403, 'FORBIDDEN', `当前 IP ${ip} 不在允许范围（${e.ipAllowlist.join(', ')}）`);
+    if (!allowed) throw new 本地Error(403, 'FORBIDDEN', `当前 IP ${ip} 不在允许范围（${e.ipAllowlist.join(', ')}）`);
     const now = String(ctx.body?.now ?? db.meta.demoNow);
     const win = validateExamWindow(e, now, code);
-    if (!win.ok) throw new MockError(403, win.code, win.message, { now, startAt: e.startAt, endAt: e.endAt, codeExpiresAt: e.codeExpiresAt });
+    if (!win.ok) throw new 本地Error(403, win.code, win.message, { now, startAt: e.startAt, endAt: e.endAt, codeExpiresAt: e.codeExpiresAt });
     if (!db.proctorEvents.some((ev) => ev.examId === e.id && ev.type === '开考')) createItem('proctorEvents', { id: `PE-${Date.now().toString(36)}`, examId: e.id, studentId: ctx.session?.studentId ?? 'STU-01', type: '开考', at: new Date().toISOString(), detail: `IP ${ip} 校验通过`, source: 'system' });
     return ok({ ok: true, exam: e, ip, startedAt: new Date().toISOString() });
   }},
   { method: 'POST', pattern: '/courses/:cid/exams/:eid/events', handler: (ctx) => {
-    const { db, session, cid } = courseOf(ctx); if (session.role !== 'student' && !ctx.body?.simulate) throw new MockError(403, 'PREVIEW_READONLY', '教师预览不产生考试记录'); const e = courseObject(db.exams, ctx.params.eid, cid, '考试不存在');
-    const ev = { id: `PE-${Date.now().toString(36)}`, examId: e.id, studentId: String(ctx.body?.studentId ?? ctx.session?.studentId ?? 'STU-01'), type: String(ctx.body?.type ?? '切屏'), at: new Date().toISOString(), detail: String(ctx.body?.detail ?? '演示事件'), source: 'simulated' };
+    const { db, session, cid } = courseOf(ctx); if (session.role !== 'student' && !ctx.body?.simulate) throw new 本地Error(403, 'PREVIEW_READONLY', '教师预览不产生考试记录'); const e = courseObject(db.exams, ctx.params.eid, cid, '考试不存在');
+    const ev = { id: `PE-${Date.now().toString(36)}`, examId: e.id, studentId: String(ctx.body?.studentId ?? ctx.session?.studentId ?? 'STU-01'), type: String(ctx.body?.type ?? '切屏'), at: new Date().toISOString(), detail: String(ctx.body?.detail ?? '事件'), source: 'simulated' };
     createItem('proctorEvents', ev, { actor: ctx.session?.userId ?? 'unknown', action: '监控事件', detail: ev.type });
     return ok(ev);
   }},
@@ -108,13 +108,13 @@ export const assessmentRoutes: Route[] = [
   }},
   { method: 'PUT', pattern: '/courses/:cid/answer-sheets/:sheetId/grade', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const s = courseObject(db.answerSheets, ctx.params.sheetId, cid, '答卷不存在');
-    const score = num(ctx.body?.score, s.score ?? 0); if (score < 0 || score > 100) throw new MockError(422, 'VALIDATION_FAILED', '分数必须在 0–100 之间');
+    const score = num(ctx.body?.score, s.score ?? 0); if (score < 0 || score > 100) throw new 本地Error(422, 'VALIDATION_FAILED', '分数必须在 0–100 之间');
     return ok(patchItem('answerSheets', s.id, { score: Math.round(score * 10) / 10, comment: String(ctx.body?.comment ?? s.comment), status: '已阅' }, { actor: ctx.session?.userId ?? 'unknown', action: '阅卷打分', detail: `${s.id} ${score}` }));
   }},
   { method: 'PUT', pattern: '/courses/:cid/answer-sheets/:sheetId/answers/:qid', handler: (ctx) => {
-    requireTeacher(ctx); const { db } = courseOf(ctx); const s = db.answerSheets.find((x) => x.id === ctx.params.sheetId && x.courseId === ctx.params.cid); if (!s) throw new MockError(404, 'NOT_FOUND', '答卷不存在');
-    const answer = s.answers.find((a) => a.questionId === ctx.params.qid); if (!answer) throw new MockError(404, 'NOT_FOUND', '题目不在答卷中');
-    const score = num(ctx.body?.score, 0); if (score < 0 || score > 10) throw new MockError(422, 'VALIDATION_FAILED', '单题得分必须在 0–10 之间');
+    requireTeacher(ctx); const { db } = courseOf(ctx); const s = db.answerSheets.find((x) => x.id === ctx.params.sheetId && x.courseId === ctx.params.cid); if (!s) throw new 本地Error(404, 'NOT_FOUND', '答卷不存在');
+    const answer = s.answers.find((a) => a.questionId === ctx.params.qid); if (!answer) throw new 本地Error(404, 'NOT_FOUND', '题目不在答卷中');
+    const score = num(ctx.body?.score, 0); if (score < 0 || score > 10) throw new 本地Error(422, 'VALIDATION_FAILED', '单题得分必须在 0–10 之间');
     const answers = s.answers.map((a) => a.questionId === answer.questionId ? { ...a, score: Math.round(score * 10) / 10 } : a);
     const total = Math.round(answers.reduce((sum: number, a: { score: number | null }) => sum + (a.score ?? 0), 0) * 10) / 10;
     const next = patchItem('answerSheets', s.id, { answers, score: total, status: '已阅', comment: String(ctx.body?.comment ?? s.comment) }, { actor: ctx.session?.userId ?? 'unknown', action: '按题阅卷', detail: `${answer.questionId} ${score}` });
@@ -132,7 +132,7 @@ export const assessmentRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/peer/weights', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(db.peerWeights.find((w) => w.courseId === cid) ?? { courseId: cid, teacherWeight: 40, studentWeight: 30, participationWeight: 30 }); }},
   { method: 'PUT', pattern: '/courses/:cid/peer/weights', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const w = { courseId: cid, teacherWeight: num(ctx.body?.teacherWeight), studentWeight: num(ctx.body?.studentWeight), participationWeight: num(ctx.body?.participationWeight) };
-    if (!validateWeights(w)) throw new MockError(422, 'WEIGHT_SUM_INVALID', `三项权重合计必须为 100%，当前为 ${w.teacherWeight + w.studentWeight + w.participationWeight}%`);
+    if (!validateWeights(w)) throw new 本地Error(422, 'WEIGHT_SUM_INVALID', `三项权重合计必须为 100%，当前为 ${w.teacherWeight + w.studentWeight + w.participationWeight}%`);
     const existing = db.peerWeights.find((x) => x.courseId === cid);
     if (existing) return ok(patchItem('peerWeights', existing.id, w, { actor: ctx.session?.userId ?? 'unknown', action: '保存互评权重', detail: `${w.teacherWeight}/${w.studentWeight}/${w.participationWeight}` }));
     return ok(createItem('peerWeights', { id: 'PW-001', ...w }, { actor: ctx.session?.userId ?? 'unknown', action: '保存互评权重', detail: '新建' }));
@@ -140,7 +140,7 @@ export const assessmentRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/peer/assignments', handler: (ctx) => { const { db, cid } = courseOf(ctx); const s = requireSession(ctx); let items = db.peerAssignments.filter((x) => x.courseId === cid); if (s.role === 'student') items = items.filter((x) => x.studentId === s.studentId); return ok(paginate(items, ctx.query)); }},
   { method: 'GET', pattern: '/courses/:cid/peer/assignments/:aid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const a = courseObject(db.peerAssignments, ctx.params.aid, cid, '互评任务不存在');
-    const s = requireSession(ctx); if (s.role === 'student' && a.studentId !== s.studentId) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
+    const s = requireSession(ctx); if (s.role === 'student' && a.studentId !== s.studentId) throw new 本地Error(404, 'NOT_FOUND', '对象不存在或无权访问');
     const w = db.peerWeights.find((x) => x.courseId === ctx.params.cid) ?? { teacherWeight: 40, studentWeight: 30, participationWeight: 30 };
     const participation = a.reviewerCount ? (a.submittedCount / a.reviewerCount) * 100 : 0;
     const total = peerTotal(a.teacherScore, a.score, participation, w);
@@ -148,7 +148,7 @@ export const assessmentRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/peer/reviews', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const s = requireSession(ctx); const a = courseObject(db.peerAssignments, String(ctx.body?.assignmentId ?? ''), cid, '互评任务不存在');
-    if (s.role === 'student' && a.studentId !== s.studentId) throw new MockError(403, 'FORBIDDEN', '只能提交本人互评任务');
+    if (s.role === 'student' && a.studentId !== s.studentId) throw new 本地Error(403, 'FORBIDDEN', '只能提交本人互评任务');
     const submitted = Math.min(a.reviewerCount, a.submittedCount + 1);
     return ok(patchItem('peerAssignments', a.id, { submittedCount: submitted }, { actor: s.userId, action: '提交互评', detail: a.id }));
   }},
@@ -162,13 +162,13 @@ export const assessmentRoutes: Route[] = [
     const library = String(ctx.query.library ?? 'ALL');
     const reports = db.dedupReports.filter((r) => r.assignmentId === a.id && r.courseId === ctx.params.cid);
     const latest = [...reports].reverse().find((r) => r.library === library) ?? [...reports].reverse().find((r) => r.library === 'ALL') ?? [...reports].reverse()[0];
-    if (!latest) throw new MockError(404, 'NOT_FOUND', '查重报告不存在');
+    if (!latest) throw new 本地Error(404, 'NOT_FOUND', '查重报告不存在');
     return ok({ assignment: a, report: latest, libraries: LIBRARIES, versions: reports.length, note: '总体相似度按命中相似度复算；无命中为 0.0%' });
   }},
   { method: 'POST', pattern: '/courses/:cid/dedup/recheck', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const a = courseObject(db.assignments, String(ctx.body?.assignmentId ?? ''), cid, '作业不存在');
     const library = String(ctx.body?.library ?? 'ALL'); const base = db.dedupReports.find((r) => r.assignmentId === a.id);
-    if (!base) throw new MockError(404, 'NOT_FOUND', '查重报告不存在');
+    if (!base) throw new 本地Error(404, 'NOT_FOUND', '查重报告不存在');
     const hits: DedupHit[] = library === 'ALL' ? base.hits : base.hits.filter((h) => h.library === library);
     const segmentRates = dedupSegments(hits);
     const overall = dedupOverall(segmentRates);

@@ -14,7 +14,7 @@ export function TasksPage() {
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
   return <div>
-    <PageHeader eyebrow="课程设计 · ● 演示项 03" title="任务与闯关" sub="3 个闯关组 · 每组 4 个门禁点 · 选学不计入分母 · 完成即解锁下一组。" actions={<><DemoBadge type="规则实时生效" /><select className="select" style={{ width: 160 }} value={studentId} onChange={(e) => setStudentId(e.target.value)} aria-label="查看学生进度"><option value="STU-01">预览 STU-01 陈雨</option><option value="STU-02">预览 STU-02 李明</option></select><Link className="btn" to={`/c/${cid}/design/tasks/tiers`}>高阶分层</Link></>} />
+    <PageHeader eyebrow="课程设计 · 任务与闯关" title="任务与闯关" sub="3 个闯关组 · 每组 4 个门禁点 · 选学不计入分母 · 完成即解锁下一组。" actions={<><DemoBadge type="规则实时生效" /><select className="select" style={{ width: 160 }} value={studentId} onChange={(e) => setStudentId(e.target.value)} aria-label="查看学生进度"><option value="STU-01">预览 STU-01 陈雨</option><option value="STU-02">预览 STU-02 李明</option></select><Link className="btn" to={`/c/${cid}/design/tasks/tiers`}>高阶分层</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
       <StatCard label="配置门禁点" value={d.summary.configured} unit="个" note="12 为 27 任务点子集" accent />
@@ -72,7 +72,7 @@ export function GroupRulePage() {
           <Field label="要求平均分（0–100）" hint="未评分按 0 计并页面标注"><input className="input" type="number" min={0} max={100} value={avg} onChange={(e) => setAvg(Number(e.target.value))} /></Field>
         </div>
         <div style={{ marginTop: 10 }}><Toggle checked={enabled} onChange={setEnabled} label="启用该门禁规则" /></div>
-        <div className="notice" style={{ marginTop: 10 }}>演示默认：TG-01/TG-02 的 requiredAvgScore=0，只按完成率；空分母返回 EMPTY_SOURCE 并默认解锁。</div>
+        <div className="notice" style={{ marginTop: 10 }}>默认：TG-01/TG-02 的 requiredAvgScore=0，只按完成率；空分母返回 EMPTY_SOURCE 并默认解锁。</div>
         <div className="form-actions" style={{ marginTop: 14 }}>
           <span className="caption">保存后规则即时生效；页面显示当前学生进度。</span>
           <div className="btn-row"><Link className="btn" to={`/c/${cid}/design/tasks`}>取消</Link><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.rules.updateGate(cid, gid, { requiredCompletionRate: rate, requiredAvgScore: avg, enabled }), '门禁规则已保存')}>{busy ? '保存中…' : '保存门禁'}</button></div>

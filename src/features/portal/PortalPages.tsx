@@ -17,7 +17,7 @@ export function PortalPage() {
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
   return <div>
-    <PageHeader eyebrow="课程设计 · ● 演示项 04" title="课程门户与虚拟展厅" sub="课程简介约 300 字、3 图、1 段片花占位；展厅以 Canvas 2.5D 等效呈现，支持桌面与移动端。" actions={<><DemoBadge type="图片/片花为占位" /><Link className="btn" to={`/c/${cid}/design/portal/boards`}>展板管理</Link><Link className="btn btn-primary" to={`/c/${cid}/design/portal/exhibition`}>进入虚拟展厅</Link></>} />
+    <PageHeader eyebrow="课程设计 · 课程门户" title="课程门户与虚拟展厅" sub="课程简介约 300 字、3 图、1 段片花占位；展厅以 Canvas 2.5D 等效呈现，支持桌面与移动端。" actions={<><DemoBadge type="图片/片花为占位" /><Link className="btn" to={`/c/${cid}/design/portal/boards`}>展板管理</Link><Link className="btn btn-primary" to={`/c/${cid}/design/portal/exhibition`}>进入虚拟展厅</Link></>} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title={d.course.name} meta={`${d.course.college} · ${d.course.term}`}>
@@ -27,7 +27,7 @@ export function PortalPage() {
               <div className="row" style={{ marginTop: 12 }}><span className="tag blue">简介约 300 字</span><span className="tag">3 张图片</span><span className="tag">1 段片花（占位）</span><span className={cx('tag', d.published ? 'green' : 'gray')}>{d.published ? '已发布' : '草稿'}</span></div>
             </div>
             <div className="thumb-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-              {[1,2,3].map((i) => <div key={i} className="thumb"><div className="thumb-img">课程图片 {i}<br />演示占位</div></div>)}
+              {[1,2,3].map((i) => <div key={i} className="thumb"><div className="thumb-img">课程图片 {i}<br />占位</div></div>)}
               <div className="thumb"><div className="thumb-img">片花占位<br />3 分钟</div></div>
             </div>
           </div>
@@ -91,7 +91,7 @@ export function MobileExhibitionPage() {
       {boards.filter((b: any) => b.pathOrder != null).map((b: any) => <div className="mx-board" key={b.id}><div className="between"><h3>{b.pathOrder}. {b.title}</h3><span className="tag">路径</span></div><p>{b.brief}</p><button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => speak(b)}>播放本板旁白</button></div>)}
       <div className="caption" style={{ color: '#8DA7C3' }}>共 {boards.length} 块展板 · 路径 4 块 · 自由展区 {boards.length - 4} 块 · 无横向滚动</div>
     </div>
-    <div className="mx-audio"><span style={{ fontSize: 12 }}>旁白/文字稿</span><span className="caption" style={{ color: '#9DB6D2', flex: 1 }}>{speaking ? '演示合成语音播放中' : '点击展板按钮播放'}</span><button className="btn btn-sm" onClick={() => { try { window.speechSynthesis?.cancel(); } catch { /* noop */ } setSpeaking(false); }}>停止</button></div>
+    <div className="mx-audio"><span style={{ fontSize: 12 }}>旁白/文字稿</span><span className="caption" style={{ color: '#9DB6D2', flex: 1 }}>{speaking ? '示例合成语音播放中' : '点击展板按钮播放'}</span><button className="btn btn-sm" onClick={() => { try { window.speechSynthesis?.cancel(); } catch { /* noop */ } setSpeaking(false); }}>停止</button></div>
   </div>;
 }
 
@@ -126,7 +126,7 @@ export function BenchmarkPage() {
   const q = useQuery({ queryKey: ['benchmarks', cid], queryFn: () => api.benchmarks.list(cid) });
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
-  return <div><PageHeader eyebrow="课程门户 · 对标" title="对标课程清单" sub="5 门课程 × 内容/资源/教学/技术四维；来源与说明可核。演示对标，不构成真实院校评价。" actions={<DemoBadge type="条件项 · 演示对标" />} />
+  return <div><PageHeader eyebrow="课程门户 · 对标" title="对标课程清单" sub="5 门课程 × 内容/资源/教学/技术四维；来源与说明可核。公开资料对标，不构成真实院校评价。" actions={<DemoBadge type="条件项 · 公开资料对标" />} />
     <Card title="对标矩阵"><DataTable rows={q.data ?? []} rowKey={(r) => r.id} columns={[
       { key: 'name', title: '课程' }, { key: 'school', title: '院校' },
       { key: 'content', title: '内容', align: 'right', render: (r: any) => r.dimensions.content },
@@ -134,6 +134,6 @@ export function BenchmarkPage() {
       { key: 'teaching', title: '教学', align: 'right', render: (r: any) => r.dimensions.teaching },
       { key: 'technology', title: '技术', align: 'right', render: (r: any) => r.dimensions.technology },
       { key: 'source', title: '来源' }, { key: 'note', title: '说明' }
-    ]} /><div className="caption" style={{ marginTop: 8 }}>Q-16 待确认；对标为只读演示数据，不写“已达成”。</div></Card>
+    ]} /><div className="caption" style={{ marginTop: 8 }}>Q-16 待确认；对标为只读课程数据，不写“已达成”。</div></Card>
   </div>;
 }

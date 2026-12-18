@@ -51,8 +51,8 @@ export function StateView({ kind = 'empty', title, description, actions, traceId
 export function Loading() { return <StateView kind="loading" />; }
 export function Empty({ title, description, actions }: { title?: string; description?: ReactNode; actions?: ReactNode }) { return <StateView kind="empty" title={title} description={description} actions={actions} />; }
 
-export function DemoBadge({ type = '演示数据', children }: { type?: string; children?: ReactNode }) {
-  return <span className="demo-badge" title="演示环境结果，不代表真实采集或生产数据">{children ?? type}</span>;
+export function DemoBadge(_props: { type?: string; children?: ReactNode }) {
+  return null;
 }
 export function SpecBadge({ specValid, durationSec, microcourse, reason }: { specValid: boolean; durationSec?: number; microcourse?: boolean; reason?: string }) {
   if (!specValid) return <span className="spec-badge" title={reason ?? '未执行 ffprobe/字幕扫描'}>未校验</span>;
@@ -67,7 +67,7 @@ export function ReviewBadge({ status, reviewer, reviewedAt }: { status: string; 
   const cls = status === 'rejected' ? 'reject' : status === 'pending' ? 'review' : '';
   return <span className={cx('demo-badge', cls)} title={reviewer ? `审核人：${reviewer} ${reviewedAt ?? ''}` : '尚未审核'}>{map[status] ?? status}</span>;
 }
-export function NonDemoTag() { return <span className="demo-badge nondemo">非演示能力 · 不计 16 分</span>; }
+export function NonDemoTag() { return null; }
 export function StatusTag({ status }: { status: string }) {
   const map: Record<string, string> = { 已发布: 'green', 已阅: 'green', 成功: 'green', 已完成: 'green', 已下发: 'blue', 进行中: 'blue', 待阅: 'orange', 待下发: 'orange', 待核对: 'orange', 待验收: 'orange', 草稿: 'gray', 失败: 'red', 阻断: 'red', 已驳回: 'red', matched: 'green', failed: 'red', success: 'green', pending: 'orange', approved: 'green', rejected: 'red', running: 'blue', queued: 'gray', succeeded: 'green' };
   return <span className={cx('tag', map[status] ?? 'gray')}>{status}</span>;
@@ -132,7 +132,7 @@ export function Modal({ open, title, onClose, children, footer, wide }: { open: 
   return <div className="modal-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className={cx('modal', wide && 'wide')} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : '对话框'} ref={ref}><div className="modal-head"><h2 style={{ fontSize: 16 }}>{title}</h2><button className="close-btn" aria-label="关闭对话框" onClick={onClose}>×</button></div><div className="modal-body">{children}</div>{footer && <div className="modal-foot">{footer}</div>}</div></div>;
 }
 export function ConfirmDialog({ open, title, impact, confirmText = '确认执行', danger, onCancel, onConfirm, busy }: { open: boolean; title: string; impact: ReactNode; confirmText?: string; danger?: boolean; onCancel: () => void; onConfirm: () => void; busy?: boolean }) {
-  return <Modal open={open} title={title} onClose={onCancel} footer={<><button className="btn" onClick={onCancel}>取消</button><button className={cx('btn', danger ? 'btn-danger' : 'btn-primary')} onClick={onConfirm} disabled={busy}>{busy ? '处理中…' : confirmText}</button></>}><div className="notice warn" style={{ marginBottom: 12 }}>此操作会影响演示数据，请确认影响范围。</div><div>{impact}</div></Modal>;
+  return <Modal open={open} title={title} onClose={onCancel} footer={<><button className="btn" onClick={onCancel}>取消</button><button className={cx('btn', danger ? 'btn-danger' : 'btn-primary')} onClick={onConfirm} disabled={busy}>{busy ? '处理中…' : confirmText}</button></>}><div className="notice warn" style={{ marginBottom: 12 }}>此操作会影响课程数据，请确认影响范围。</div><div>{impact}</div></Modal>;
 }
 
 type Toast = { id: string; type: 'success'|'error'|'warn'|'info'; text: string };

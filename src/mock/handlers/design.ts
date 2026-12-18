@@ -1,7 +1,7 @@
 import type { Route } from '../router';
 import type { Graph, GraphEdge, GraphNode, Progress, Score, LearningRecord, TaskPoint } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts } from '../db';
-import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError, courseObject } from './util';
+import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, 本地Error, courseObject } from './util';
 import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary, recomputeStudentScore } from '../rules';
 
 function graphSummary(g: Graph) {
@@ -11,7 +11,7 @@ function statsOf(g: Graph) { return { nodeCount: g.nodes.length, edgeCount: g.ed
 function newGraphId(prefix: string) { return `${prefix}-${String(Date.now()).slice(-6)}`; }
 function tpOf(db: ReturnType<typeof getDb>, id: string, cid?: string) {
   const tp = db.taskPoints.find((t) => t.id === id && (!cid || t.courseId === cid));
-  if (!tp) throw new MockError(404, 'NOT_FOUND', '任务点不存在');
+  if (!tp) throw new 本地Error(404, 'NOT_FOUND', '任务点不存在');
   return tp;
 }
 function quizQuestionsFor(db: ReturnType<typeof getDb>, tp: TaskPoint) {
@@ -29,7 +29,7 @@ function learningFor(db: ReturnType<typeof getDb>, tp: TaskPoint) {
     const doc = db.documents.find((d) => d.id === tp.resourceId) ?? db.documents[0];
     const start = (Number(tp.id.split('-')[1]) * 2) % Math.max(1, (doc?.chunks.length ?? 1) - 2);
     const pages = (doc?.chunks ?? []).slice(start, start + 3).map((c) => ({ chunkId: c.id, title: c.title, content: c.content, page: c.pageStart }));
-    return { kind: 'doc', documentId: doc?.id ?? null, documentName: doc?.name ?? '演示文档', pages, requirePages: pages.length };
+    return { kind: 'doc', documentId: doc?.id ?? null, documentName: doc?.name ?? '课程文档', pages, requirePages: pages.length };
   }
   if (tp.type === 'quiz') {
     const items = quizQuestionsFor(db, tp).map((q) => ({ questionId: q.id, stem: q.stem, type: q.type, options: q.options }));
@@ -63,35 +63,35 @@ export const designRoutes: Route[] = [
   // Graphs
   { method: 'GET', pattern: '/courses/:cid/graphs', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(db.graphs.filter((g) => g.courseId === cid).map(graphSummary)); }},
   { method: 'POST', pattern: '/courses/:cid/graphs/generate', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx); if (course.shell) throw new MockError(422, 'VALIDATION_FAILED', '章节壳不支持生成图谱；请选择主课'); const base = db.graphs[0];
+    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx); if (course.shell) throw new 本地Error(422, 'VALIDATION_FAILED', '章节壳不支持生成图谱；请选择主课'); const base = db.graphs[0];
     const source = ['ai','chapters','import'].includes(ctx.body?.source) ? ctx.body.source : 'ai';
     const id = newGraphId(source === 'ai' ? 'G-AI' : source === 'import' ? 'G-IMP' : 'G-CH');
     const graph: Graph = { id, courseId: cid, name: ctx.body?.name || (source === 'ai' ? 'AI 生成图谱（缓存结果）' : source === 'import' ? '导入图谱' : '章节转化图谱'), source, sourceKpId: null, nodes: base.nodes.map((n) => ({ ...n })), edges: base.edges.map((e) => ({ ...e })), form: 'tree', version: 1, updatedAt: new Date().toISOString(), aiGenerated: source === 'ai', reviewStatus: source === 'ai' ? 'pending' : undefined };
     createItem('graphs', graph, { actor: ctx.session?.userId ?? 'unknown', action: '新建图谱', detail: graph.name });
-    return ok({ graph, summary: graphSummary(graph), notice: source === 'ai' ? '已使用缓存结果（AI 演示）' : source === 'import' ? '导入成功，无半成品' : '章节转化成功，已关联资源' });
+    return ok({ graph, summary: graphSummary(graph), notice: source === 'ai' ? '已使用缓存结果（AI 示例）' : source === 'import' ? '导入成功，无半成品' : '章节转化成功，已关联资源' });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/import', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const base = db.graphs[0];
     let nodes: GraphNode[] | null = null; let edges: GraphEdge[] | null = null;
     if (typeof ctx.body?.json === 'string' && ctx.body.json.trim()) {
-      try { const parsed = JSON.parse(ctx.body.json); nodes = parsed.nodes; edges = parsed.edges; } catch { throw new MockError(422, 'VALIDATION_FAILED', 'JSON 格式错误：请检查字段与括号'); }
+      try { const parsed = JSON.parse(ctx.body.json); nodes = parsed.nodes; edges = parsed.edges; } catch { throw new 本地Error(422, 'VALIDATION_FAILED', 'JSON 格式错误：请检查字段与括号'); }
     } else if (Array.isArray(ctx.body?.nodes)) { nodes = ctx.body.nodes; edges = ctx.body.edges ?? []; }
     if (!nodes?.length) { nodes = base.nodes.map((n) => ({ ...n })); edges = base.edges.map((e) => ({ ...e })); }
     const err = validateGraph(nodes, edges ?? []);
-    if (err) throw new MockError(422, 'VALIDATION_FAILED', `导入校验失败：${err}`);
+    if (err) throw new 本地Error(422, 'VALIDATION_FAILED', `导入校验失败：${err}`);
     const graph: Graph = { id: newGraphId('G-IMP'), courseId: cid, name: ctx.body?.name || '导入图谱', source: 'import', nodes, edges: edges ?? base.edges, form: 'tree', version: 1, updatedAt: new Date().toISOString() };
     createItem('graphs', graph, { actor: ctx.session?.userId ?? 'unknown', action: '导入图谱', detail: graph.name });
     return ok({ graph, summary: graphSummary(graph), imported: nodes.length });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/from-chapters', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx); if (course.shell) throw new MockError(422, 'VALIDATION_FAILED', '章节壳不支持章节转化'); const base = db.graphs[0];
+    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx); if (course.shell) throw new 本地Error(422, 'VALIDATION_FAILED', '章节壳不支持章节转化'); const base = db.graphs[0];
     const graph: Graph = { ...base, id: newGraphId('G-CH'), courseId: cid, name: '章节一键转化图谱', source: 'chapters', version: 1, updatedAt: new Date().toISOString(), nodes: base.nodes.map((n) => ({ ...n })), edges: base.edges.map((e) => ({ ...e })) };
     createItem('graphs', graph, { actor: ctx.session?.userId ?? 'unknown', action: '章节转化图谱', detail: graph.name });
     return ok({ graph, summary: graphSummary(graph), linkedResources: db.kps.reduce((s, k) => s + k.resourceIds.length, 0) });
   }},
   { method: 'GET', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid && x.courseId === cid);
-    if (!g) throw new MockError(404, 'NOT_FOUND', '图谱不存在');
+    if (!g) throw new 本地Error(404, 'NOT_FOUND', '图谱不存在');
     const nodeIds = new Set(g.nodes.map((n) => n.id));
     const references = db.taskPoints.filter((tp) => tp.courseId === cid && tp.generatedFromNodeId && nodeIds.has(tp.generatedFromNodeId)).map((tp) => ({ taskPointId: tp.id, name: tp.name, nodeId: tp.generatedFromNodeId }));
     return ok({ ...g, stats: statsOf(g), references, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
@@ -100,14 +100,14 @@ export const designRoutes: Route[] = [
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const g = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');
     const nodes = ctx.body?.nodes ?? g.nodes; const edges = ctx.body?.edges ?? g.edges;
     const err = validateGraph(nodes, edges);
-    if (err) throw new MockError(422, 'VALIDATION_FAILED', err);
+    if (err) throw new 本地Error(422, 'VALIDATION_FAILED', err);
     const nodeIds = new Set(nodes.map((n: GraphNode) => n.id));
     const danglingParent = nodes.find((n: GraphNode) => n.parentId && !nodeIds.has(n.parentId));
-    if (danglingParent) throw new MockError(422, 'VALIDATION_FAILED', `节点 ${danglingParent.id} 的父节点不存在，请先迁移子节点`);
+    if (danglingParent) throw new 本地Error(422, 'VALIDATION_FAILED', `节点 ${danglingParent.id} 的父节点不存在，请先迁移子节点`);
     const removed = g.nodes.filter((n) => !nodeIds.has(n.id)).map((n) => n.id);
     const referenced = db.taskPoints.filter((tp) => tp.courseId === g.courseId && tp.generatedFromNodeId && removed.includes(tp.generatedFromNodeId));
-    if (referenced.length) throw new MockError(422, 'NODE_REFERENCED', `节点被 ${referenced.length} 个任务点引用（${referenced.slice(0, 3).map((t) => t.id).join('、')}），请先迁移或解除引用`, { references: referenced.map((t) => ({ taskPointId: t.id, name: t.name, nodeId: t.generatedFromNodeId })) });
-    if (ctx.body?.version != null && Number(ctx.body.version) !== g.version) throw new MockError(409, 'STALE_VERSION', '图谱已被其他页面修改，请刷新后重试');
+    if (referenced.length) throw new 本地Error(422, 'NODE_REFERENCED', `节点被 ${referenced.length} 个任务点引用（${referenced.slice(0, 3).map((t) => t.id).join('、')}），请先迁移或解除引用`, { references: referenced.map((t) => ({ taskPointId: t.id, name: t.name, nodeId: t.generatedFromNodeId })) });
+    if (ctx.body?.version != null && Number(ctx.body.version) !== g.version) throw new 本地Error(409, 'STALE_VERSION', '图谱已被其他页面修改，请刷新后重试');
     const next = { ...g, name: ctx.body?.name ?? g.name, nodes, edges, form: ctx.body?.form ?? g.form, version: g.version + 1, updatedAt: new Date().toISOString() };
     patchItem('graphs', g.id, next, { actor: ctx.session?.userId ?? 'unknown', action: '保存图谱', detail: next.name });
     return ok({ ...next, stats: statsOf(next), mode: 'edit' });
@@ -131,8 +131,8 @@ export const designRoutes: Route[] = [
   }},
   { method: 'PUT', pattern: '/courses/:cid/graphs/:gid/problem', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在'); const p = db.problems.find((x) => x.courseId === cid);
-    if (!p) throw new MockError(404, 'NOT_FOUND', '问题图谱不存在');
-    if (!ctx.body?.coreQuestion || !Array.isArray(ctx.body?.children) || ctx.body.children.length !== 5) throw new MockError(422, 'VALIDATION_FAILED', '问题图谱需 1 个核心问题与 5 个子问题');
+    if (!p) throw new 本地Error(404, 'NOT_FOUND', '问题图谱不存在');
+    if (!ctx.body?.coreQuestion || !Array.isArray(ctx.body?.children) || ctx.body.children.length !== 5) throw new 本地Error(422, 'VALIDATION_FAILED', '问题图谱需 1 个核心问题与 5 个子问题');
     const next = { ...p, coreQuestion: String(ctx.body.coreQuestion), children: ctx.body.children.map((c: any, i: number) => ({ question: String(c.question ?? ''), answer: String(c.answer ?? ''), orderNo: i + 1 })), version: p.version + 1 };
     patchItem('problems', p.id, next, { actor: ctx.session?.userId ?? 'unknown', action: '保存问题图谱', detail: next.coreQuestion });
     return ok(next);
@@ -160,7 +160,7 @@ export const designRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/:gid/taskpoints', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const graph = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在'); const node = graph.nodes.find((n) => n.id === ctx.body?.nodeId);
-    if (!node) throw new MockError(404, 'NOT_FOUND', '节点不存在');
+    if (!node) throw new 本地Error(404, 'NOT_FOUND', '节点不存在');
     const max = db.taskPoints.reduce((m, t) => Math.max(m, Number(t.id.split('-')[1])), 0);
     const tp: TaskPoint = { id: `TP-${String(max + 1).padStart(3, '0')}`, courseId: cid, taskId: 'TASK-09', projectId: 'PROJ-03', name: `${node.name}（由节点生成）`, type: 'doc', resourceId: null, durationSec: 300, effectiveDurationSec: 300, elective: false, tierTag: null, status: 'draft', generatedFromNodeId: node.id, sourceKpId: node.sourceKpId, gateGroupIds: [], tierSetIds: [], orderNo: max + 1, description: '由知识图谱节点生成的任务点。' };
     createItem('taskPoints', tp, { actor: ctx.session?.userId ?? 'unknown', action: '节点生成任务点', detail: tp.name });
@@ -176,22 +176,22 @@ export const designRoutes: Route[] = [
     return ok({ groups, counts: { jobGroups: db.jobGroups.filter((x) => x.courseId === cid).length, jobs: db.jobs.filter((j) => j.courseId === cid).length, projects: courseProjects.length, tasks: courseTasks.length, taskPoints: courseTps.length, types: typeCounts }, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/projects/:pid', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid); if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
-    const key = String(ctx.body?.projectKey ?? p.projectKey).trim(); if (!key) throw new MockError(422, 'VALIDATION_FAILED', 'projectKey 不能为空');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid); if (!p) throw new 本地Error(404, 'NOT_FOUND', '项目不存在');
+    const key = String(ctx.body?.projectKey ?? p.projectKey).trim(); if (!key) throw new 本地Error(422, 'VALIDATION_FAILED', 'projectKey 不能为空');
     return ok(patchItem('projects', p.id, { name: ctx.body?.name ?? p.name, projectKey: key, description: ctx.body?.description ?? p.description }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑项目', detail: p.id }));
   }},
   { method: 'PUT', pattern: '/courses/:cid/tasks/:tid', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid && x.courseId === cid); if (!t) throw new MockError(404, 'NOT_FOUND', '任务不存在');
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid && x.courseId === cid); if (!t) throw new 本地Error(404, 'NOT_FOUND', '任务不存在');
     return ok(patchItem('tasks', t.id, { name: ctx.body?.name ?? t.name, description: ctx.body?.description ?? t.description }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑任务', detail: t.id }));
   }},
   { method: 'GET', pattern: '/courses/:cid/projects/:pid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid);
-    if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
+    if (!p) throw new 本地Error(404, 'NOT_FOUND', '项目不存在');
     return ok({ ...p, tasks: db.tasks.filter((t) => t.projectId === p.id).map((t) => ({ ...t, taskPointCount: db.taskPoints.filter((tp) => tp.taskId === t.id).length })), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'GET', pattern: '/courses/:cid/tasks/:tid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid && x.courseId === cid);
-    if (!t) throw new MockError(404, 'NOT_FOUND', '任务不存在');
+    if (!t) throw new 本地Error(404, 'NOT_FOUND', '任务不存在');
     return ok({ ...t, project: db.projects.find((p) => p.id === t.projectId), taskPoints: db.taskPoints.filter((tp) => tp.taskId === t.id), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid', handler: (ctx) => {
@@ -227,10 +227,10 @@ export const designRoutes: Route[] = [
   }},
   { method: 'PUT', pattern: '/courses/:cid/task-groups/:gid/gate', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const gate = db.gates.find((g) => g.courseId === cid && (g.fromGroupId === ctx.params.gid || g.id === ctx.params.gid));
-    if (!gate) throw new MockError(404, 'NOT_FOUND', '门禁规则不存在');
+    if (!gate) throw new 本地Error(404, 'NOT_FOUND', '门禁规则不存在');
     const rate = num(ctx.body?.requiredCompletionRate, gate.requiredCompletionRate); const avg = num(ctx.body?.requiredAvgScore, gate.requiredAvgScore);
-    if (rate < 0 || rate > 1) throw new MockError(422, 'VALIDATION_FAILED', '完成率必须在 0–1 之间');
-    if (avg < 0 || avg > 100) throw new MockError(422, 'VALIDATION_FAILED', '平均分必须在 0–100 之间');
+    if (rate < 0 || rate > 1) throw new 本地Error(422, 'VALIDATION_FAILED', '完成率必须在 0–1 之间');
+    if (avg < 0 || avg > 100) throw new 本地Error(422, 'VALIDATION_FAILED', '平均分必须在 0–100 之间');
     const next = patchItem('gates', gate.id, { requiredCompletionRate: rate, requiredAvgScore: avg, enabled: ctx.body?.enabled ?? gate.enabled }, { actor: ctx.session?.userId ?? 'unknown', action: '保存门禁规则', detail: gate.id });
     return ok({ gate: next, summary: gateSummary(db, cid) });
   }},
@@ -238,14 +238,14 @@ export const designRoutes: Route[] = [
   { method: 'PUT', pattern: '/courses/:cid/tiers', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const incoming = (ctx.body?.tiers ?? []) as any[];
     const err = validateTiers(incoming.map((t) => ({ minScore: Number(t.minScore), maxScore: Number(t.maxScore) })));
-    if (err) throw new MockError(422, 'VALIDATION_FAILED', err);
+    if (err) throw new 本地Error(422, 'VALIDATION_FAILED', err);
     const next = incoming.map((t, i) => ({ ...db.tiers.find((x) => x.id === t.id && x.courseId === cid) ?? { courseId: cid, enabled: true }, id: t.id ?? `TIER-${i + 1}`, name: t.name ?? `分层 ${i + 1}`, minScore: Number(t.minScore), maxScore: Number(t.maxScore), taskPointIds: t.taskPointIds ?? [], enabled: t.enabled ?? true }));
     replaceCollection('tiers', next, { actor: ctx.session?.userId ?? 'unknown', action: '保存分层规则', detail: `${next.length} 套` });
     return ok({ tiers: next });
   }},
   { method: 'GET', pattern: '/courses/:cid/learning-path/:sid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const sid = ctx.params.sid; studentSelf(ctx, sid);
-    const student = db.students.find((s) => s.id === sid && s.courseId === cid); if (!student) throw new MockError(404, 'NOT_FOUND', '学生不存在');
+    const student = db.students.find((s) => s.id === sid && s.courseId === cid); if (!student) throw new 本地Error(404, 'NOT_FOUND', '学生不存在');
     const tier = resolveTier(db, student.overallScore);
     const list = db.taskPoints.filter((tp) => tp.courseId === cid).map((tp) => {
       const group = db.taskGroups.find((g) => g.taskPointIds.includes(tp.id));
@@ -261,31 +261,31 @@ export const designRoutes: Route[] = [
   }},
   { method: 'POST', pattern: '/courses/:cid/progress', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
-    if (s.role !== 'student') throw new MockError(403, 'PREVIEW_READONLY', '教师预览不产生学习记录；请使用学生账号完成');
+    if (s.role !== 'student') throw new 本地Error(403, 'PREVIEW_READONLY', '教师预览不产生学习记录；请使用学生账号完成');
     const tp = tpOf(db, String(ctx.body?.taskPointId ?? ctx.body?.tpid ?? ''), cid); const sid = s.studentId as string;
     const group = db.taskGroups.find((g) => g.courseId === cid && g.taskPointIds.includes(tp.id));
-    if (group) { const gate = gateStatusFor(db, sid, group.id); if (gate.locked) throw new MockError(403, 'TASKPOINT_LOCKED', gate.notice ?? '任务点未解锁', gate); }
+    if (group) { const gate = gateStatusFor(db, sid, group.id); if (gate.locked) throw new 本地Error(403, 'TASKPOINT_LOCKED', gate.notice ?? '任务点未解锁', gate); }
     let score: number; let learningEvidence: Record<string, unknown>;
     if (tp.type === 'video') {
       const asset = db.videoAssets.find((a) => a.taskPointId === tp.id);
       const effective = asset ? Math.max(0, asset.endSec - asset.startSec) : tp.effectiveDurationSec;
       const required = Math.ceil(effective * 0.8);
       const watched = Math.max(0, Math.min(Number(ctx.body?.watchedSec ?? 0), asset?.durationSec ?? tp.durationSec));
-      if (watched < required) throw new MockError(422, 'LEARNING_INCOMPLETE', `视频学习未完成：需观看至少 ${required} 秒（当前 ${Math.floor(watched)} 秒）`, { required, watched });
+      if (watched < required) throw new 本地Error(422, 'LEARNING_INCOMPLETE', `视频学习未完成：需观看至少 ${required} 秒（当前 ${Math.floor(watched)} 秒）`, { required, watched });
       score = Math.min(100, Math.round(60 + 40 * Math.min(1, watched / Math.max(1, effective))));
       learningEvidence = { watchedSec: Math.floor(watched), requiredSec: required, videoVersionId: asset?.currentVersionId ?? null };
     } else if (tp.type === 'doc') {
       const learning = learningFor(db, tp) as { pages: unknown[]; requirePages: number; documentId: string | null };
       const readPages = Number(ctx.body?.readPages ?? 0);
-      if (readPages < learning.requirePages) throw new MockError(422, 'LEARNING_INCOMPLETE', `文档学习未完成：需阅读全部 ${learning.requirePages} 页（当前 ${readPages} 页）`, { requiredPages: learning.requirePages, readPages });
+      if (readPages < learning.requirePages) throw new 本地Error(422, 'LEARNING_INCOMPLETE', `文档学习未完成：需阅读全部 ${learning.requirePages} 页（当前 ${readPages} 页）`, { requiredPages: learning.requirePages, readPages });
       score = 100; learningEvidence = { readPages, documentId: learning.documentId };
     } else if (tp.type === 'quiz') {
       const graded = gradeQuiz(db, tp, (ctx.body?.answers ?? {}) as Record<string, string>);
-      if (Object.keys(ctx.body?.answers ?? {}).length < graded.total) throw new MockError(422, 'LEARNING_INCOMPLETE', `测验未完成：需作答全部 ${graded.total} 题`, { required: graded.total, answered: Object.keys(ctx.body?.answers ?? {}).length });
+      if (Object.keys(ctx.body?.answers ?? {}).length < graded.total) throw new 本地Error(422, 'LEARNING_INCOMPLETE', `测验未完成：需作答全部 ${graded.total} 题`, { required: graded.total, answered: Object.keys(ctx.body?.answers ?? {}).length });
       score = graded.score; learningEvidence = { correct: graded.correct, total: graded.total, answers: ctx.body.answers };
     } else {
       const submission = String(ctx.body?.submission ?? '').trim();
-      if (submission.length < 30) throw new MockError(422, 'LEARNING_INCOMPLETE', '作业提交内容过短：至少 30 字', { minChars: 30, chars: submission.length });
+      if (submission.length < 30) throw new 本地Error(422, 'LEARNING_INCOMPLETE', '作业提交内容过短：至少 30 字', { minChars: 30, chars: submission.length });
       score = Math.min(100, 80 + Math.floor(submission.length / 20)); learningEvidence = { submissionChars: submission.length };
     }
     const existing = db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id);
@@ -317,12 +317,12 @@ export const designRoutes: Route[] = [
     const { db, cid, course } = courseOf(ctx);
     // 门户按 courseId 分桶：只读当前课程自己的门户，未保存时使用当前课程默认简介。
     const bucket = ((db.meta as any).portals ?? {}) as Record<string, any>;
-    const p = bucket[cid] ?? { intro: course.description, images: 3, promo: '1 段片花（演示占位）', published: true, embedded: true, updatedAt: db.meta.demoNow };
+    const p = bucket[cid] ?? { intro: course.description, images: 3, promo: '1 段片花（占位）', published: true, embedded: true, updatedAt: db.meta.demoNow };
     return ok({ ...p, course, boards: db.boards.filter((b) => b.courseId === cid).length, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/portal', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    const next = { intro: String(ctx.body?.intro ?? '').slice(0, 600), images: num(ctx.body?.images, 3), promo: String(ctx.body?.promo ?? '1 段片花（演示占位）'), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: new Date().toISOString() };
+    const next = { intro: String(ctx.body?.intro ?? '').slice(0, 600), images: num(ctx.body?.images, 3), promo: String(ctx.body?.promo ?? '1 段片花（占位）'), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: new Date().toISOString() };
     // 只替换当前课程桶，其他课程门户原样保留；不存在主课/课程壳之间的门户同步。
     const portals = { ...(((db.meta as any).portals ?? {}) as Record<string, unknown>), [cid]: next };
     patchMeta({ portals }); return ok({ ...next, boards: db.boards.filter((b) => b.courseId === cid).length });
@@ -341,7 +341,7 @@ export const designRoutes: Route[] = [
     return ok(patchItem('boards', b.id, { ...ctx.body, id: b.id, courseId: b.courseId }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑展板', detail: b.title }));
   }},
   { method: 'DELETE', pattern: '/courses/:cid/exhibition/boards/:bid', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const b = courseObject(db.boards, ctx.params.bid, cid, '展板不存在'); deleteItem('boards', b.id, { actor: ctx.session?.userId ?? 'unknown', action: '删除展板', detail: b.id }); return ok({ ok: true, remaining: db.boards.filter((x) => x.courseId === cid).length }); }},
-  { method: 'POST', pattern: '/courses/:cid/exhibition/events', handler: () => ok({ accepted: true, note: '本地演示事件，未上报外部' }) },
+  { method: 'POST', pattern: '/courses/:cid/exhibition/events', handler: () => ok({ accepted: true, note: '本地事件，未上报外部' }) },
   { method: 'GET', pattern: '/courses/:cid/benchmarks', handler: (ctx) => { const { db } = courseOf(ctx); return ok(db.benchmarks); }},
 ];
 
