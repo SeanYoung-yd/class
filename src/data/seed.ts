@@ -232,8 +232,8 @@ export function createSeed(): DB {
   const majors = ['侦查学','刑事科学技术','法学','治安学','公安管理学','网络安全与执法'];
   const publicItems: PublicItem[] = Array.from({ length: 520 }, (_, i) => ({ id: `PUB-${pad(i + 1)}`, title: `${subjects[i % subjects.length]}课程资源 ${i + 1}：${['现场勘查','证据审查','讯问技巧','案件侦查','警务数据'][i % 5]}`, subject: subjects[i % subjects.length], major: majors[i % majors.length], sourceType: ['单位库','公共库'][i % 2], year: 2020 + (i % 7), subscribed: i < 3, unit: i % 2 === 0 ? '云南警官学院' : '公安部统建资源' }));
 
-  const deckPages = Array.from({ length: 8 }, (_, i) => ({ pageNo: i + 1, title: ['课程导入','现场保护','现场访问','现场勘验','痕迹提取','笔录制作','案例分析','本章测验'][i], body: [`第 ${i + 1} 页演示文稿内容，采用 HTML/CSS 预渲染，免插件逐页展示。`, '本页含图文混排、要点列表与教学提示。', '页面为预渲染只读幻灯片页，非在线 PPT 编辑。'], imageHint: `预渲染示意图 ${i + 1}`, quizId: i === 7 ? 'QUIZ-DECK-01' : undefined }));
-  const decks = [{ id: 'DECK-001', courseId: COURSE_ID, name: '第一章 现场勘查演示文稿', pageCount: 8, startPage: 2, endPage: 6, pages: deckPages, microcourse: false }];
+  const deckPages = Array.from({ length: 8 }, (_, i) => ({ pageNo: i + 1, title: ['课程导入','现场保护','现场访问','现场勘验','痕迹提取','笔录制作','案例分析','本章测验'][i], body: [`第 ${i + 1} 页幻灯片内容，采用 HTML/CSS 预渲染，免插件逐页展示。`, '本页含图文混排、要点列表与教学提示。', '页面为预渲染只读幻灯片页，非在线 PPT 编辑。'], imageHint: `预渲染示意图 ${i + 1}`, quizId: i === 7 ? 'QUIZ-DECK-01' : undefined }));
+  const decks = [{ id: 'DECK-001', courseId: COURSE_ID, name: '第一章 现场勘查幻灯片', pageCount: 8, startPage: 2, endPage: 6, pages: deckPages, microcourse: false }];
 
   const attendance = Array.from({ length: 12 }, (_, i) => {
     const st = students[i < 6 ? 0 : 1];
@@ -380,7 +380,7 @@ export function createSeed(): DB {
   ];
   const deliverables = [
     { id: 'DEL-001', courseId: COURSE_ID, name: '现场勘查教学研究报告', type: '报告', status: '已完成', updatedAt: at(-200) },
-    { id: 'DEL-002', courseId: COURSE_ID, name: '证据审查专题演示文稿', type: '演示文稿', status: '已完成', updatedAt: at(-150) },
+    { id: 'DEL-002', courseId: COURSE_ID, name: '证据审查专题幻灯片', type: '幻灯片', status: '已完成', updatedAt: at(-150) },
     { id: 'DEL-003', courseId: COURSE_ID, name: '讯问规范教学设计', type: '教案', status: '草稿', updatedAt: at(-90) }
   ];
   const researchJobs: DB['researchJobs'] = [

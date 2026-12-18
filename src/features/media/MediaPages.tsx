@@ -16,7 +16,7 @@ export function MediaPage() {
   if (decks.isLoading || micro.isLoading || docs.isLoading) return <Loading />;
   if (decks.isError || micro.isError || docs.isError) return <StateView kind="error" />;
   return <div>
-    <PageHeader eyebrow="内容资源 · 富媒体课程制作" title="富媒体课程制作" sub="图文/视频/录音混排、块编辑器、8 页演示文稿逐页、页码范围、章节测验、3 分钟视频与 8 分钟微课占位。" actions={<><DemoBadge type="块编辑器 · 本地数据" /><button className="btn btn-primary" onClick={() => go(`/c/${cid}/content/media/docs/new`)}>新建内容</button></>} />
+    <PageHeader eyebrow="内容资源 · 富媒体课程制作" title="富媒体课程制作" sub="图文/视频/录音混排、块编辑器、8 页幻灯片逐页、页码范围、章节测验、3 分钟视频与 8 分钟微课占位。" actions={<><DemoBadge type="块编辑器 · 本地数据" /><button className="btn btn-primary" onClick={() => go(`/c/${cid}/content/media/docs/new`)}>新建内容</button></>} />
     <div className="grid grid-3">
       {decks.data?.map((d: any) => <Card key={d.id} title={d.name} meta={`${d.id} · ${d.pageCount} 页 · 页码范围 ${d.startPage}–${d.endPage}`} actions={<span className="tag blue">HTML 预渲染</span>}>
         <div className="thumb-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>{Array.from({ length: 8 }, (_, i) => <div key={i} className="thumb"><div className="thumb-img">{i + 1}</div></div>)}</div>
@@ -34,7 +34,7 @@ export function MediaPage() {
         <div className="grid grid-2" style={{ gap: 8 }}><div><div className="caption">目标时长</div><b>08:00</b></div><div><div className="caption">状态</div><b>未校验</b></div><div><div className="caption">字幕</div><b>≤14 字/行（声明）</b></div><div><div className="caption">条件项</div><b>AC-66/67</b></div></div>
         <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn btn-primary" to={`/c/${cid}/content/media/microcourse`}>打开微课</Link></div>
       </Card>)}
-      <Card title="章节测验块" meta="已插入 8 页演示文稿第 8 页" actions={<span className="tag green">已关联</span>}>
+      <Card title="章节测验块" meta="已插入 8 页幻灯片第 8 页" actions={<span className="tag green">已关联</span>}>
         <div className="caption">测验作答写入 QuizResponse/LearningRecord；教师可查看作答记录。</div>
         <Link className="btn" style={{ marginTop: 8 }} to={`/c/${cid}/content/media/decks/DECK-001`}>查看测验</Link>
       </Card>

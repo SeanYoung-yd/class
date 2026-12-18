@@ -107,7 +107,7 @@ export function OutputsPage() {
           <div style={{ marginTop: 12, border: '1px solid var(--color-border)', borderRadius: 8, padding: 10, background: '#fff' }}><canvas ref={canvasRef} width={640} height={900} style={{ width: '100%', maxWidth: 420, height: 'auto' }} role="img" aria-label="学术海报预览" /></div>
           <div className="row" style={{ marginTop: 6 }}><AiBadge source="cached" /><ReviewBadge status="approved" /><DemoBadge type="导出" /></div>
         </Card>
-        <Card title="成果管理" meta="报告 / 演示文稿 / 教案">
+        <Card title="成果管理" meta="报告 / 幻灯片 / 教案">
           <DataTable rows={dq.data ?? []} rowKey={(r: any) => r.id} columns={[
             { key: 'name', title: '名称' }, { key: 'type', title: '类型' }, { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status} /> },
             { key: 'updatedAt', title: '更新时间', render: (r: any) => fmtDate(r.updatedAt) },
@@ -123,7 +123,7 @@ export function OutputsPage() {
       </div>
     </div>
     <Modal open={!!edit} title="编辑成果" onClose={() => setEdit(null)} footer={<><button className="btn" onClick={() => setEdit(null)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.research.updateDeliverable(cid, edit.id, { name: edit.name, type: edit.type, status: edit.status }), '成果已保存'); if (r) { setEdit(null); dq.refetch(); } }}>保存</button></>}>
-      {edit && <div className="stack"><Field label="名称"><input className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field><Field label="类型"><select className="select" value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })}><option>报告</option><option>演示文稿</option><option>教案</option></select></Field><Field label="状态"><select className="select" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })}><option>草稿</option><option>已完成</option></select></Field></div>}
+      {edit && <div className="stack"><Field label="名称"><input className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field><Field label="类型"><select className="select" value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })}><option>报告</option><option>幻灯片</option><option>教案</option></select></Field><Field label="状态"><select className="select" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })}><option>草稿</option><option>已完成</option></select></Field></div>}
     </Modal>
   </div>;
 }
