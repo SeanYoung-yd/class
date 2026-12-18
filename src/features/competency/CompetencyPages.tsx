@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, StatusTag, Progress, Field, Modal, DataTable, cx, useToast } from '@/components/ui';
-import { ENROLL_MODE_LABEL, PUBLISH_TARGET_LABEL, TASK_POINT_TYPE_LABEL, TASK_POINT_TYPE_ORDER, enrollModeLabel, keyOfLabel, publishTargetLabel, resourceTypeLabel, taskPointTypeLabel } from '@/data/labels';
+import { ENROLL_MODE_LABEL, PUBLISH_TARGET_LABEL, TASK_POINT_TYPE_LABEL, TASK_POINT_TYPE_ORDER, enrollModeLabel, keyOfLabel, publishTargetLabel, resourceTypeLabel, taskPointTypeLabel, tierLabel } from '@/data/labels';
 import { MediaPlayer, fmt } from '@/renderers/MediaPlayer';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 
@@ -105,7 +105,7 @@ export function TaskPage() {
     <PageHeader eyebrow="岗位能力图谱 · 任务" title={q.data.name} id={tid} sub={`${q.data.description} · 所属项目 ${q.data.project?.name ?? ''}`} actions={<><Link className="btn" to={`/c/${cid}/design/competency/projects/${q.data.projectId}`}>返回项目</Link>{!isStudent && <><button className="btn" onClick={() => setPublishOpen(true)}>发布/克隆</button><button className="btn" onClick={() => setCreateOpen(true)}>新建任务点</button><button className="btn" onClick={() => setEdit(true)}>编辑任务</button></>}</>} />
     <Card title="任务点" meta={`${q.data.taskPoints.length} 个 · 支持 17 类任务点`}>
       <DataTable<any> rows={q.data.taskPoints} rowKey={(r) => r.id} columns={[
-        { key: 'id', title: 'ID', render: (r) => <Link className="mono" to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>{r.id}</Link> },
+        { key: 'id', title: '编号', render: (r) => <Link className="mono" to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>{r.id}</Link> },
         { key: 'name', title: '名称', render: (r) => <Link to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>{r.name}</Link> },
         { key: 'type', title: '类型', render: (r) => <span className="tag blue">{taskPointTypeLabel(r.type)}</span> },
         { key: 'duration', title: '时长', align: 'right', render: (r) => `${r.effectiveDurationSec}s` },
@@ -238,7 +238,7 @@ export function TaskPointPage() {
         <Card title="资源与规则" meta={locked ? '锁定态不展示资源内容' : '资源绑定后学生端按规则呈现'}>
           {locked ? <StateView kind="locked" description={locked.notice} /> : <div className="grid grid-2" style={{ gap: 10 }}>
             <div className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">资源</div><b>{d.resource?.name ?? '未绑定资源'}</b><div className="caption">{d.resource ? `${resourceTypeLabel(d.resource.type)} · ${d.resource.size}` : '请教师绑定资源'}</div></div>
-            <div className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">规则</div><b>门禁组：{d.rule.gateGroupIds.join(', ') || '无'}</b><div className="caption">分层集合：{d.rule.tierSetIds.join(', ') || '无'} · 选学：{d.rule.elective ? '是' : '否'}</div></div>
+            <div className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">规则</div><b>门禁组：{d.rule.gateGroupIds.join(', ') || '无'}</b><div className="caption">分层集合：{d.rule.tierSetIds.map((id: string) => tierLabel(id)).join('、') || '无'} · 选学：{d.rule.elective ? '是' : '否'}</div></div>
           </div>}
         </Card>
         <Card title="来源与被引用（数据贯通）" meta="同一稳定 ID 双向可查">

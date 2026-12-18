@@ -402,7 +402,7 @@ function validateMediaBlocks(input: unknown): MediaBlock[] {
   const allowed = ['heading','text','image','video','audio','quiz'];
   const blocks = input.map((b: any, i: number) => {
     const type = String(b?.type ?? 'text');
-    if (!allowed.includes(type)) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块类型不合法：${type}`);
+    if (!allowed.includes(type)) throw new MockError(422, 'VALIDATION_FAILED', `第 ${i + 1} 块类型不受支持，请选择标题、正文、图片、视频、录音或测验`);
     const block: MediaBlock = { id: String(b?.id ?? `BLK-${Date.now().toString(36)}-${i}`), type: type as MediaBlock['type'], text: String(b?.text ?? ''), url: b?.url ? String(b.url) : undefined, caption: b?.caption ? String(b.caption) : undefined };
     if (type === 'quiz') {
       const options: string[] = Array.isArray(b?.options) ? b.options.map(String).filter(Boolean) : [];

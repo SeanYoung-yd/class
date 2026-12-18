@@ -5,9 +5,9 @@ import {
   DIMENSION_EXPRESSION_LABEL, ENROLL_MODE_LABEL, FAILURE_POLICY_LABEL, GRAPH_FORM_LABEL, LEARNING_EVENT_LABEL,
   LITERATURE_STATUS_LABEL, PRACTICE_TASK_TYPE_LABEL, PUBLISH_TARGET_LABEL, QUESTION_TYPE_LABEL,
   RECOGNITION_MODE_LABEL, RESOURCE_TYPE_LABEL, ROLE_LABEL, SSO_MODE_LABEL, TASK_POINT_TYPE_LABEL,
-  attendanceStrategyLabel, chainTypeLabel, dimensionExpressionLabel, enrollModeLabel, failurePolicyLabel,
+  attendanceStrategyLabel, businessValueLabel, chainTypeLabel, dimensionExpressionLabel, enrollModeLabel, failurePolicyLabel,
   graphFormLabel, keyOfLabel, learningEventLabel, literatureStatusLabel, practiceTaskTypeLabel,
-  publishTargetLabel, questionTypeKey, questionTypeLabel, resourceTypeLabel, sourceLabel
+  publishTargetLabel, questionTypeKey, questionTypeLabel, resourceTypeLabel, roleLabel, sourceLabel, tierLabel
 } from '@/data/labels';
 
 const CHINESE = /[\u4e00-\u9fa5]/;
@@ -54,6 +54,18 @@ describe('数据驱动枚举的中文映射', () => {
       expect(label).not.toBe(event.source);
       expect(hasChinese(label)).toBe(true);
     }
+  });
+
+  it('裸状态字段统一映射，未知英文状态不直接回显', () => {
+    expect(businessValueLabel('succeeded')).toBe('已完成');
+    expect(businessValueLabel('running')).toBe('进行中');
+    expect(businessValueLabel('pending')).toBe('待处理');
+    expect(businessValueLabel('已发布')).toBe('已发布');
+    expect(businessValueLabel('UNKNOWN_ENUM')).toBe('待处理');
+    expect(roleLabel('教师')).toBe('教师');
+    expect(roleLabel('teacher')).toBe('教师');
+    expect(tierLabel('TIER-LOW')).toBe('基础强化');
+    expect(tierLabel('TIER-HIGH')).toBe('高阶拓展');
   });
 
   it('下拉选项全部使用中文显示值，并可反查内部枚举', () => {

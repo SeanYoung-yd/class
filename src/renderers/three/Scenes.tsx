@@ -92,7 +92,7 @@ export function ModelScene({ model, selectedId, onSelect, height = 460 }: { mode
   const [zoomLabel, setZoomLabel] = useState('1.0×');
   const [layer, setLayer] = useState({ structure: true, surface: true, trace: true });
   const [auto, setAuto] = useState(false);
-  const [status, setStatus] = useState('三维模型已加载，可拖拽旋转、滚轮缩放');
+  const [sceneStatus, setSceneStatus] = useState('三维模型已加载，可拖拽旋转、滚轮缩放');
 
   useEffect(() => {
     const host = hostRef.current;
@@ -195,9 +195,9 @@ export function ModelScene({ model, selectedId, onSelect, height = 460 }: { mode
 
     const canvas = renderer.domElement;
     let dragging = false; let lx = 0; let ly = 0;
-    const onDown = (e: PointerEvent) => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); setStatus('正在旋转模型'); };
+    const onDown = (e: PointerEvent) => { dragging = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); setSceneStatus('正在旋转模型'); };
     const onMove = (e: PointerEvent) => { if (!dragging) return; yaw -= (e.clientX - lx) * 0.008; pitch = Math.max(-0.2, Math.min(1.15, pitch + (e.clientY - ly) * 0.006)); lx = e.clientX; ly = e.clientY; };
-    const onUp = () => { dragging = false; setStatus('旋转结束'); };
+    const onUp = () => { dragging = false; setSceneStatus('旋转结束'); };
     const onWheel = (e: WheelEvent) => { e.preventDefault(); radius = Math.max(2.6, Math.min(12, radius + e.deltaY * 0.004)); setZoomLabel(`${(6.2 / radius).toFixed(1)}×`); };
     canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove); canvas.addEventListener('pointerup', onUp); canvas.addEventListener('pointercancel', onUp); canvas.addEventListener('wheel', onWheel, { passive: false });
     const onKey = (e: KeyboardEvent) => {
@@ -208,7 +208,7 @@ export function ModelScene({ model, selectedId, onSelect, height = 460 }: { mode
         if (e.key === '+' || e.key === '=') { radius = Math.max(2.6, radius - 0.5); setZoomLabel(`${(6.2 / radius).toFixed(1)}×`); }
         if (e.key === '-') { radius = Math.min(12, radius + 0.5); setZoomLabel(`${(6.2 / radius).toFixed(1)}×`); }
         if (e.key === 'Home') { yaw = 0.45; pitch = 0.28; radius = 6.2; setZoomLabel('1.0×'); }
-        setStatus('已用键盘调整视角');
+        setSceneStatus('已用键盘调整视角');
       }
     };
     host.addEventListener('keydown', onKey);
@@ -235,7 +235,7 @@ export function ModelScene({ model, selectedId, onSelect, height = 460 }: { mode
         return <button key={h.id} className={`hs-dot ${selectedId === h.id ? 'active' : ''}`} style={{ left: `${p.x}%`, top: `${p.y}%` }} onClick={() => onSelect?.(h)} aria-label={`热点：${h.name}`} title={h.name}>{i + 1}</button>;
       })}
       {!error && <div className="scene-hint" aria-hidden="true">拖拽旋转 · 滚轮缩放 · 方向键调整</div>}
-      <span className="sr-only" aria-live="polite">{status}</span>
+      <span className="sr-only" aria-live="polite">{sceneStatus}</span>
     </div>
     {!error && <div className="scene-toolbar">
       <div className="btn-row">
@@ -263,7 +263,7 @@ export function ExhibitionScene({ boards, height = 520, onBoard, compact = false
   const [paused, setPaused] = useState(false);
   const [current, setCurrent] = useState<any>(null);
   const [progress, setProgress] = useState(0);
-  const [status, setStatus] = useState('三维展厅已加载，自动导览从入口开始');
+  const [sceneStatus, setSceneStatus] = useState('三维展厅已加载，自动导览从入口开始');
 
   useEffect(() => {
     const host = hostRef.current; if (!host) return;
@@ -380,16 +380,16 @@ export function ExhibitionScene({ boards, height = 520, onBoard, compact = false
   return <div className="scene-card exhibition-scene">
     <div className="three-host" ref={hostRef} style={{ height }} role="application" aria-label="三维虚拟展厅，可拖拽转向、WASD 或方向键移动" tabIndex={0}>
       {error && <SceneFallback title="三维展厅暂不可用" reason={error} />}
-      {!error && <div className="scene-hint" aria-hidden="true">{mode === 'tour' ? `自动导览 · 路径 ${current?.pathOrder ?? 1}/4` : '自由漫游 · WASD 移动 · 拖拽转向'}</div>}
-      {!error && current && <div className="board-caption"><span className="tag gold">{current.pathOrder != null ? `路径 ${current.pathOrder}` : '自由展区'}</span><b>{current.title}</b><div className="caption">{current.brief}</div></div>}
-      <span className="sr-only" aria-live="polite">{status}</span>
+      {!error && <div className="scene-hint" aria-hidden="true">{mode === 'tour' ? `自动导览 · 第 ${current?.pathOrder ?? 1} 条路径 / 共 4 条` : '自由漫游 · WASD 移动 · 拖拽转向'}</div>}
+      {!error && current && <div className="board-caption"><span className="tag gold">{current.pathOrder != null ? `第 ${current.pathOrder} 条路径` : '自由展区'}</span><b>{current.title}</b><div className="caption">{current.brief}</div></div>}
+      <span className="sr-only" aria-live="polite">{sceneStatus}</span>
     </div>
     {!error && <div className="scene-toolbar">
       <div className="btn-row">
-        <button className={mode === 'tour' ? 'btn btn-sm btn-primary' : 'btn btn-sm'} onClick={() => { apiRef.current?.setMode('tour'); setStatus('已切换到自动导览'); }}>自动导览</button>
-        <button className={mode === 'free' ? 'btn btn-sm btn-primary' : 'btn btn-sm'} onClick={() => { apiRef.current?.setMode('free'); setStatus('已切换到自由漫游'); }}>自由漫游</button>
+        <button className={mode === 'tour' ? 'btn btn-sm btn-primary' : 'btn btn-sm'} onClick={() => { apiRef.current?.setMode('tour'); setSceneStatus('已切换到自动导览'); }}>自动导览</button>
+        <button className={mode === 'free' ? 'btn btn-sm btn-primary' : 'btn btn-sm'} onClick={() => { apiRef.current?.setMode('free'); setSceneStatus('已切换到自由漫游'); }}>自由漫游</button>
         {mode === 'tour' && <button className="btn btn-sm" onClick={() => apiRef.current?.pause(!paused)}>{paused ? '继续' : '暂停'}</button>}
-        <button className="btn btn-sm" onClick={() => { apiRef.current?.replay(); setStatus('导览已重新开始'); }}>重播</button>
+        <button className="btn btn-sm" onClick={() => { apiRef.current?.replay(); setSceneStatus('导览已重新开始'); }}>重播</button>
         <button className="btn btn-sm" onClick={() => { setMode('free'); apiRef.current?.setMode('free'); }}>前进</button>
       </div>
       <div className="tour-progress" style={{ width: 160 }} aria-label="导览进度"><span style={{ width: `${progress}%` }} /></div>
@@ -406,7 +406,7 @@ export function PracticeScene({ onPosition, onNearChange, height = 420 }: { onPo
   const [error, setError] = useState<string | null>(null);
   const [pos, setPos] = useState({ x: 0, z: 5, heading: 0 });
   const [near, setNear] = useState(false);
-  const [status, setStatus] = useState('三维实践场景已加载，可移动接近智能体');
+  const [sceneStatus, setSceneStatus] = useState('三维实践场景已加载，可移动接近智能体');
 
   useEffect(() => {
     const host = hostRef.current; if (!host) return;
@@ -487,7 +487,7 @@ export function PracticeScene({ onPosition, onNearChange, height = 420 }: { onPo
       {error && <SceneFallback title="三维场景暂不可用" reason={error} />}
       {!error && <div className="scene-hint" aria-hidden="true">WASD / 方向键移动 · 拖拽转向</div>}
       {!error && <div className="mini-map" aria-hidden="true"><span className="agent-dot" style={{ left: `${((3.5 + 10) / 20) * 100}%`, top: `${((3.5 + 8) / 16) * 100}%` }} /><span className="cam-dot" style={{ left: `${((pos.x + 10) / 20) * 100}%`, top: `${((pos.z + 8) / 16) * 100}%` }} /></div>}
-      <span className="sr-only" aria-live="polite">{status}；当前位置 {Math.round(pos.x)}, {Math.round(pos.z)}；{near ? '已接近智能体' : '尚未接近智能体'}</span>
+      <span className="sr-only" aria-live="polite">{sceneStatus}；当前位置 {Math.round(pos.x)}, {Math.round(pos.z)}；{near ? '已接近智能体' : '尚未接近智能体'}</span>
     </div>
     {!error && <div className="scene-toolbar">
       <div className="btn-row">

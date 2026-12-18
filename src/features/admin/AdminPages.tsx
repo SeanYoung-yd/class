@@ -5,7 +5,7 @@ import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, DataTable, StatCard, Toggle, Field, ConfirmDialog, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
-import { ACADEMIC_SEARCH_LABEL, AI_MODE_LABEL, CAPTURE_MODE_LABEL, RECOGNITION_MODE_LABEL, SSO_MODE_LABEL, keyOfLabel } from '@/data/labels';
+import { ACADEMIC_SEARCH_LABEL, AI_MODE_LABEL, CAPTURE_MODE_LABEL, RECOGNITION_MODE_LABEL, SSO_MODE_LABEL, businessValueLabel, keyOfLabel } from '@/data/labels';
 
 const EVIDENCE_STATUS: Record<string, string> = { provided: '已提供', pending: '待提供', not_applicable: '不适用' };
 
@@ -39,7 +39,7 @@ export function TenderResponsePage() {
     <div className="grid grid-4" style={{ marginBottom: 12 }}><StatCard label="★ 指标" value="12" unit="项" note="一项不满足即无效" /><StatCard label="▲ 指标" value="19" unit="项" note="负偏离按采购文件规则处理" /><StatCard label="一般技术指标" value="9" unit="项" /><StatCard label="功能条款" value="14" unit="项" note="逐项核验" accent /></div>
     <div className="grid grid-2">
       {d.groups.map((g: any) => <Card key={g.tier} title={`${g.tier === 'star' ? '★' : g.tier === 'triangle' ? '▲' : g.tier === 'normal' ? '一般' : '功能'}条款（${g.count}）`} meta="条款与响应状态待核对">
-        <div style={{ maxHeight: 360, overflowY: 'auto' }}><DataTable rows={g.items} rowKey={(r: any) => r.id} columns={[{ key: 'title', title: '指标' }, { key: 'clause', title: '条款' }, { key: 'response', title: '响应' }, { key: 'status', title: '状态', render: (r: any) => <span className="tag orange">{r.status}</span> }]} /></div>
+        <div style={{ maxHeight: 360, overflowY: 'auto' }}><DataTable rows={g.items} rowKey={(r: any) => r.id} columns={[{ key: 'title', title: '指标' }, { key: 'clause', title: '条款' }, { key: 'response', title: '响应' }, { key: 'status', title: '状态', render: (r: any) => <span className="tag orange">{businessValueLabel(r.status)}</span> }]} /></div>
       </Card>)}
     </div>
     <div style={{ marginTop: 12 }}><InfoNote tone="warn">本页不编造条款原文或评分结论；现场核验记录在交付文档中维护。</InfoNote></div>
@@ -81,8 +81,8 @@ export function IntegrationPage() {
   return <div>
     <PageHeader eyebrow="平台设置 · 统一认证与教务" title="统一认证与教务同步" sub="统一身份认证与教务接口尚未联调，当前使用本地账号与本地数据。" />
     <div className="grid grid-2">
-      <Card title="统一身份认证" meta="本地账号"><div className="rp-stat"><span>模式</span><b>本地账号</b></div><div className="rp-stat"><span>状态</span><b>{q.data?.sso?.status}</b></div><div className="rp-stat"><span>可登录账号</span><b>{q.data?.sso?.mappedUsers}</b></div><div className="notice" style={{ marginTop: 8 }}>{q.data?.sso?.note}</div></Card>
-      <Card title="教务数据同步" meta="等待学校开放接口"><div className="rp-stat"><span>状态</span><b>{q.data?.academic?.status}</b></div><div className="rp-stat"><span>最近成功</span><b>{q.data?.academic?.lastAt ? fmtDate(q.data.academic.lastAt) : '—'}</b></div><div className="rp-stat"><span>同步冲突</span><b>{q.data?.academic?.conflicts}</b></div><button className="btn btn-primary" style={{ marginTop: 8 }} disabled={busy} onClick={() => run(() => api.admin.syncAcademic(), '本地数据同步完成（未连接教务系统）').then(() => q.refetch())}>执行本地同步</button><div className="caption" style={{ marginTop: 6 }}>{q.data?.academic?.note}</div></Card>
+      <Card title="统一身份认证" meta="本地账号"><div className="rp-stat"><span>模式</span><b>本地账号</b></div><div className="rp-stat"><span>状态</span><b>{businessValueLabel(q.data?.sso?.status)}</b></div><div className="rp-stat"><span>可登录账号</span><b>{q.data?.sso?.mappedUsers}</b></div><div className="notice" style={{ marginTop: 8 }}>{q.data?.sso?.note}</div></Card>
+      <Card title="教务数据同步" meta="等待学校开放接口"><div className="rp-stat"><span>状态</span><b>{businessValueLabel(q.data?.academic?.status)}</b></div><div className="rp-stat"><span>最近成功</span><b>{q.data?.academic?.lastAt ? fmtDate(q.data.academic.lastAt) : '—'}</b></div><div className="rp-stat"><span>同步冲突</span><b>{q.data?.academic?.conflicts}</b></div><button className="btn btn-primary" style={{ marginTop: 8 }} disabled={busy} onClick={() => run(() => api.admin.syncAcademic(), '本地数据同步完成（未连接教务系统）').then(() => q.refetch())}>执行本地同步</button><div className="caption" style={{ marginTop: 6 }}>{q.data?.academic?.note}</div></Card>
     </div>
     <div style={{ marginTop: 12 }}><InfoNote tone="warn">统一认证与教务接口的真实联调尚未完成，合规材料中保持待提供。</InfoNote></div>
   </div>;
@@ -146,7 +146,7 @@ export function DemoSettingsPage() {
         </Card>
       </div>
       <div className="stack">
-        <Card title="当前数据基线"><div className="rp-stat"><span>知识点 / 节点 / 关系</span><b>{c.kps} / {c.nodes} / {c.edges}</b></div><div className="rp-stat"><span>任务点 / 门禁点</span><b>{c.taskPoints} / {c.gatePoints}</b></div><div className="rp-stat"><span>题库 / 学生 / 预警</span><b>{c.questions} / {c.students} / {c.warnings}</b></div><div className="rp-stat"><span>知识切片 / 公共库</span><b>{c.chunks} / {c.public}</b></div><div className="rp-stat"><span>展板 / 路径</span><b>{c.boards} / {c.pathBoards}</b></div><div className="caption">重置后回到以上基线；连续两次重置结果一致。</div></Card>
+        <Card title="当前数据基线"><div className="rp-stat"><span>知识点 / 节点 / 关系</span><b>{c.kps} / {c.nodes} / {c.edges}</b></div><div className="rp-stat"><span>任务点 / 门禁点</span><b>{c.taskPoints} / {c.gatePoints}</b></div><div className="rp-stat"><span>题库 / 学生 / 预警</span><b>{c.questions} / {c.students} / {c.warnings}</b></div><div className="rp-stat"><span>知识切片 / 公共库</span><b>{c.chunks} / {c.public}</b></div><div className="rp-stat"><span>展板 / 路径展板</span><b>{c.boards} / {c.pathBoards}</b></div><div className="caption">重置后回到以上基线；连续两次重置结果一致。</div></Card>
         <Card title="本地维护"><div className="rp-stat"><span>当前角色</span><b>{user?.role === 'maintenance' ? '维护人员' : '教师'}</b></div>{user?.role === 'maintenance' ? <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={() => { if (user) setUser({ ...user, role: 'teacher' }); }}>退出维护模式</button> : <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={() => { if (user) setUser({ ...user, role: 'maintenance' }); }}>进入维护模式</button>}<div className="caption" style={{ marginTop: 6 }}>维护模式用于登记合规材料，不改变真实权限边界。</div></Card>
         <Card title="导出数据"><button className="btn" style={{ width: '100%' }} onClick={async () => { const r = await api.admin.exportStore(); const a = document.createElement('a'); a.href = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(r, null, 2))}`; a.download = r.fileName ?? 'educourse-data.json'; a.click(); }}>导出课程数据</button><div className="caption" style={{ marginTop: 6 }}>导出不含密码与访问令牌。</div></Card>
       </div>

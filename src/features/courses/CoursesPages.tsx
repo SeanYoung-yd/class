@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
-import { PRODUCT } from '@/data/labels';
+import { PRODUCT, businessValueLabel } from '@/data/labels';
 import { PageHeader, Card, StatCard, StateView, Loading, InfoNote } from '@/components/ui';
 import { fmtDate } from '../common';
 
@@ -22,7 +22,7 @@ export function CoursesPage() {
             <dl className="grid grid-3" style={{ marginTop: 12, gap: 8 }}>
               <div><dt className="caption">课程编号</dt><dd className="mono" style={{ margin: 0 }}>{c.id}</dd></div>
               <div><dt className="caption">学院</dt><dd style={{ margin: 0 }}>{c.college}</dd></div>
-              <div><dt className="caption">状态</dt><dd style={{ margin: 0 }}>{c.status}</dd></div>
+              <div><dt className="caption">状态</dt><dd style={{ margin: 0 }}>{businessValueLabel(c.status)}</dd></div>
             </dl>
             <div className="btn-row" style={{ marginTop: 16 }}>
               <Link className="btn btn-primary" to={`/c/${c.id}/overview`}>进入课程</Link>
@@ -45,7 +45,7 @@ export function OverviewPage() {
   if (q.isError || !q.data) return <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} />;
   const d = q.data;
   return <div>
-    <PageHeader eyebrow={`${d.course.college} · ${d.course.term}`} title={d.course.name} id={d.course.id} sub={d.course.description} actions={<span className="tag green">{d.course.status}</span>} />
+    <PageHeader eyebrow={`${d.course.college} · ${d.course.term}`} title={d.course.name} id={d.course.id} sub={d.course.description} actions={<span className="tag green">{businessValueLabel(d.course.status)}</span>} />
     <div className="grid grid-4" style={{ marginBottom: 16 }}>
       <StatCard label="知识点 / 图谱" value={d.counts.kps} unit="个" note={`${d.counts.nodes} 节点 · ${d.counts.edges} 关系 · 8 形态`} accent />
       <StatCard label="项目 / 任务 / 任务点" value={`${d.counts.projects} / ${d.counts.tasks} / ${d.counts.taskPoints}`} note="任务点覆盖 17 类内容形态" />

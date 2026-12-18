@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 
 export async function parseDocx(file: File): Promise<string> {
-  if (!/\.docx$/i.test(file.name)) throw new Error('仅支持 .docx 或 .txt 文件；.doc 请先另存为 .docx');
+  if (!/\.docx$/i.test(file.name)) throw new Error('仅支持 .docx 或 .txt 文件；旧版 Word 文档请先另存为 .docx');
   if (file.size > 20 * 1024 * 1024) throw new Error('文件不能超过 20MB');
   let zip: JSZip;
   try { zip = await JSZip.loadAsync(file); } catch { throw new Error('文件无法解包，可能已损坏或设置了密码'); }

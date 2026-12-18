@@ -12,7 +12,7 @@ export const ERROR_LABELS: Record<string, string> = {
   BAD_REQUEST: '请求参数有误', AUTH_REQUIRED: '登录已过期，请重新登录', FORBIDDEN: '当前角色无此操作权限',
   TASKPOINT_LOCKED: '任务点尚未解锁', PREVIEW_READONLY: '预览模式不产生记录', AI_REVIEW_REQUIRED: 'AI 内容需人工审核',
   NOT_FOUND: '对象不存在或无权访问', CONFLICT: '数据冲突，请刷新后重试', STALE_VERSION: '数据已被其他页面修改',
-  VALIDATION_FAILED: '字段校验未通过', REPEAT_RATE_UNREACHABLE: '重复率不可达', PAPER_BANK_INSUFFICIENT: '题库容量不足',
+  VALIDATION_FAILED: '字段校验未通过', REPEAT_RATE_UNREACHABLE: '当前题库无法满足该重复率，请调整', PAPER_BANK_INSUFFICIENT: '题库容量不足',
   WEIGHT_SUM_INVALID: '权重合计必须为 100%', IMPORT_ROW_ERROR: '导入存在错误行', CLIP_RANGE_INVALID: '片段范围不合法',
   ASSET_SPEC_INVALID: '资产规格不合规', INTERNAL_ERROR: '服务内部错误', DEPENDENCY_UNAVAILABLE: '依赖服务不可用',
   CONTRACT_MISMATCH: '数据契约不一致'

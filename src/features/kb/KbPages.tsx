@@ -126,7 +126,7 @@ export function PublicLibraryPage() {
     <div className="grid grid-4" style={{ marginBottom: 12 }}><StatCard label="总条数" value={q.data?.total ?? 520} unit="条" /><StatCard label="单位库" value={q.data?.units ?? 260} unit="条" /><StatCard label="公共库" value={q.data?.public ?? 260} unit="条" /><StatCard label="已订阅" value={q.data?.items?.filter((x: any) => x.subscribed).length ?? 0} unit="条" /></div>
     <Card title="资源列表" meta="分页与订阅状态由课程数据返回">
       <DataTable rows={q.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
-        { key: 'id', title: 'ID', render: (r: any) => <span className="mono">{r.id}</span> },
+        { key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> },
         { key: 'title', title: '标题' }, { key: 'subject', title: '学科' }, { key: 'major', title: '专业' },
         { key: 'sourceType', title: '分区', render: (r: any) => <span className={cx('tag', r.sourceType === '单位库' ? 'blue' : 'gray')}>{r.sourceType}</span> },
         { key: 'year', title: '年份', align: 'right' }, { key: 'unit', title: '来源单位' },

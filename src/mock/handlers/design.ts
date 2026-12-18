@@ -180,7 +180,7 @@ export const designRoutes: Route[] = [
   }},
   { method: 'PUT', pattern: '/courses/:cid/projects/:pid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid); if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
-    const key = String(ctx.body?.projectKey ?? p.projectKey).trim(); if (!key) throw new MockError(422, 'VALIDATION_FAILED', 'projectKey 不能为空');
+    const key = String(ctx.body?.projectKey ?? p.projectKey).trim(); if (!key) throw new MockError(422, 'VALIDATION_FAILED', '项目标识不能为空');
     return ok(patchItem('projects', p.id, { name: ctx.body?.name ?? p.name, projectKey: key, description: ctx.body?.description ?? p.description }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑项目', detail: p.id }));
   }},
   { method: 'PUT', pattern: '/courses/:cid/tasks/:tid', handler: (ctx) => {

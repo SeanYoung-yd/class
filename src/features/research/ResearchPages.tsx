@@ -41,7 +41,7 @@ export function ChainDetailPage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="链内资源" meta="4 种加入方式：本地文件 / 网址解析 / 学术检索（本地） / 文献工具" actions={<button className="btn btn-sm" onClick={() => setAddOpen(true)}>加入资源</button>}>
-          <DataTable rows={d.resources} rowKey={(r: any) => r.id} columns={[{ key: 'title', title: '资源' }, { key: 'resourceType', title: '加入方式', render: (r: any) => <span className="tag blue">{r.resourceType}</span> }, { key: 'meta', title: '元数据' }, { key: 'id', title: 'ID', render: (r: any) => <span className="mono">{r.id}</span> }]} />
+          <DataTable rows={d.resources} rowKey={(r: any) => r.id} columns={[{ key: 'title', title: '资源' }, { key: 'resourceType', title: '加入方式', render: (r: any) => <span className="tag blue">{r.resourceType}</span> }, { key: 'meta', title: '元数据' }, { key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> }]} />
         </Card>
         <Card title="链内对话" meta={`${d.messages.length} 条`}>
           <div className="stack" style={{ gap: 8 }}>{d.messages.map((m: any) => <div key={m.id} style={{ border: '1px solid var(--color-border)', borderRadius: 6, padding: 8 }}><div className="between"><b style={{ fontSize: 12 }}>{m.author}</b><span className="caption">{fmtDate(m.at)}</span></div><div style={{ fontSize: 12.5 }}>{m.content}</div></div>)}</div>
@@ -57,7 +57,7 @@ export function ChainDetailPage() {
       </div>
     </div>
     <Modal open={addOpen} title="加入链内资源" onClose={() => setAddOpen(false)} footer={<><button className="btn" onClick={() => setAddOpen(false)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.research.addResource(cid, chainId, { resourceType: d.joinModes.find((m: any) => m.key === mode)?.name ?? '本地文件', title: title || '新增资源', meta: mode === 'academic' ? '本地检索结果 12 条' : '元数据' }), '资源已加入星链'); if (r) { setAddOpen(false); q.refetch(); } }}>加入</button></>}>
-      <div className="stack"><Field label="加入方式"><select className="select" value={mode} onChange={(e) => setMode(e.target.value)}>{d.joinModes.map((m: any) => <option key={m.key} value={m.key}>{m.name}</option>)}</select></Field><Field label="资源标题"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>{mode === 'file' && <div className="drop-zone">拖入本地文件（仅记录文件元数据；不上传到服务器）</div>}{mode === 'url' && <Field label="网址"><input className="input" placeholder="https://local.example/case" /></Field>}{mode === 'tool' && <Field label="BibTeX/RIS 文本"><textarea className="textarea" placeholder="@article{demo2026, title={...}}" /></Field>}</div>
+      <div className="stack"><Field label="加入方式"><select className="select" value={d.joinModes.find((m: any) => m.key === mode)?.name ?? '本地文件'} onChange={(e) => setMode(d.joinModes.find((m: any) => m.name === e.target.value)?.key ?? 'file')}>{d.joinModes.map((m: any) => <option key={m.key} value={m.name}>{m.name}</option>)}</select></Field><Field label="资源标题"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>{mode === 'file' && <div className="drop-zone">拖入本地文件（仅记录文件元数据；不上传到服务器）</div>}{mode === 'url' && <Field label="网址"><input className="input" placeholder="https://local.example/case" /></Field>}{mode === 'tool' && <Field label="BibTeX/RIS 文本"><textarea className="textarea" placeholder="@article{demo2026, title={...}}" /></Field>}</div>
     </Modal>
   </div>;
 }

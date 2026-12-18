@@ -148,7 +148,7 @@ export const assessmentRoutes: Route[] = [
     const w = db.peerWeights.find((x) => x.courseId === ctx.params.cid) ?? { teacherWeight: 40, studentWeight: 30, participationWeight: 30 };
     const participation = a.reviewerCount ? (a.submittedCount / a.reviewerCount) * 100 : 0;
     const total = peerTotal(a.teacherScore, a.score, participation, w);
-    return ok({ ...a, weights: w, participation, total, formula: `T×${w.teacherWeight}% + S×${w.studentWeight}% + P×${w.participationWeight}%` });
+    return ok({ ...a, weights: w, participation, total, formula: `最终成绩 = 教师评分×${w.teacherWeight}% + 学生互评均分×${w.studentWeight}% + 参与率×${w.participationWeight}%` });
   }},
   { method: 'POST', pattern: '/courses/:cid/peer/reviews', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const s = requireSession(ctx); const a = courseObject(db.peerAssignments, String(ctx.body?.assignmentId ?? ''), cid, '互评任务不存在');

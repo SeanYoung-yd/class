@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { TRIAL_ACCOUNTS } from '@/app/navigation';
-import { PRODUCT } from '@/data/labels';
+import { PRODUCT, roleLabel } from '@/data/labels';
 import { Field } from '@/components/ui';
 import { toMessage } from '@/api/errors';
 
@@ -51,7 +51,7 @@ export function LoginPage() {
       </section>
       <section className="login-form-wrap">
         <form className="login-form" onSubmit={submit} noValidate>
-          <div className="eyebrow" style={{ color: 'var(--color-primary)', fontSize: 12, fontWeight: 650, letterSpacing: '.09em' }}>SIGN IN</div>
+          <div className="eyebrow" style={{ color: 'var(--color-primary)', fontSize: 12, fontWeight: 650, letterSpacing: '.09em' }}>账号登录</div>
           <h2 style={{ marginTop: 4 }}>登录 {PRODUCT.name}</h2>
           <p className="sub">使用下方试用账号登录；切换账号请先退出当前账号。</p>
           {error && <div className="notice danger login-alert" role="alert">{error}</div>}
@@ -62,7 +62,7 @@ export function LoginPage() {
           </div>
           <div className="demo-accounts">
             <div className="between" style={{ marginBottom: 4 }}><b style={{ fontSize: 12 }}>试用账号</b><span className="caption">点击填入</span></div>
-            {TRIAL_ACCOUNTS.map((a) => <div className="demo-account" key={a.account}><div><b>{a.account}</b> <span className="muted">· {a.role} · {a.name}</span><div className="caption">{a.note}</div></div><button type="button" onClick={() => { setAccount(a.account); setPassword('edu2026'); setError(''); }}>填入</button></div>)}
+            {TRIAL_ACCOUNTS.map((a) => <div className="demo-account" key={a.account}><div><b>{a.account}</b> <span className="muted">· {roleLabel(a.role)} · {a.name}</span><div className="caption">{a.note}</div></div><button type="button" onClick={() => { setAccount(a.account); setPassword('edu2026'); setError(''); }}>填入</button></div>)}
           </div>
         </form>
       </section>

@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, DataTable, FilterBar, Field, MiniBars, Sparkline, StatusTag, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
-import { DIMENSION_EXPRESSION_LABEL, dimensionExpressionLabel, keyOfLabel } from '@/data/labels';
+import { DIMENSION_EXPRESSION_LABEL, businessValueLabel, dimensionExpressionLabel, keyOfLabel } from '@/data/labels';
 
 export function DashboardPage() {
   const cid = useCid();
@@ -45,7 +45,7 @@ export function DashboardPage() {
         </Card>
         <Card title="预警名单" meta={`${w.data?.items?.length ?? 0} 人 · 阈值 < ${w.data?.threshold ?? 60} · ${scope} · ${range}`} actions={<><input className="input" style={{ width: 84 }} type="number" value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} aria-label="预警阈值" /><button className="btn btn-sm" disabled={busy} onClick={async () => { await run(() => api.analytics.setThreshold(cid, threshold), `阈值已更新为 ${threshold}，名单实时重算`); w.refetch(); q.refetch(); }}>应用阈值</button></>}>
           <DataTable rows={w.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
-            { key: 'studentId', title: '学生 ID', render: (r: any) => <Link className="mono" to={`/c/${cid}/analytics/students/${r.studentId}`}>{r.studentId}</Link> },
+            { key: 'studentId', title: '学号', render: (r: any) => <Link className="mono" to={`/c/${cid}/analytics/students/${r.studentId}`}>{r.studentId}</Link> },
             { key: 'studentName', title: '姓名' }, { key: 'score', title: '综合成绩', align: 'right' },
             { key: 'weakPoint', title: '主要薄弱项' }, { key: 'status', title: '通知状态', render: (r: any) => <StatusTag status={r.status} /> }
           ]} />
@@ -77,7 +77,7 @@ export function StudentProfilePage() {
       </div>
       <div className="stack">
         <Card title="档案信息"><div className="rp-stat"><span>学号</span><b>{d.student.studentNo}</b></div><div className="rp-stat"><span>班级</span><b>{d.student.classId}</b></div><div className="rp-stat"><span>分层集合</span><b>{d.tier.taskSet.join(' / ') || '—'}</b></div><div className="rp-stat"><span>预警</span><b>{d.warnings.length ? d.warnings[0].status : '无'}</b></div></Card>
-        <Card title="预警与通知">{d.warnings.length ? d.warnings.map((x: any) => <div key={x.id} className="notice warn">{x.weakPoint} · {x.score} 分 · {x.status}<div className="caption">{x.notifiedAt ? `下发 ${fmtDate(x.notifiedAt)}` : '尚未下发'}</div></div>) : <div className="caption">无本人预警。</div>}</Card>
+        <Card title="预警与通知">{d.warnings.length ? d.warnings.map((x: any) => <div key={x.id} className="notice warn">{x.weakPoint} · {x.score} 分 · {businessValueLabel(x.status)}<div className="caption">{x.notifiedAt ? `下发 ${fmtDate(x.notifiedAt)}` : '尚未下发'}</div></div>) : <div className="caption">无本人预警。</div>}</Card>
         <Card title="权限"><InfoNote>教师可查看本课程全部学生；学生仅本人；越权统一提示对象不存在或无权访问。</InfoNote></Card>
       </div>
     </div>

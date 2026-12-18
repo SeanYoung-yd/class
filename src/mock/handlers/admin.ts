@@ -2,6 +2,7 @@ import type { Route } from '../router';
 import { getDb, patchItem, patchMeta, createItem, getAudit, counts } from '../db';
 import { ok, courseOf, requireTeacher, requireSession, requireMaintenance, num, paginate, MockError } from './util';
 import { SCORE_SHEET, CAPABILITY, NIS_ITEMS } from '@/data/capability';
+import { reviewLabel } from '@/data/labels';
 
 export const adminRoutes: Route[] = [
   { method: 'GET', pattern: '/admin/compliance/evidence', handler: (ctx) => {
@@ -22,7 +23,7 @@ export const adminRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/admin/score-sheet', handler: (ctx) => {
     requireTeacher(ctx); const db = getDb(); const saved = (db.meta as any).scoreSheet ?? { scores: {}, reviewer: '', signedAt: null, deviceChecked: false };
-    return ok({ saved, note: '现场核验记录在交付文档中维护；业务页面不展示评分构成' });
+    return ok({ saved, note: '现场核验记录在交付文档中维护；业务页面不展示内部评分表' });
   }},
   { method: 'POST', pattern: '/admin/score-sheet/sign', handler: (ctx) => {
     requireTeacher(ctx); const next = { scores: ctx.body?.scores ?? {}, reviewer: String(ctx.body?.reviewer ?? ''), signedAt: new Date().toISOString(), deviceChecked: !!ctx.body?.deviceChecked, note: '签名记录保存在本地，不作为采购人验收结论' };
@@ -35,7 +36,7 @@ export const adminRoutes: Route[] = [
   { method: 'POST', pattern: '/admin/ai-generations/:id/review', handler: (ctx) => {
     requireTeacher(ctx); const db = getDb(); const a = db.aiGenerations.find((x) => x.id === ctx.params.id); if (!a) throw new MockError(404, 'NOT_FOUND', 'AI 内容不存在');
     const status = String(ctx.body?.reviewStatus ?? 'approved'); if (!['approved','rejected','pending'].includes(status)) throw new MockError(422, 'VALIDATION_FAILED', '审核状态不合法');
-    return ok(patchItem('aiGenerations', a.id, { reviewStatus: status, reviewer: ctx.session?.userId ?? 'T-01', reviewedAt: new Date().toISOString(), note: String(ctx.body?.note ?? a.note) }, { actor: ctx.session?.userId ?? 'unknown', action: 'AI 内容审核', detail: `${a.id} -> ${status}` }));
+    return ok(patchItem('aiGenerations', a.id, { reviewStatus: status, reviewer: ctx.session?.userId ?? 'T-01', reviewedAt: new Date().toISOString(), note: String(ctx.body?.note ?? a.note) }, { actor: ctx.session?.userId ?? 'unknown', action: 'AI 内容审核', detail: `${a.id} · ${reviewLabel(status)}` }));
   }},
   { method: 'GET', pattern: '/admin/integration', handler: (ctx) => {
     requireTeacher(ctx); const db = getDb();

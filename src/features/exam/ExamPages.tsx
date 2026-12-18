@@ -6,7 +6,7 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Pagination, FilterBar, Field, Modal, StatCard as Kpi, StatusTag, Progress, cx, useToast, PillTabs } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { paperKpi } from './paperKpi';
-import { QUESTION_TYPE_LABEL, questionTypeKey, questionTypeLabel, sourceLabel } from '@/data/labels';
+import { QUESTION_TYPE_LABEL, businessValueLabel, questionTypeKey, questionTypeLabel, sourceLabel } from '@/data/labels';
 
 export function QuestionsPage() {
   const cid = useCid();
@@ -153,10 +153,10 @@ export function ExamMonitorPage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="事件时间线" meta={`${d.events?.length ?? 0} 条 · 抓拍/切屏/人脸/开考`}>
-          <div className="timeline">{d.events?.map((ev: any) => <div className="timeline-item" key={ev.id}><div className="t-head"><span>{ev.type}</span><span className="caption">{fmtDate(ev.at)}</span></div><div className="t-body">{ev.studentId} · {ev.detail} · 来源 {sourceLabel(ev.source)}</div></div>)}</div>
+          <div className="timeline">{d.events?.map((ev: any) => <div className="timeline-item" key={ev.id}><div className="t-head"><span>{businessValueLabel(ev.type, '考试事件')}</span><span className="caption">{fmtDate(ev.at)}</span></div><div className="t-body">{ev.studentId} · {ev.detail} · 来源 {sourceLabel(ev.source)}</div></div>)}</div>
         </Card>
         <Card title="答卷与考生" meta={`${d.roster?.length ?? 0} 名考生；名单与学生学习记录同源`}>
-          <DataTable rows={d.roster ?? []} rowKey={(r: any) => r.studentId} columns={[{ key: 'studentId', title: '学生 ID' }, { key: 'name', title: '姓名' }, { key: 'status', title: '状态', render: (r: any) => <span className={cx('tag', r.status === '已提交' ? 'green' : 'blue')}>{r.status}</span> }, { key: 'ip', title: '来源 IP' }, { key: 'switches', title: '切屏', kind: 'number' }]} />
+          <DataTable rows={d.roster ?? []} rowKey={(r: any) => r.studentId} columns={[{ key: 'studentId', title: '学号' }, { key: 'name', title: '姓名' }, { key: 'status', title: '状态', render: (r: any) => <span className={cx('tag', r.status === '已提交' ? 'green' : 'blue')}>{businessValueLabel(r.status)}</span> }, { key: 'ip', title: '来源 IP' }, { key: 'switches', title: '切屏', kind: 'number' }]} />
         </Card>
       </div>
       <div className="stack">
@@ -292,12 +292,12 @@ export function PeerPage() {
   if (weightsQ.isError || listQ.isError) return <StateView kind="error" />;
   const sum = w.teacherWeight + w.studentWeight + w.participationWeight;
   return <div>
-    <PageHeader eyebrow="考核评价 · 互评" title="生生互评与权重" sub="最终成绩 = T×wT + S×wS + P×wP；三项权重合计 100%；非 100% 保存禁用。" />
+    <PageHeader eyebrow="考核评价 · 互评" title="生生互评与权重" sub={`最终成绩 = 教师评分×${w.teacherWeight}% + 学生互评均分×${w.studentWeight}% + 参与率×${w.participationWeight}%；三项权重合计须为 100%，否则不可保存。`} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <Card title="互评任务与结果" meta="参与率=已提交/应评；结果可追溯">
         <DataTable rows={listQ.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
           { key: 'studentId', title: '学生' }, { key: 'teacherScore', title: '教师评分', align: 'right' },
-          { key: 'score', title: 'S 互评均分', align: 'right' },
+          { key: 'score', title: '学生互评均分', align: 'right' },
           { key: 'submitted', title: '参与率', align: 'right', render: (r: any) => `${Math.round((r.submittedCount / r.reviewerCount) * 100)}%` },
           { key: 'total', title: '最终分', align: 'right', render: (r: any) => { const p = (r.submittedCount / r.reviewerCount) * 100; return Math.round((r.teacherScore * w.teacherWeight + r.score * w.studentWeight + p * w.participationWeight) / 100 * 10) / 10; } },
           { key: 'actions', title: '操作', render: (r: any) => <button className="link-btn" disabled={busy} onClick={() => run(() => api.peer.review(cid, r.id), '互评提交成功，参与率已更新').then(() => listQ.refetch())}>提交一次互评</button> }

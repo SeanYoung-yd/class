@@ -6,6 +6,7 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, StatCard, Modal, DataTable, StatusTag, Toggle, cx, ConfirmDialog } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
 import { ExhibitionScene } from '@/renderers/three/Scenes';
+import { businessValueLabel } from '@/data/labels';
 
 export function PortalPage() {
   const cid = useCid(); const user = useSession((s) => s.user); const isStudent = user?.role === 'student';
@@ -65,9 +66,9 @@ export function ExhibitionPage() {
     <PageHeader eyebrow="课程设计 · 虚拟展厅" title="三维虚拟展厅" sub="4 块路径展板 + 36 块自由展区；自动导览、自由漫游、暂停/继续/重播与文字旁白。" actions={<><Link className="btn" to={`/c/${cid}/design/portal`}>返回门户</Link><Link className="btn" to={`/m/exhibition/${cid}`}>移动布局</Link></>} />
     <ExhibitionScene boards={d.boards} height={540} onBoard={setCurrent} />
     <div className="grid grid-3" style={{ marginTop: 14 }}>
-      <Card title="当前展板" meta={current ? `${current.id} · ${current.pathOrder != null ? `路径 ${current.pathOrder}` : '自由展区'}` : '导览未开始'}><h3>{current?.title ?? '请启动导览'}</h3><p className="muted" style={{ marginTop: 6 }}>{current?.brief}</p><div className="caption" style={{ marginTop: 6 }}>{current?.narration}</div></Card>
+      <Card title="当前展板" meta={current ? `${current.id} · ${current.pathOrder != null ? `第 ${current.pathOrder} 条导览路径` : '自由展区'}` : '导览未开始'}><h3>{current?.title ?? '请启动导览'}</h3><p className="muted" style={{ marginTop: 6 }}>{current?.brief}</p><div className="caption" style={{ marginTop: 6 }}>{current?.narration}</div></Card>
       <Card title="展板统计" meta="记录与路径"><div className="rp-stat"><span>展板记录</span><b>{d.stats.totalBoards}</b></div><div className="rp-stat"><span>路径展板</span><b>{d.stats.pathBoards}</b></div><div className="rp-stat"><span>自由展区</span><b>{d.stats.freeBoards}</b></div><div className="caption" style={{ marginTop: 6 }}>{d.stats.note}</div></Card>
-      <Card title="4 条导览路径" meta="按顺序连续漫游"><div className="timeline">{path.map((b: any) => <div className="timeline-item" key={b.id}><div className="t-head">{b.pathOrder}. {b.title}</div><div className="t-body">{b.zone} · {b.status}</div></div>)}</div></Card>
+      <Card title="4 条导览路径" meta="按顺序连续漫游"><div className="timeline">{path.map((b: any) => <div className="timeline-item" key={b.id}><div className="t-head">{b.pathOrder}. {b.title}</div><div className="t-body">{b.zone} · {businessValueLabel(b.status)}</div></div>)}</div></Card>
     </div>
     <div style={{ marginTop: 14 }}><Card title="自由展区（36 块）" meta="列表视图可直接查看任意展板"><div className="grid grid-4" style={{ gap: 8 }}>{d.boards.filter((b: any) => b.pathOrder == null).slice(0, 36).map((b: any) => <div key={b.id} className="card card-pad" style={{ boxShadow: 'none', padding: 10 }}><div className="mono caption">{b.id}</div><b style={{ fontSize: 14 }}>{b.title}</b><div className="caption">{b.zone}</div></div>)}</div></Card></div>
   </div>;
@@ -91,7 +92,7 @@ export function MobileExhibitionPage() {
       <div className="between"><div><div className="caption" style={{ color: '#9DB6D2' }}>虚拟展厅 · 移动布局</div><h1 style={{ color: '#fff', fontSize: 22 }}>刑事侦查学</h1></div><a className="btn btn-sm" href={`#/c/${cid}/design/portal`}>返回门户</a></div>
       <div className="mx-board"><div className="between"><h3>{current?.title ?? '当前展板'}</h3><span className="tag gold">导览 {current?.pathOrder ?? '—'}</span></div><p>{current?.narration ?? '启动导览后显示展板旁白。'}</p><div className="row" style={{ marginTop: 8 }}><button className="btn btn-sm" onClick={() => current && speak(current)} disabled={speaking}>{speaking ? '旁白播放中…' : '播放旁白'}</button><button className="btn btn-sm" onClick={() => { try { window.speechSynthesis?.cancel(); } catch { /* noop */ } setSpeaking(false); }}>停止</button></div></div>
       {boards.filter((b: any) => b.pathOrder != null).map((b: any) => <div className="mx-board" key={b.id}><div className="between"><h3>{b.pathOrder}. {b.title}</h3><span className="tag">路径</span></div><p>{b.brief}</p><button className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => speak(b)}>播放本板旁白</button></div>)}
-      <div className="caption" style={{ color: '#8DA7C3' }}>共 {boards.length} 块展板 · 路径 4 块 · 自由展区 {boards.length - 4} 块 · 无横向滚动</div>
+      <div className="caption" style={{ color: '#8DA7C3' }}>共 {boards.length} 块展板 · 路径展板 4 块 · 自由展区 {boards.length - 4} 块 · 无横向滚动</div>
     </div>
     <div className="mx-audio"><span style={{ fontSize: 12 }}>旁白/文字稿</span><span className="caption" style={{ color: '#9DB6D2', flex: 1 }}>{speaking ? '旁白播放中' : '点击展板按钮播放'}</span><button className="btn btn-sm" onClick={() => { try { window.speechSynthesis?.cancel(); } catch { /* noop */ } setSpeaking(false); }}>停止</button></div>
   </div>;

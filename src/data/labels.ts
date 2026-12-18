@@ -61,6 +61,19 @@ export const SOURCE_LABEL: Record<string, string> = {
 };
 export function sourceLabel(source?: string): string { return SOURCE_LABEL[source ?? ''] ?? '课程数据'; }
 
+/** 通用业务状态显示：内部英文状态统一映射为中文，已是中文的业务状态原样显示。 */
+const BUSINESS_STATUS_LABEL: Record<string, string> = {
+  not_started: '未开始', in_progress: '进行中', completed: '已完成', failed: '未通过',
+  queued: '排队中', running: '进行中', succeeded: '已完成', success: '已完成',
+  pending: '待处理', approved: '已审核通过', rejected: '已驳回', draft: '草稿',
+  published: '已发布', parsed: '已解析', provided: '已提供', not_applicable: '不适用'
+};
+export function businessValueLabel(status?: string | null, fallback = '待处理'): string {
+  if (!status) return fallback;
+  if (/[\u4e00-\u9fa5]/.test(status)) return status;
+  return BUSINESS_STATUS_LABEL[status] ?? fallback;
+}
+
 export function statusTone(status?: string): 'gray' | 'blue' | 'green' | 'red' {
   if (status === 'completed' || status === '已完成') return 'green';
   if (status === 'in_progress' || status === '进行中') return 'blue';
@@ -109,6 +122,7 @@ export const ROLE_LABEL: Record<string, string> = {
   teacher: '教师', student: '学生', course_admin: '课程管理员', maintenance: '维护人员'
 };
 export function roleLabel(role?: string | null): string {
+  if (role && /[\u4e00-\u9fa5]/.test(role)) return role;
   return ROLE_LABEL[role ?? ''] ?? '访客';
 }
 

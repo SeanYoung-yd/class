@@ -6,6 +6,7 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, StatCard, DataTable, Progress, StatusTag, Field, Sparkline, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { formatTeachingTime } from '@/domain/clock';
+import { businessValueLabel } from '@/data/labels';
 
 export function StudentTasksPage() {
   const cid = useCid(); const user = useSession((s) => s.user);
@@ -80,7 +81,7 @@ export function StudentGradesPage() {
       </div>
       <div className="stack">
         <Card title="我的分层"><div className="rp-stat"><span>分层</span><b>{d.tier.label}</b></div><div className="rp-stat"><span>任务集合</span><b>{d.tier.taskSet.join(' / ') || '—'}</b></div><div className="caption" style={{ marginTop: 6 }}>两档分层互不重叠；保存后本页同步刷新。</div></Card>
-        <Card title="本人预警与通知">{d.warnings.length ? d.warnings.map((w: any) => <div key={w.id} className="notice warn">{w.weakPoint} · {w.score} 分 · {w.status}{w.notifiedAt && <div className="caption">下发 {fmtDate(w.notifiedAt)}</div>}</div>) : <div className="caption">无本人预警。</div>}<Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
+        <Card title="本人预警与通知">{d.warnings.length ? d.warnings.map((w: any) => <div key={w.id} className="notice warn">{w.weakPoint} · {w.score} 分 · {businessValueLabel(w.status)}{w.notifiedAt && <div className="caption">下发 {fmtDate(w.notifiedAt)}</div>}</div>) : <div className="caption">无本人预警。</div>}<Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
       </div>
     </div>
   </div>;
