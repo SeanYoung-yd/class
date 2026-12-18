@@ -22,7 +22,7 @@ export const contentRoutes: Route[] = [
     if (mode === 'incremental' && sync.appliedBatches > 0) {
       return ok({ mode, before, after: before, addedChunks: [], added: 0, updated: 0, idempotent: true, lastSyncAt: sync.lastSyncAt, message: '本次没有新的知识切片，数据保持不变' });
     }
-    const addedChunks: { documentId: string; chunkId: string; title: string }[] = [];
+    const addedChunks: { documentId: string; chunkId: string; title: string; pageStart: number; pageEnd: number }[] = [];
     if (mode === 'incremental') {
       for (const batch of db.meta.kbIncrementalQueue ?? []) {
         const doc = docs.find((d) => d.id === batch.documentId);
@@ -31,7 +31,7 @@ export const contentRoutes: Route[] = [
         const chunks = batch.chunks.filter((c) => !existingHashes.has(c.contentHash));
         const nextChunks = [...doc.chunks, ...chunks.map((c, i) => ({ ...c, orderNo: doc.chunks.length + i + 1 }))];
         patchItem('documents', doc.id, { chunks: nextChunks }, { actor: ctx.session?.userId ?? 'unknown', action: '增量同步', detail: `${chunks.length} 个切片` });
-        chunks.forEach((c) => addedChunks.push({ documentId: doc.id, chunkId: c.id, title: c.title }));
+        chunks.forEach((c) => addedChunks.push({ documentId: doc.id, chunkId: c.id, title: c.title, pageStart: c.pageStart, pageEnd: c.pageEnd }));
       }
       patchMeta({ kbSync: { lastSyncAt: db.meta.teachingNow, mode, version: sync.version + 1, appliedBatches: sync.appliedBatches + 1 }, kbIncrementalQueue: [] });
     } else {

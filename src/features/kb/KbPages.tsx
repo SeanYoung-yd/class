@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, StatCard, DemoBadge, InfoNote, DataTable, Field, Pagination, FilterBar, Modal, useToast, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
+import { kbChunkHref, resolveKbPage, visibleKbChunks } from './kbNavigation';
 import type { PublicItem } from '@/types/domain';
 
 export function KbPage() {
@@ -37,7 +38,7 @@ export function KbPage() {
     </div>
     {lastResult && <div className="notice success" style={{ marginBottom: 12 }} role="status">
       {lastResult.message}；同步前 {lastResult.before?.chunks ?? 0} 个切片，同步后 {lastResult.after?.chunks ?? 0} 个切片。
-      {lastResult.addedChunks?.length > 0 && <div style={{ marginTop: 6 }}>新增切片：{lastResult.addedChunks.map((c: any) => <Link key={c.chunkId} className="link-btn" style={{ marginRight: 10 }} to={`/c/${cid}/content/kb/documents/${c.documentId}?chunk=${c.chunkId}`}>{c.title}</Link>)}</div>}
+      {lastResult.addedChunks?.length > 0 && <div style={{ marginTop: 6 }}>新增切片：{lastResult.addedChunks.map((c: any) => <Link key={c.chunkId} className="link-btn" style={{ marginRight: 10 }} to={kbChunkHref(cid, c)}>{c.title}</Link>)}</div>}
       {lastResult.idempotent && <span className="caption">（本次没有新增内容，计数保持不变）</span>}
     </div>}
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1.15fr) minmax(380px,.85fr)', alignItems: 'start' }}>
@@ -79,18 +80,27 @@ export function KbDocumentPage() {
   const { run, busy } = useAsyncAction();
   const [modal, setModal] = useState<any>(null); const [title, setTitle] = useState(''); const [content, setContent] = useState('');
   const [page, setPage] = useState(Number(params.get('page') ?? 1));
-  useEffect(() => { if (q.data) { const p = Number(params.get('page')); if (p) setPage(p); } }, [q.data, params]);
+  useEffect(() => {
+    if (!q.data) return;
+    const next = resolveKbPage(q.data.chunks, params.get('page'), params.get('chunk'));
+    setPage((prev) => (prev === next ? prev : next));
+  }, [q.data, params]);
+  const highlight = params.get('chunk');
+  useEffect(() => {
+    if (!highlight || !q.data) return;
+    document.getElementById(`kb-chunk-${highlight}`)?.scrollIntoView({ block: 'center' });
+  }, [highlight, q.data, page]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
-  const d = q.data; const highlight = params.get('chunk');
-  const visible = d.chunks.filter((c: any) => c.pageStart >= page && c.pageStart <= page + 1 || c.pageEnd === page);
+  const d = q.data;
+  const visible = visibleKbChunks(d.chunks, page, highlight);
   return <div>
     <PageHeader eyebrow="课程知识库 · 文档与切片" title={d.name} id={did} sub={`${d.type} · ${d.pageCount} 页 · ${d.chunks.length} 个切片 · 页码必填`} actions={<Link className="btn" to={`/c/${cid}/content/kb`}>返回知识库</Link>} />
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 320px' }}>
       <Card title="切片列表" meta="页码定位；编辑或删除后同步更新引用">
         <div className="row" style={{ marginBottom: 10 }}><label className="caption">跳转页码</label><input className="input" style={{ width: 100 }} type="number" min={1} max={d.pageCount} value={page} onChange={(e) => setPage(Number(e.target.value) || 1)} /><span className="caption">共 {d.pageCount} 页</span></div>
         <div className="stack" style={{ gap: 8 }}>
-          {visible.map((c: any) => <div key={c.id} className={cx('card', 'card-pad', highlight === c.id && 'highlight')} style={{ boxShadow: 'none', borderColor: highlight === c.id ? 'var(--color-accent)' : undefined, background: highlight === c.id ? '#FFFBEF' : '#fff' }}>
+          {visible.map((c: any) => <div key={c.id} id={`kb-chunk-${c.id}`} className={cx('card', 'card-pad', highlight === c.id && 'highlight')} style={{ boxShadow: 'none', borderColor: highlight === c.id ? 'var(--color-accent)' : undefined, background: highlight === c.id ? '#FFFBEF' : '#fff' }}>
             <div className="between"><b>{c.title}</b><span className="tag">第 {c.pageStart}–{c.pageEnd} 页</span></div>
             <p className="muted" style={{ marginTop: 4, fontSize: 12.5 }}>{c.content}</p>
             <div className="row" style={{ marginTop: 6 }}><span className="mono caption">{c.id}</span><span className="caption">内容指纹 {c.contentHash.slice(0, 10)}</span><button className="link-btn" onClick={() => { setModal(c); setTitle(c.title); setContent(c.content); }}>编辑</button><button className="link-btn danger" onClick={() => { if (confirm('删除该切片？引用将标为来源已删除。')) run(() => api.kb.deleteChunk(cid, c.id), '切片已删除'); }}>删除</button></div>

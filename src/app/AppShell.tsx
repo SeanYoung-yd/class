@@ -167,7 +167,6 @@ export function AppShell() {
           </main>
           <footer className="context-footer">
             <span>{PRODUCT.name} {PRODUCT.version}</span>
-            <span>教学日历 {formatTeachingTime(teachingNow)}</span>
           </footer>
         </div>
         {current.module && panelOpen && <aside className="right-panel open" aria-label="辅助面板">
