@@ -9,9 +9,10 @@ import { ModelScene, readModelFile, type TeachingHotspot, type ModelAnimation } 
 import { loadEditor, newEditorId, readEditor, safeMediaUrl, saveEditor } from '@/renderers/three/editorStorage';
 import { getMedia, putMedia } from '@/lib/mediaStore';
 import type { Model3D } from '@/types/domain';
+import { isTeachingModel, TEACHING_EQUIPMENT_CATEGORY } from '@/data/teaching-models';
 import '../portal/exhibition.css';
 
-const CATEGORIES = ['痕迹物证', '现场重建', '工具痕迹', '生物物证'];
+const CATEGORIES = [TEACHING_EQUIPMENT_CATEGORY, '痕迹物证', '现场重建', '工具痕迹', '生物物证'];
 const BACKGROUNDS = ['深海蓝', '明亮展室', '暖色课堂'];
 const PAGE_SIZE = 12;
 const MODEL_LIMIT = 40 * 1024 * 1024;
@@ -61,7 +62,7 @@ export function ModelsPage() {
     queryFn: () =>
       api.models.list(cid, { category: category || undefined, q: qtext || undefined, page, pageSize: PAGE_SIZE }),
   });
-  const total = q.data?.meta?.total ?? 0;
+  const total = q.data?.total ?? 0;
   return (
     <div>
       <PageHeader title="3D 模型库" sub="按分类查找教学模型，进入模型查看结构、动画和知识热点。" />
@@ -125,6 +126,7 @@ export function ModelsPage() {
                   <div className="caption">
                     {m.category} · {m.hotspots.length} 个热点
                   </div>
+                  {isTeachingModel(m.id) && <span className="tag blue" style={{ marginTop: 8 }}>教学模拟</span>}
                 </Link>
               ))}
             </div>
@@ -296,7 +298,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
     <div>
       <PageHeader
         title={model.name}
-        sub={`${model.category} · ${hotspots.length} 个热点`}
+        sub={`${model.category} · ${hotspots.length} 个热点${isTeachingModel(model.id) ? ' · 教学模拟' : ''}`}
         actions={
           <>
             <Link className="btn" to={`/c/${cid}/content/models`}>
@@ -320,7 +322,9 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
             )}
           </>
         }
-      />
+      >
+        {isTeachingModel(model.id) && <p className="muted" style={{ marginTop: 8 }}>{model.description}</p>}
+      </PageHeader>
       <div className={editing ? 'three-editor-layout' : 'stack'}>
         <div className="stack" style={{ minWidth: 0 }}>
           <div className="btn-row">

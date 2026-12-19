@@ -25,13 +25,13 @@ export function MobileLearnPage() {
   return <div className="mobile-learn">
     <header className="mobile-top"><Link to={`/c/${cid}/overview`} aria-label="返回课程">←</Link><b>{title}</b><span className="caption">刑事侦查学</span></header>
     <main className="mobile-main">
-      {view === 'graph' && (graph.isLoading ? <Loading /> : graph.isError || !graph.data ? <StateView kind="error" /> : <div className="stack">
-        <section className="mobile-card">
-          <GraphCanvas nodes={graph.data.nodes} edges={graph.data.edges} form="network" height={360} selectedId={selected} onSelect={setSelected} />
-          <p aria-live="polite">{graph.data.nodes.find((node) => node.id === selected)?.name ?? '点选节点查看知识点'}</p>
+      {view === 'graph' && (graph.isLoading ? <Loading /> : graph.isError || !graph.data ? <StateView kind="error" /> : <section className="mobile-card mobile-graph stack">
+        <GraphCanvas nodes={graph.data.nodes} edges={graph.data.edges} form="direct" height={460} selectedId={selected} onSelect={setSelected} />
+        <div className="row">
           <Link className="btn btn-sm" to={`/c/${cid}/design/graph/G-001`}>在工作区查看</Link>
-        </section>
-      </div>)}
+          <p aria-live="polite">{graph.data.nodes.find((node) => node.id === selected)?.name ?? ''}</p>
+        </div>
+      </section>)}
       {view === 'outline' && (tree.isLoading ? <Loading /> : tree.isError || !tree.data ? <StateView kind="error" /> : <div className="stack">
         {tree.data.groups.map((g: any) => <section key={g.id} className="mobile-card"><h3>{g.name}</h3>{g.jobs.map((job: any) => <div key={job.id}>{job.projects.map((p: any) => <div key={p.id} style={{ marginTop: 8 }}><b>{p.name}</b>{p.tasks.map((t: any) => <details key={t.id}><summary>{t.name}</summary><div className="stack" style={{ gap: 4 }}>{t.taskPoints.map((tp: any) => <Link key={tp.id} className="mobile-node" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}><span>{tp.name}</span><span className="caption">{taskPointTypeLabel(tp.type)}</span></Link>)}</div></details>)}</div>)}</div>)}</section>)}
       </div>)}

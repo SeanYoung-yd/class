@@ -1,5 +1,6 @@
 import { withBundledMedia } from './course-media';
 import { QUESTION_CONTEXTS, QUESTION_PERSPECTIVES } from './question-contexts';
+import { createTeachingModels } from './teaching-models';
 import type {
   DB, Student, KnowledgePoint, GraphNode, GraphEdge, TaskPoint, Progress, Question, Paper,
   DedupHit, DedupReport, Literature, LiteraturePage, PublicItem, ExhibitionBoard, Model3D,
@@ -473,7 +474,7 @@ export function createSeed(): DB {
 
   return {
     courses, chapters: [...chapters, ...sections], kps, graphs, problems, jobGroups, jobs, projects, tasks, taskPoints, taskGroups, gates, tiers,
-    students, progress, records, scores, resources, videoAssets, assetSpecs, documents, qaPairs, publicItems, decks, attendance, practice, models, practiceAssets,
+    students, progress, records, scores, resources, videoAssets, assetSpecs, documents, qaPairs, publicItems, decks, attendance, practice, models: [...createTeachingModels(COURSE_ID), ...models], practiceAssets,
     questions, papers, exams, proctorEvents, answerSheets, aiGrades: [], mediaDocs, pptxDecks: [], peerWeights: [{ id: 'PW-001', courseId: COURSE_ID, teacherWeight: 40, studentWeight: 30, participationWeight: 30 }], peerAssignments,
     assignments, dedupReports, warnings, notifications, dimensions, imports: [], literatures, chains, deliverables, researchJobs, boards, benchmarks, compliance, aiGenerations, tenderItems,
     kpRelations: [
