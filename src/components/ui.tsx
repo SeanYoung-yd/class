@@ -8,9 +8,11 @@ export function PageHeader({ eyebrow, title, id, sub, actions, children }: { eye
   return (
     <header className="page-header">
       <div className="page-heading">
-        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-        <div className="page-title"><h1>{title}</h1>{id && <span className="id mono">{id}</span>}</div>
-        {sub && <div className="sub">{sub}</div>}
+        <div className="page-heading-line">
+          <div className="page-title"><h1 title={typeof title === 'string' ? title : undefined}>{title}</h1>{id && <span className="id mono">{id}</span>}</div>
+          {sub ? <div className="page-context sub" title={typeof sub === 'string' ? sub : undefined}>{sub}</div>
+            : eyebrow && <div className="page-context eyebrow" title={eyebrow}>{eyebrow}</div>}
+        </div>
         {children}
       </div>
       {actions && <div className="page-actions">{actions}</div>}

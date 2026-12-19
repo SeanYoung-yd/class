@@ -80,9 +80,3 @@ export function moduleLabel(pathname: string): string {
   return '课程';
 }
 export const BRAND = PRODUCT.name;
-export const TRIAL_ACCOUNTS = [
-  { account: 'T-01', role: '教师', name: '张老师', note: '建课、内容、教学、考核与学习分析' },
-  { account: 'STU-01', role: '学生', name: '陈雨', note: '高阶拓展；综合成绩 88.5' },
-  { account: 'STU-02', role: '学生', name: '李明', note: '基础强化；综合成绩 55.2' }
-];
-export const DEMO_ACCOUNTS = TRIAL_ACCOUNTS;

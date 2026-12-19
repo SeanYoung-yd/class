@@ -90,14 +90,16 @@ button { cursor: pointer; }
 .rp-note { font-size: 11.5px; color: var(--color-secondary); line-height: 1.6; }
 
 /* Page header */
-.page-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--color-border); }
+.page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--color-border); }
 .page-heading { min-inline-size: min(100%, 310px); flex: 1 1 360px; }
-.page-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.page-header .eyebrow { color: var(--color-primary); font-size: 12px; font-weight: 700; margin-bottom: 6px; }
-.page-header .sub { color: var(--color-secondary); margin-top: 5px; font-size: 14px; }
-.page-heading:has(.sub) > .eyebrow { display: none; }
+.page-heading-line { display: flex; align-items: baseline; gap: 6px 12px; min-inline-size: 0; }
+.page-title { display: flex; align-items: center; gap: 6px 10px; min-inline-size: 0; }
+.page-heading-line:has(.page-context) .page-title { max-inline-size: calc(100% - min(25%, 8rem)); }
+.page-title h1, .page-context { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-context.sub { color: var(--color-secondary); font-size: 14px; }
+.page-context.eyebrow { color: var(--color-primary); font-size: 12px; font-weight: 700; }
 .page-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; max-width: 100%; }
-.page-title .id { font-size: 11px; color: var(--color-secondary); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 3px 7px; overflow-wrap: anywhere; }
+.page-title .id { flex-shrink: 0; font-size: 11px; color: var(--color-secondary); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 3px 7px; }
 
 /* Buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); border-radius: var(--radius-sm); min-height: var(--btn-secondary-h); padding: 5px 12px; font-size: 14px; font-weight: 550; line-height: 1.3; text-align: center; transition: background-color .14s ease, border-color .14s ease; }
@@ -462,6 +464,11 @@ canvas { display: block; max-width: 100%; }
   .sync-state, .user-meta { display: none; }
   .page-header { gap: 11px; padding-bottom: 13px; margin-bottom: 17px; }
   .page-heading { flex-basis: 100%; }
+  .page-heading-line { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .page-heading-line:has(.page-context) .page-title { max-inline-size: none; }
+  .page-heading-line .page-title, .page-heading-line h1, .page-heading-line .page-context { display: inline; white-space: normal; }
+  .page-heading-line .page-title .id { margin-inline-start: .4rem; white-space: nowrap; }
+  .page-heading-line .page-context { margin-inline-start: .65rem; }
   .card-head { padding: 14px 16px 11px; }
   .workspace-split, .workspace-split-wide { grid-template-columns: minmax(0, 1fr); }
   .topbar-left { gap: 6px; }

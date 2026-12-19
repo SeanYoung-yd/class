@@ -260,7 +260,26 @@ export function GradingSheetPage() {
             {d.image ? <img src={d.image} alt={`${d.studentName} 答卷图像`} style={{ width: '100%', display: 'block' }} /> : <div className="stack" style={{ padding: 20 }}>{questions.map((item, index) => <p key={item.questionId}>第 {index + 1} 题 · {item.answer || '未作答'}</p>)}</div>}
             {d.annotations.map((a: any) => <div key={a.id} className="annotation-box" style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%`, borderColor: a.color }} title={a.note}><span style={{ background: a.color }}>{a.note}</span></div>)}
           </div>
-          <div className="row" style={{ marginTop: 8 }}><input className="input" style={{ flex: 1 }} placeholder="批注备注" value={ann.note} onChange={(e) => setAnn((a) => ({ ...a, note: e.target.value }))} /><input className="input" style={{ width: 56 }} type="color" value={ann.color} onChange={(e) => setAnn((a) => ({ ...a, color: e.target.value }))} /><button className="btn" disabled={busy || !ann.note || !selectedQid} onClick={async () => { const r = await run(() => api.grading.annotate(cid, sheetId, { ...ann, questionId: selectedQid }), '批注已保存'); if (r) { setAnn((a) => ({ ...a, note: '' })); q.refetch(); } }}>添加批注</button></div>
+          <form className="row" style={{ alignItems: 'flex-end', marginTop: 8 }} onSubmit={async (event) => {
+            event.preventDefault();
+            if (busy || !ann.note.trim() || !selectedQid) return;
+            const result = await run(() => api.grading.annotate(cid, sheetId, { ...ann, questionId: selectedQid }), '批注已保存');
+            if (result) { setAnn((a) => ({ ...a, note: '' })); q.refetch(); }
+          }}>
+            <div style={{ flex: '1 1 12rem', minWidth: 0 }}>
+              <Field label="批注备注">
+                <input className="input" name="note" required placeholder="如：补充证据来源" value={ann.note} onChange={(e) => setAnn((a) => ({ ...a, note: e.target.value }))} />
+              </Field>
+            </div>
+            <div className="row" style={{ alignItems: 'flex-end' }}>
+              <div style={{ width: '4rem' }}>
+                <Field label="批注颜色">
+                  <input className="input" name="color" type="color" value={ann.color} onChange={(e) => setAnn((a) => ({ ...a, color: e.target.value }))} />
+                </Field>
+              </div>
+              <button className="btn" type="submit" disabled={busy || !ann.note.trim() || !selectedQid}>添加批注</button>
+            </div>
+          </form>
           {!selectedQid && <div className="caption" style={{ marginTop: 4 }}>请先在左侧选择题目，再添加批注。</div>}
           {click && <div className="caption" style={{ marginTop: 4 }}>最近点击坐标：x={click.x.toFixed(3)}, y={click.y.toFixed(3)}</div>}
         </Card>
@@ -270,7 +289,9 @@ export function GradingSheetPage() {
         <Card title="整卷结果" meta="由各题得分合计（每题 10 分）">
           <div className="rp-stat"><span>整卷分数（自动）</span><b>{d.score ?? '待评'}</b></div>
           <div className="rp-stat"><span>题级已评</span><b>{questions.filter((x: any) => x.score != null).length}/{questions.length}</b></div>
-          <Field label="评语"><textarea className="textarea" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
+          <Field label="评语">
+            <textarea className="textarea" name="comment" placeholder="如：答题要点齐全，建议补充法律依据" value={comment} onChange={(e) => setComment(e.target.value)} />
+          </Field>
           <button className="btn" style={{ width: '100%', marginTop: 8 }} disabled={busy} onClick={() => run(() => api.grading.grade(cid, sheetId, { score: Number(d.score ?? 0), comment }), '评语已保存')}>保存评语</button>
           <div className="caption" style={{ marginTop: 8 }}>整卷分数只由题级得分合计，不提供第二套手填总分；保存后状态为已阅。</div>
         </Card>

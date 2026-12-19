@@ -26,7 +26,6 @@ interface Recommendation {
   to?: string;
   url?: string;
   source?: Reading;
-  deliverable?: boolean;
 }
 
 export function RecommendationsPage() {
@@ -53,8 +52,8 @@ export function RecommendationsPage() {
     { category: '思政资源', title: '依法勘验与权利保障', reason: '结合现场工作学习程序正义、证据保管与个人信息保护。', url: 'https://flk.npc.gov.cn/' },
     { category: '题目', title: '课程学习测验', reason: `完成课程任务中的测验，巩固“${topic.name}”相关内容。`, to: `/c/${cid}/student/tasks` },
     ...(paper ? [{ category: '论文', title: paper.title, reason: '用于比较不同情境下的取证和证据评价。', source: paper }] : []),
-    { category: '期刊', title: '《中国刑事警察》', reason: '关注侦查实务、证据应用与执法规范研究。', deliverable: true },
-    ...(handout ? [{ category: '图书', title: handout.title, reason: `结合讲义中的现场处置和证据审查案例复习“${topic.name}”。`, source: handout, deliverable: true }] : []),
+    { category: '期刊', title: '《中国刑事警察》', reason: '关注侦查实务、证据应用与执法规范研究。' },
+    ...(handout ? [{ category: '图书', title: handout.title, reason: `结合讲义中的现场处置和证据审查案例复习“${topic.name}”。`, source: handout }] : []),
     { category: '互联网资源', title: '国家法律法规数据库', reason: '检索现行刑事诉讼法与相关规范。', url: 'https://flk.npc.gov.cn/' }
   ];
   const terms = question.toLowerCase().match(/[\u4e00-\u9fa5]{2}|[a-z]{3,}/g) ?? [];
@@ -77,13 +76,11 @@ export function RecommendationsPage() {
       {resources.map((resource, index) => <Card key={`${resource.category}-${index}`} title={resource.title} meta={resource.category}>
         <div className="stack">
           <p>{resource.reason}</p>
-          <div className="btn-row">
+          {(resource.to || resource.url || resource.source) && <div className="btn-row">
             {resource.to && <Link className="btn btn-sm" to={resource.to}>查看</Link>}
             {resource.url && <a className="btn btn-sm" href={resource.url} target="_blank" rel="noreferrer">访问资源</a>}
             {resource.source && <button className="btn btn-sm" onClick={() => { setReading(resource.source!); setPage(0); }}>查看原文</button>}
-            {resource.deliverable && <button className="btn btn-sm" disabled={busy} onClick={() =>
-              run(() => request('POST', `${base}/document-requests`, { title: resource.title }), '申请已发送给任课教师')}>申请文献传递</button>}
-          </div>
+          </div>}
         </div>
       </Card>)}
     </div>
