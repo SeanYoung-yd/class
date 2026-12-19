@@ -207,11 +207,11 @@ function LiteratureReader({ cid, d, listPath }: { cid: string; d: Literature; li
                 <option value="">全部已出题章节</option>{d.pages.filter((p) => generatedQuizzes.some((item) => item.page === p.pageNo)).map((p) => <option key={p.pageNo} value={p.pageNo}>{chapterTitle(p)}</option>)}
               </select></Field>
               <span className="caption" aria-live="polite">共 {quizzes?.length ?? 0} 道试题</span>
-              {quizzes?.length ? quizzes.map((quiz) => <div key={quiz.id} className="reader-result">
-                <span className="caption">{quiz.chapter} · {quiz.type}</span>
-                <p><b>{quiz.stem}</b></p>
-                <details><summary>查看参考答案</summary><p>{quiz.answer}</p></details>
-                <button className="link-btn" onClick={() => jump(quiz.page, '', quiz.paragraph)}>查看第 {quiz.page} 页原文</button>
+              {quizzes?.length ? quizzes.map((item) => <div key={item.id} className="reader-result">
+                <span className="caption">{item.chapter} · {item.type}</span>
+                <p><b>{item.stem}</b></p>
+                <details><summary>查看参考答案</summary><p>{item.answer}</p></details>
+                <button className="link-btn" onClick={() => jump(item.page, '', item.paragraph)}>查看第 {item.page} 页原文</button>
               </div>) : <div className="notice">当前章节没有可用于出题的原文。</div>}
             </>}
           </div>}
