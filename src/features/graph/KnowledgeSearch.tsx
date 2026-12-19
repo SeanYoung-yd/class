@@ -94,7 +94,7 @@ export function KnowledgeRelationDialog({ point, canEdit, onClose }: { point: Kn
             return points.length > 0 && <optgroup key={course.id} label={course.name}>{points.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</optgroup>;
           })}
         </select></Field>
-        {choices.isError && <div className="notice danger" role="alert">关联知识点加载失败。 <button className="link-btn" onClick={() => choices.refetch()}>重试</button></div>}
+        {choices.isError && <div className="notice danger" role="alert">暂时无法获取关联知识点。 <button className="link-btn" onClick={() => choices.refetch()}>重试</button></div>}
         <Field label="关系类型"><select className="select" value={type} onChange={(event) => setType(event.target.value as KnowledgeRelationType)}>
           {Object.entries(KNOWLEDGE_RELATION_LABELS).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </select></Field>

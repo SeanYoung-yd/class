@@ -31,7 +31,7 @@ export function StatCard({ label, value, unit, note, accent }: { label: ReactNod
 export function StateView({ kind = 'empty', title, description, actions, traceId }: { kind?: 'empty'|'error'|'forbidden'|'locked'|'loading'|'pending'|'readonly'; title?: string; description?: ReactNode; actions?: ReactNode; traceId?: string }) {
   const defaults: Record<string, [string,string]> = {
     empty: ['暂无数据', '调整筛选条件，或先创建一条记录。'],
-    error: ['加载失败', '请重试；如持续失败请联系课程管理员。'],
+    error: ['服务异常，请稍后重试', '如持续出现异常，请联系课程管理员。'],
     forbidden: ['当前角色无此操作权限', '请使用具备相应权限的账号。'],
     locked: ['任务点尚未解锁', '完成前置任务点后自动解锁。'],
     loading: ['正在加载', '数据加载中，请稍候。'],

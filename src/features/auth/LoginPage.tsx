@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { TRIAL_ACCOUNTS } from '@/app/navigation';
@@ -21,12 +21,14 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [params] = useSearchParams();
-  const nav = useNavigate();
   const setUser = useSession((s) => s.setUser);
   const currentUser = useSession((s) => s.user);
   const captcha = useQuery({ queryKey: ['login-captcha'], queryFn: api.auth.captcha, enabled: !currentUser, retry: false });
   useEffect(() => { document.title = `账号登录 · ${PRODUCT.name}`; }, []);
-  if (currentUser) return <Navigate to="/c/COURSE-CSI-001/overview" replace />;
+  const requestedPath = params.get('redirect') ?? '';
+  const redirect = /^\/(?:c\/|m\/|courses(?:\?|$)|settings(?:\?|$)|admin\/|notifications(?:\?|$)|student\/(?:tasks|grades|exams|recommendations)(?:\?|$))/.test(requestedPath)
+    ? requestedPath : '/c/COURSE-CSI-001/overview';
+  if (currentUser) return <Navigate to={redirect} replace />;
 
   function clearError(field: LoginField) {
     setErrors((current) => ({ ...current, [field]: undefined }));
@@ -49,11 +51,7 @@ export function LoginPage() {
     setErrors({});
     try {
       const user = await api.auth.login(account.trim(), password, { id: captcha.data.id, answer });
-      const requestedPath = params.get('redirect') ?? '';
-      const redirect = /^\/(?:c\/|m\/|courses$|settings$|admin\/|notifications$|student\/(?:tasks|grades|exams|recommendations)$)/.test(requestedPath)
-        ? requestedPath : '/c/COURSE-CSI-001/overview';
       setUser(user);
-      nav(redirect, { replace: true });
     } catch (err) {
       const message = toMessage(err);
       setErrors({ [message.includes('验证码') ? 'captcha' : 'password']: message });

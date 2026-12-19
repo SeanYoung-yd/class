@@ -118,7 +118,7 @@ describe('全文比对', () => {
     expect(second.data.report.hits[0].sourceType).toBe('期刊');
     const unrelated = await call('POST', '/dedup/recheck', { assignmentId: first.data.assignment.id, library: 'SELF' });
     expect(unrelated.data.report.overallRate).toBe(100);
-    expect(unrelated.data.report.hits.every((hit: { sourceId: string }) => hit.sourceId === added.data.assignment.id)).toBe(true);
+    expect(unrelated.data.report.hits.every((hit: { sourceTitle: string }) => hit.sourceTitle === added.data.assignment.title)).toBe(true);
   });
 });
 

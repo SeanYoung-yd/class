@@ -214,7 +214,6 @@ export function GradingListPage() {
       ]} />
       <div className="caption" style={{ marginTop: 8 }}>按题保存后整卷分数自动复算；切换视图不产生第二套分数。</div>
     </Card>}
-    <div style={{ marginTop: 12 }}><InfoNote>批注坐标 x,y,w,h ∈ [0,1]，缩放不漂移；保存冲突显示差异，不静默覆盖。</InfoNote></div>
   </div>;
 }
 
@@ -276,7 +275,6 @@ export function GradingSheetPage() {
           <div className="caption" style={{ marginTop: 8 }}>整卷分数只由题级得分合计，不提供第二套手填总分；保存后状态为已阅。</div>
         </Card>
         <RubricPanel key={sheetId} cid={cid} sheet={d} onSaved={() => q.refetch()} />
-        <Card title="图片与异常"><div className="caption">答卷图像由内容方提供；图片加载失败可重试。</div></Card>
       </div>
     </div>
   </div>;

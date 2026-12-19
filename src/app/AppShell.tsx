@@ -45,6 +45,7 @@ export function AppShell() {
   const courseName = overview.data?.course?.name ?? (cid === 'COURSE-CSI-SHELL' ? '侦查程序与证据' : '刑事侦查学');
   const counts = overview.data?.counts ?? {};
   const teachingNow = overview.data?.teachingNow;
+  const unreadCount = overview.data?.unreadCount ?? 0;
 
   useEffect(() => {
     const defaultGroup = user?.role === 'student' ? 'student' : 'design';
@@ -179,6 +180,7 @@ export function AppShell() {
         <div className="topbar-left">
           <button type="button" ref={navToggle} className="mobile-menu-btn" aria-label="打开导航菜单" aria-controls="course-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(true)}><span aria-hidden="true" className="menu-icon" /></button>
           <button type="button" className="collapse-btn" aria-label={collapsed ? '展开导航' : '折叠导航'} title={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed((v) => !v)}><span aria-hidden="true">{collapsed ? '»' : '«'}</span></button>
+          <Link className="topbar-product" to="/courses">{PRODUCT.name}</Link>
           <select className="course-switch" aria-label="切换课程" value={cid} onChange={(e) => switchCourse(e.target.value)}>
             {(courses.data ?? [overview.data?.course]).filter(Boolean).map((course: { id: string; name: string }) => <option key={course.id} value={course.id}>{course.name}</option>)}
           </select>
@@ -188,13 +190,14 @@ export function AppShell() {
           </nav>
         </div>
         <div className="topbar-right">
+          <span className="topbar-product-mark">{PRODUCT.mark}</span>
           <span className="clock-badge" title="全系统统一使用教学日历时间">教学日历 {formatTeachingTime(teachingNow)}</span>
           <button className="btn btn-sm panel-btn" aria-label="打开辅助面板" aria-expanded={panelOpen} onClick={() => setPanelOpen((v) => !v)}>辅助面板</button>
           <div className="user-chip">
             <div className="avatar" aria-hidden="true">{user?.name?.slice(0, 1) ?? '?'}</div>
             <div className="user-meta">{user?.name ?? '未登录'}<small>{ROLE_LABEL[user?.role ?? ''] ?? ''} · {user?.account}</small></div>
           </div>
-          <Link className="btn btn-sm" to={`/c/${cid}/notifications`}>通知{user?.role === 'student' && overview.data?.unreadCount ? ` (${overview.data.unreadCount})` : ''}</Link>
+          <Link className="btn btn-sm topbar-notices" to={`/c/${cid}/notifications`} aria-label={unreadCount ? `通知，${unreadCount} 条未读` : '通知'}>通知{unreadCount > 0 && <span className="notice-count">{unreadCount}</span>}</Link>
           <button className="btn btn-sm" onClick={doLogout}>退出</button>
         </div>
       </header>
@@ -211,7 +214,7 @@ export function AppShell() {
             </div>
           </main>
           <footer className="context-footer">
-            <span>{PRODUCT.name} {PRODUCT.version}</span>
+            <span>云南警官学院{PRODUCT.name} {PRODUCT.version}</span>
           </footer>
         </div>
         {current.module && panelOpen && <aside className="right-panel open" aria-label="辅助面板">

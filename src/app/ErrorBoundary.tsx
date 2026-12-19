@@ -62,7 +62,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
     return <main className="main-inner">
       <StateView
         kind="error"
-        title={chunk ? '页面资源加载失败' : '页面出现异常'}
+        title={chunk ? '暂时无法打开页面资源' : '页面出现异常'}
         description={chunk ? '请重试加载当前页面，或返回课程列表。' : '请重试，或返回课程列表后重新进入。'}
         actions={<>
           <button className="btn btn-primary" onClick={() => window.location.reload()}>重试</button>
