@@ -3,7 +3,7 @@ export function isCameraSupported(): boolean {
 }
 
 export function cameraSupportReason(): string | null {
-  if (typeof window !== 'undefined' && !window.isSecureContext) return '当前页面不是 HTTPS 或本机环境，浏览器不允许调用摄像头';
+  if (typeof window !== 'undefined' && !window.isSecureContext) return '当前地址无法开启摄像头。请通过 HTTPS 地址或在本机打开课程后重试，也可上传照片或跳过采集。';
   if (!isCameraSupported()) return '当前浏览器不支持摄像头调用';
   return null;
 }
@@ -34,5 +34,5 @@ export function cameraErrorMessage(err: unknown): string {
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return '未检测到摄像头，可上传照片或跳过采集';
   if (name === 'NotReadableError' || name === 'TrackStartError') return '摄像头被其他程序占用，可关闭后重试或上传照片';
   if (name === 'OverconstrainedError') return '当前摄像头不支持所需分辨率，可上传照片';
-  return '摄像头调用失败，可上传照片或跳过采集';
+  return cameraSupportReason() ?? '摄像头调用失败，可上传照片或跳过采集';
 }
