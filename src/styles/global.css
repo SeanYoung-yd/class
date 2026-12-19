@@ -79,6 +79,7 @@ button { cursor: pointer; }
 .main-col { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .main-scroll { flex: 1; overflow-y: auto; padding: 28px clamp(16px, 2.6vw, 38px) 0; }
 .main-inner { max-width: var(--content-max); margin: 0 auto; padding-bottom: 46px; container-type: inline-size; }
+.page-back { margin-bottom: 8px; }
 .shell-notices { display: grid; gap: 8px; margin-bottom: 16px; }
 .context-footer { border-top: 1px solid var(--color-border); color: var(--color-secondary); font-size: 12px; padding: 12px clamp(16px, 2.6vw, 38px); display: flex; justify-content: space-between; gap: 12px; }
 .right-panel { border-left: 1px solid var(--color-border); background: #FBFCFE; padding: 18px 16px 28px; overflow-y: auto; }

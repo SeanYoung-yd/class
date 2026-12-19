@@ -67,7 +67,7 @@ export function LoginPage() {
         <p>{PRODUCT.subtitle}</p>
       </div>
       <figure className="signin-preview">
-        <figcaption>刑事侦查学知识图谱 · 82 节点 · 93 关系</figcaption>
+        <figcaption>刑事侦查学知识图谱 · 82 节点 · 95 条关系</figcaption>
         <div className="signin-graph"><img src={graphPreview} alt="刑事侦查学知识体系按五章展开的知识导图" width="720" height="376" /></div>
         <div className="signin-legend">实线 · 章节归属 <span>虚线 · 知识关联</span></div>
       </figure>
@@ -100,7 +100,7 @@ export function LoginPage() {
           <button className="link-btn" type="button" onClick={() => setHelpOpen(true)}>忘记密码</button>
         </div>
       </form>
-      <footer className="signin-footer"><div>云南警官学院{PRODUCT.name}</div><div>© {new Date().getFullYear()} 云南警官学院</div></footer>
+      <footer className="signin-footer">{PRODUCT.name} {PRODUCT.version}</footer>
     </section>
     <Modal open={helpOpen} title="找回密码" onClose={() => setHelpOpen(false)} footer={<button className="btn" onClick={() => setHelpOpen(false)}>关闭</button>}>
       请向课程管理员提供账号，核对身份后重置密码。

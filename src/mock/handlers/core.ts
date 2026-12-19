@@ -110,7 +110,7 @@ export const coreRoutes: Route[] = [
         { name: '任务与闯关', path: `#/c/${cid}/design/tasks`, stat: `${stats.groups} 个门禁组 · ${stats.gatePoints} 个门禁任务点` },
         { name: '课程门户与展厅', path: `#/c/${cid}/design/portal`, stat: `${stats.boards} 块展板` },
         { name: '课程知识库', path: `#/c/${cid}/content/kb`, stat: `${stats.chunks} 个知识切片` },
-        { name: '富媒体课程制作', path: `#/c/${cid}/content/media`, stat: `图文课件 ${stats.slideDecks} 份 · 上传 PPTX ${stats.pptx} 份` },
+        { name: '富媒体课程制作', path: `#/c/${cid}/content/media`, stat: `课件 ${stats.slideDecks + stats.pptx} 份` },
         { name: '3D 模型库', path: `#/c/${cid}/content/models`, stat: `${stats.models} 个模型` },
         { name: '课堂与考勤', path: `#/c/${cid}/teaching/attendance`, stat: `${stats.attendance} 条记录` },
         { name: 'AI 实践空间', path: `#/c/${cid}/teaching/practice`, stat: `${stats.practice} 个场景` },

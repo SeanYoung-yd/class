@@ -35,6 +35,10 @@ describe('知识图谱整改', () => {
       expect.objectContaining({ id: first.data.id, sourceId: 'GN-0025', targetId: 'GN-0026', relationType: 'prerequisite' }),
       expect.objectContaining({ id: second.data.id, relationType: 'custom' }),
     ]));
+    const listed: any = await call('GET', `${course}/graphs`);
+    expect(listed.data.find((item: { id: string }) => item.id === 'G-001')).toMatchObject({
+      edgeCount: 93, baseEdgeCount: 93, knowledgeEdgeCount: 4, totalEdgeCount: overview.data.stats.edgeCount,
+    });
     const denial = await call('DELETE', `${relations}/${first.data.id}`, undefined, {}, student);
     expect(denial.error?.status).toBe(403);
     const deletion = await call('DELETE', `${course}/kps/KP-008/relations/${first.data.id}`);
@@ -44,6 +48,10 @@ describe('知识图谱整改', () => {
     expect(remaining.data.relations).toEqual([expect.objectContaining({ id: second.data.id })]);
     const updated: any = await call('GET', graph);
     expect(updated.data.knowledgeEdges.some((edge: { id: string }) => edge.id === first.data.id)).toBe(false);
+    const listedAfterDeletion: any = await call('GET', `${course}/graphs`);
+    expect(listedAfterDeletion.data.find((item: { id: string }) => item.id === 'G-001')).toMatchObject({
+      edgeCount: 93, baseEdgeCount: 93, knowledgeEdgeCount: 3, totalEdgeCount: updated.data.stats.edgeCount,
+    });
   });
 
   it('分页聚合可访问课程，跨课关联指向对应知识点微课', async () => {

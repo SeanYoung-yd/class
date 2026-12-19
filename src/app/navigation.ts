@@ -79,4 +79,40 @@ export function moduleLabel(pathname: string): string {
   if (pathname.startsWith('/admin')) return '平台设置';
   return '课程';
 }
+
+const COURSE_PARENT_ROUTES: [RegExp, string][] = [
+  [/^\/design\/graph\/([^/]+)\/problem$/, '/design/graph/$1'],
+  [/^\/design\/competency\/(?:projects|tasks|taskpoints)\//, '/design/competency'],
+  [/^\/design\/tasks\//, '/design/tasks'],
+  [/^\/design\/portal\//, '/design/portal'],
+  [/^\/content\/kb\//, '/content/kb'],
+  [/^\/content\/media\//, '/content/media'],
+  [/^\/content\/models\//, '/content/models'],
+  [/^\/teaching\/practice\//, '/teaching/practice'],
+  [/^\/assessment\/(?:papers\/|exams\/|grading$)/, '/assessment/papers'],
+  [/^\/assessment\/grading\//, '/assessment/grading'],
+  [/^\/assessment\/dedup\//, '/assessment/dedup'],
+  [/^\/analytics\/(?:students\/|import$)/, '/analytics/dashboard'],
+  [/^\/research\/literature\//, '/research/literature'],
+  [/^\/research\/(?:chains\/|outputs$|jobs$)/, '/research/chains'],
+  [/^\/student\/exams\//, '/student/exams'],
+  [/^\/design\/graph\//, '/design/graph'],
+];
+
+export function parentPage(pathname: string, student: boolean): string | null {
+  const path = pathname.replace(/\/+$/, '');
+  if (!path || path === '/courses') return null;
+  if (path.startsWith('/admin/')) return student ? '/courses' : '/settings';
+  const [, cid, relative] = path.match(/^\/c\/([^/]+)(\/.*)?$/) ?? [];
+  if (!cid) return '/courses';
+  if (!relative || relative === '/overview') return null;
+  const course = `/c/${cid}`;
+  if (student && /^\/(?:content\/media\/|design\/competency\/taskpoints\/)/.test(relative)) return course + '/student/tasks';
+  if (student && relative.startsWith('/analytics/')) return course + '/student/grades';
+  const rule = COURSE_PARENT_ROUTES.find(([pattern]) => pattern.test(relative));
+  if (!rule) return course + '/overview';
+  const [pattern, parent] = rule;
+  return course + (parent.includes('$1') ? relative.replace(pattern, parent) : parent);
+}
+
 export const BRAND = PRODUCT.name;

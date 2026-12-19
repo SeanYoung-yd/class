@@ -165,10 +165,6 @@
 .signin-footer {
   grid-row: 3;
   align-self: end;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: .15rem 1.2rem;
   margin-top: 1.5rem;
   color: var(--color-secondary);
   font-size: .75rem;
@@ -221,8 +217,4 @@
   }
   .signin-form h2 { margin-bottom: 1.15rem; }
   .signin-fields { gap: .85rem; }
-}
-
-@media (max-width: 440px) {
-  .signin-footer { flex-direction: column; }
 }

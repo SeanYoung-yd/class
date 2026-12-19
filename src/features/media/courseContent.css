@@ -11,7 +11,11 @@
 .media-resource-list li:last-child { padding-bottom: 0; }
 .media-resource-list li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .media-resource-list li > :not(div) { flex: 0 0 auto; }
-.media-deck-pages { grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr)); }
+.media-deck-list li { display: grid; gap: 12px; }
+.media-deck-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.media-deck-summary > div { flex: 1 1 12rem; min-width: 0; }
+.media-deck-pages { grid-template-columns: repeat(auto-fit, minmax(min(100%, 54px), 1fr)); }
+.media-deck-pages .thumb:hover { border-color: var(--color-primary); text-decoration: none; }
 
 .media-editor-actions {
   display: flex;

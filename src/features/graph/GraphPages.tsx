@@ -51,7 +51,12 @@ export function GraphListPage() {
         </div>
         <dl className="graph-summary-metrics">
           <div><dt>节点</dt><dd>{g.nodeCount}</dd></div>
-          <div><dt>关系</dt><dd>{g.edgeCount}</dd></div>
+          <div>
+            <dt>关系总数</dt><dd>
+              <span>{g.totalEdgeCount ?? g.edgeCount}</span>
+              {!!g.knowledgeEdgeCount && <div className="caption" style={{ fontWeight: 400 }}>基础 {g.baseEdgeCount} · 知识点关联 {g.knowledgeEdgeCount}</div>}
+            </dd>
+          </div>
           <div><dt>层级</dt><dd>{g.maxLevel}</dd></div>
           <div><dt>形态</dt><dd>{graphFormLabel(g.form)}</dd></div>
         </dl>
@@ -112,6 +117,7 @@ export function GraphEditPage() {
     const nodeIds = new Set(nodes.map((node) => node.id));
     return [...edges, ...(q.data?.knowledgeEdges ?? []).filter((edge) => nodeIds.has(edge.sourceId) && nodeIds.has(edge.targetId))];
   }, [edges, nodes, q.data?.knowledgeEdges]);
+  const knowledgeEdgeCount = displayEdges.length - edges.length;
   useEffect(() => { if (selectedNode) { setName(selectedNode.name); setLevel(selectedNode.level); } }, [selectedNode]);
 
   if (q.isLoading) return <Loading />;
@@ -148,13 +154,13 @@ export function GraphEditPage() {
     setEdges((es) => es.filter((e) => e.id !== edgeToDelete.id)); setEdgeToDelete(null); setDirty(true);
   }
   return <div>
-    <PageHeader eyebrow="课程设计 · 知识图谱" title={q.data.name} id={gid} sub={`${nodes.length} 节点 · ${edges.length} 关系 · 最大层级 ${Math.max(0, ...nodes.map((n) => n.level))} · 8 形态共用同一数据`} actions={<><Link className="btn" to={`/c/${cid}/design/graph/${gid}/problem`}>问题图谱</Link><button className="btn" onClick={() => setShowList((v) => !v)}>{showList ? '画布视图' : '列表替代'}</button>{!isStudent && <button className="btn" disabled={busy} onClick={() => { setSyncOpen(true); setPreview(null); }}>跨课程同步</button>}{!isStudent && <button className="btn btn-primary" onClick={() => save()} disabled={busy}>{busy ? '保存中…' : '保存图谱'}</button>}{isStudent && <span className="tag">只读</span>}{!isStudent && <button className="btn" onClick={() => setEditing((value) => !value)}>{editing ? '收起编辑' : '编辑节点与关系'}</button>}{!isStudent && q.data.reviewStatus === 'pending' && <button className="btn" onClick={() => save(true)} disabled={busy}>审核并发布</button>}</>} />
+    <PageHeader eyebrow="课程设计 · 知识图谱" title={q.data.name} id={gid} sub={`${nodes.length} 节点 · ${displayEdges.length} 关系 · 最大层级 ${Math.max(0, ...nodes.map((n) => n.level))} · 8 形态共用同一数据`} actions={<><Link className="btn" to={`/c/${cid}/design/graph/${gid}/problem`}>问题图谱</Link><button className="btn" onClick={() => setShowList((v) => !v)}>{showList ? '画布视图' : '列表替代'}</button>{!isStudent && <button className="btn" disabled={busy} onClick={() => { setSyncOpen(true); setPreview(null); }}>跨课程同步</button>}{!isStudent && <button className="btn btn-primary" onClick={() => save()} disabled={busy}>{busy ? '保存中…' : '保存图谱'}</button>}{isStudent && <span className="tag">只读</span>}{!isStudent && <button className="btn" onClick={() => setEditing((value) => !value)}>{editing ? '收起编辑' : '编辑节点与关系'}</button>}{!isStudent && q.data.reviewStatus === 'pending' && <button className="btn" onClick={() => save(true)} disabled={busy}>审核并发布</button>}</>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     {syncResult?.notice && <div className="notice success" style={{ marginBottom: 12 }}>{syncResult.notice}</div>}
     {blockedRefs.length > 0 && <div className="notice danger" style={{ marginBottom: 12 }}><b>节点被任务点引用，已阻止删除：</b>{blockedRefs.map((r) => r.taskPointId).join('、')}。请先在该任务点解除来源引用，或保留节点。<div className="btn-row" style={{ marginTop: 6 }}>{blockedRefs.slice(0, 3).map((r) => <Link key={r.taskPointId} className="btn btn-sm" to={`/c/${cid}/design/competency/taskpoints/${r.taskPointId}`}>{r.taskPointId}</Link>)}<button className="btn btn-sm" onClick={() => setBlockedRefs([])}>知道了</button></div></div>}
     <div className={cx('grid graph-workspace', editing && 'graph-workspace-editing')}>
       <div className="stack">
-        <Card title={showList ? '节点列表（无障碍替代）' : `${FORMS.find((f) => f.key === form)?.name}视图`} meta={`节点 ${nodes.length} · 关系 ${edges.length}`} className="graph-view-card">
+        <Card title={showList ? '节点列表（无障碍替代）' : `${FORMS.find((f) => f.key === form)?.name}视图`} meta={`节点 ${nodes.length} · 关系 ${displayEdges.length}${knowledgeEdgeCount ? `（基础 ${edges.length} · 知识点关联 ${knowledgeEdgeCount}）` : ''}`} className="graph-view-card">
           <div className="graph-view-toolbar">
             <div className="btn-row" role="group" aria-label="图谱形态切换">
               {FORMS.map((f) => <button key={f.key} type="button" className={cx('btn btn-sm', form === f.key && 'btn-primary')} aria-pressed={form === f.key} onClick={() => { setForm(f.key); setDirty(true); }} title={f.note}>{f.name}</button>)}
@@ -187,7 +193,7 @@ export function GraphEditPage() {
             {selectedNode.sourceKpId && <button className="btn" onClick={() => run(async () => { const tp = await api.graphs.taskpointFromNode(cid, gid, selectedNode.id); go(`/c/${cid}/design/competency/taskpoints/${tp.id}`); return tp; }, '已由节点生成任务点')}>由节点生成任务点</button>}
           </div>}
         </Card>
-        {!isStudent && <Card title="关系新增" meta="禁止自环与重复边">
+        {!isStudent && <Card title="新增基础关系" meta="禁止自环与重复边">
           <div className="stack">
             <Field label="起点"><select className="select" value={edgeFrom} onChange={(e) => setEdgeFrom(e.target.value)}><option value="">请选择</option>{nodes.map((n) => <option key={n.id} value={n.id}>{n.id} {n.name.slice(0, 12)}</option>)}</select></Field>
             <Field label="终点"><select className="select" value={edgeTo} onChange={(e) => setEdgeTo(e.target.value)}><option value="">请选择</option>{nodes.map((n) => <option key={n.id} value={n.id}>{n.id} {n.name.slice(0, 12)}</option>)}</select></Field>
@@ -195,7 +201,7 @@ export function GraphEditPage() {
             <button className="btn" onClick={addEdge}>新增关系</button>
           </div>
         </Card>}
-        {!isStudent && <Card title="关系列表与删除" meta={`${edges.length} 条；删除需确认`}>
+        {!isStudent && <Card title="基础关系列表与删除" meta={`${edges.length} 条；删除需确认`}>
           <div className="stack" style={{ maxHeight: 240, overflowY: 'auto', gap: 4 }}>{edges.map((e) => <div key={e.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', padding: '3px 0', fontSize: 12.5 }}><span className="mono">{e.sourceId} → {e.targetId}</span><span className="row" style={{ gap: 4 }}><span className="caption">{e.label}</span><button className="link-btn danger" onClick={() => setEdgeToDelete(e)}>删除</button></span></div>)}</div>
           <div className="caption" style={{ marginTop: 6 }}>删除后点击“保存图谱”持久化。</div>
         </Card>}

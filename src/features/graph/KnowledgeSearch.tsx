@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '@/api/api';
 import { Card, DataTable, Field, Loading, Modal, Pagination, StateView } from '@/components/ui';
@@ -27,6 +27,7 @@ export function microcoursePath(point: Pick<KnowledgePoint, 'courseId' | 'id'>) 
 }
 
 export function KnowledgeRelationDialog({ point, canEdit, onClose }: { point: KnowledgePoint; canEdit: boolean; onClose: () => void }) {
+  const queryClient = useQueryClient();
   const [current, setCurrent] = useState(point);
   const [target, setTarget] = useState('');
   const [needle, setNeedle] = useState('');
@@ -42,6 +43,13 @@ export function KnowledgeRelationDialog({ point, canEdit, onClose }: { point: Kn
     queryKey: ['kp-relation-targets', current.courseId, needle, canEdit],
     queryFn: () => api.rules.kps(current.courseId, { allCourses: true, q: canEdit ? needle : undefined }),
   });
+  async function refreshRelations() {
+    await Promise.all([
+      details.refetch(),
+      queryClient.invalidateQueries({ queryKey: ['graphs', current.courseId] }),
+      queryClient.invalidateQueries({ queryKey: ['graph', current.courseId] }),
+    ]);
+  }
   async function add() {
     const result = await run(() => api.rules.addKpRelation(current.courseId, current.id, {
       toKpId: target, relationType: type, relation: type === 'custom' ? label.trim() : undefined,
@@ -49,7 +57,7 @@ export function KnowledgeRelationDialog({ point, canEdit, onClose }: { point: Kn
     if (result) {
       setTarget('');
       setLabel('');
-      await details.refetch();
+      await refreshRelations();
     }
   }
   async function removeRelation() {
@@ -57,7 +65,7 @@ export function KnowledgeRelationDialog({ point, canEdit, onClose }: { point: Kn
     const result = await run(() => api.rules.deleteKpRelation(current.courseId, current.id, remove.id), '关联已删除');
     if (result) {
       setRemove(null);
-      await details.refetch();
+      await refreshRelations();
     }
   }
   function openRelated(other: KnowledgePoint) {

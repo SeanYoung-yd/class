@@ -1,5 +1,5 @@
 import type { Route } from '../router';
-import type { Graph, GraphEdge, GraphNode, KnowledgePoint, KpRelation, ProblemGraph, Progress, Score, LearningRecord, TaskPoint, TierRule, Task } from '@/types/domain';
+import type { Graph, GraphEdge, GraphNode, KnowledgePoint, KpRelation, ProblemGraph, Progress, Score, LearningRecord, TaskPoint, TierRule, Task, SessionUser } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts } from '../db';
 import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError, courseObject } from './util';
 import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary, recomputeStudentScore } from '../rules';
@@ -100,6 +100,18 @@ function knowledgeGraphEdges(db: ReturnType<typeof getDb>, nodes: GraphNode[]): 
     return [{ id: relation.id, sourceId, targetId, relationType: knowledgeRelationType(relation), label: relation.relation }];
   });
 }
+function hiddenGraphPointIds(db: ReturnType<typeof getDb>, session: SessionUser) {
+  return new Set(db.kps.filter((point) => !session.courseIds.includes(point.courseId) || !knowledgeVisible(db, point, session.studentId)).map((point) => point.id));
+}
+
+function graphForViewer(db: ReturnType<typeof getDb>, graph: Graph, hiddenPointIds: ReadonlySet<string>) {
+  const nodes = graph.nodes.filter((node) => !node.sourceKpId || !hiddenPointIds.has(node.sourceKpId));
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const edges = graph.edges.filter((edge) => nodeIds.has(edge.sourceId) && nodeIds.has(edge.targetId));
+  const knowledgeEdges = knowledgeGraphEdges(db, nodes);
+  return { graph: { ...graph, nodes, edges }, knowledgeEdges, nodeIds };
+}
+
 function selectedGraphNodes(graph: Graph, body: any) {
   if (!Array.isArray(body?.nodeIds)) return graph.nodes;
   const ids = new Set(body.nodeIds.map(String));
@@ -119,7 +131,15 @@ function chapterGraph(db: ReturnType<typeof getDb>, cid: string, chapterId?: str
 
 export const designRoutes: Route[] = [
   // Graphs
-  { method: 'GET', pattern: '/courses/:cid/graphs', handler: (ctx) => { const { db, cid } = courseOf(ctx); return ok(db.graphs.filter((g) => g.courseId === cid && (ctx.session?.role !== 'student' || g.reviewStatus !== 'pending')).map(graphSummary)); }},
+  { method: 'GET', pattern: '/courses/:cid/graphs', handler: (ctx) => {
+    const { db, cid, session } = courseOf(ctx);
+    const hiddenPointIds = hiddenGraphPointIds(db, session);
+    return ok(db.graphs.filter((g) => g.courseId === cid && (session.role !== 'student' || g.reviewStatus !== 'pending')).map((g) => {
+      const { graph, knowledgeEdges } = graphForViewer(db, g, hiddenPointIds);
+      const summary = graphSummary(graph);
+      return { ...summary, edgeCount: g.edges.length, baseEdgeCount: summary.edgeCount, knowledgeEdgeCount: knowledgeEdges.length, totalEdgeCount: summary.edgeCount + knowledgeEdges.length };
+    }));
+  }},
   { method: 'POST', pattern: '/courses/:cid/graphs/generate', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid, course } = courseOf(ctx); if (course.shell) throw new MockError(422, 'VALIDATION_FAILED', '章节壳不支持生成图谱；请选择主课'); const base = chapterGraph(db, cid, ctx.body?.chapterId);
     const source = ['ai','chapters','import'].includes(ctx.body?.source) ? ctx.body.source : 'ai';
@@ -150,14 +170,9 @@ export const designRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
     const { db, cid, session } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid && x.courseId === cid);
     if (!g || ctx.session?.role === 'student' && g.reviewStatus === 'pending') throw new MockError(404, 'NOT_FOUND', '图谱不存在');
-    const sid = ctx.session?.studentId;
-    const hiddenPointIds = new Set(db.kps.filter((point) => !session.courseIds.includes(point.courseId) || !knowledgeVisible(db, point, sid)).map((point) => point.id));
-    const visibleNodes = g.nodes.filter((node) => !node.sourceKpId || !hiddenPointIds.has(node.sourceKpId));
-    const nodeIds = new Set(visibleNodes.map((n) => n.id));
-    const visibleGraph = { ...g, nodes: visibleNodes, edges: g.edges.filter((edge) => nodeIds.has(edge.sourceId) && nodeIds.has(edge.targetId)) };
+    const { graph, knowledgeEdges, nodeIds } = graphForViewer(db, g, hiddenGraphPointIds(db, session));
     const references = db.taskPoints.filter((tp) => tp.courseId === cid && tp.generatedFromNodeId && nodeIds.has(tp.generatedFromNodeId)).map((tp) => ({ taskPointId: tp.id, name: tp.name, nodeId: tp.generatedFromNodeId }));
-    const knowledgeEdges = knowledgeGraphEdges(db, visibleNodes);
-    return ok({ ...visibleGraph, knowledgeEdges, stats: statsOf({ ...visibleGraph, edges: [...visibleGraph.edges, ...knowledgeEdges] }), references: sid ? [] : references, mode: session.role === 'student' ? 'learn' : 'edit' });
+    return ok({ ...graph, knowledgeEdges, stats: statsOf({ ...graph, edges: [...graph.edges, ...knowledgeEdges] }), references: session.studentId ? [] : references, mode: session.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const g = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');

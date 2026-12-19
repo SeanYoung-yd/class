@@ -22,7 +22,7 @@ export function ResourceMetadata({ cid, rows }: { cid: string; rows: ResourceRow
     setKnowledgePointIds(query.data?.metadata[id]?.knowledgePointIds ?? []);
     setClassIds(query.data?.metadata[id]?.classIds ?? []);
   }
-  return <div style={{ marginTop: 16 }}>
+  return <>
     <Card title="章节资源与知识点" actions={<button className="btn" onClick={() => setOpen(true)}>标记与可见范围</button>}>
       <p>给课程资源关联知识点，并按班级设置知识点的可见范围。</p>
     </Card>
@@ -34,5 +34,5 @@ export function ResourceMetadata({ cid, rows }: { cid: string; rows: ResourceRow
         {error && <div className="notice danger" role="alert">{error}</div>}
       </div>
     </Modal>
-  </div>;
+  </>;
 }

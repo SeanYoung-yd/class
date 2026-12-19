@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/api';
 import { httpMode } from '@/api/client';
-import { BRAND, resolveNav, workspaces, studentWorkspaces, moduleLabel } from './navigation';
+import { BRAND, resolveNav, workspaces, studentWorkspaces, moduleLabel, parentPage } from './navigation';
 import { PRODUCT } from '@/data/labels';
 import { useSession } from './session';
 import { currentCourseId } from './courseScope';
@@ -110,6 +110,7 @@ export function AppShell() {
 
   const wsList = user?.role === 'student' ? studentWorkspaces(cid) : workspaces(cid).filter((w) => w.key !== 'student');
   const activePath = loc.pathname;
+  const parentPath = parentPage(activePath, user?.role === 'student');
   const previewMode = user?.role === 'teacher' && activePath.includes('/student/');
 
   function handleNavLink(event: MouseEvent<HTMLAnchorElement>) {
@@ -206,6 +207,7 @@ export function AppShell() {
         <div className="main-col">
           <main ref={mainContent} className="main-scroll" id="main-content" tabIndex={-1}>
             <div className="main-inner">
+              {parentPath && <Link className="btn btn-sm btn-ghost page-back no-print" to={parentPath}><span aria-hidden="true">←</span> 返回上一级</Link>}
               {(previewMode || offline) && <div className="shell-notices no-print">
                 {previewMode && <div className="notice warn" role="status">教师正在以学生视角预览，预览不产生学习记录。</div>}
                 {offline && <div className="notice warn" role="status">当前网络已断开，本地页面与课程数据仍可查看；在线服务将在恢复后继续。</div>}
@@ -214,7 +216,7 @@ export function AppShell() {
             </div>
           </main>
           <footer className="context-footer">
-            <span>云南警官学院{PRODUCT.name} {PRODUCT.version}</span>
+            <span>{PRODUCT.name} {PRODUCT.version}</span>
           </footer>
         </div>
         {current.module && panelOpen && <aside className="right-panel open" aria-label="辅助面板">

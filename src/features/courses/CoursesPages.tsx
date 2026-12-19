@@ -67,7 +67,7 @@ export function OverviewPage() {
       <StatCard label="学生" value={d.counts.students} unit="人" note={`${d.counts.warnings} 条预警`} />
     </div>
     {graphLink && <Card title="知识图谱" className="course-home-graph-card" actions={<Link className="btn btn-primary" to={graphLink.path.replace(/^#/, '')}>打开图谱</Link>}>
-      <p>{d.counts.nodes ? `${d.counts.nodes} 个节点（含课程、章、节） · ${d.counts.edges} 条图谱关系` : `${d.counts.kps} 个知识点可供检索`}</p>
+      <p>{d.counts.nodes ? `${d.counts.nodes} 个节点（含课程、章、节） · ${d.counts.edges} 条基础关系` : `${d.counts.kps} 个知识点可供检索`}</p>
     </Card>}
     <div className="course-home-columns">
       <Card title="课程工作区">
