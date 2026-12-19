@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createSupplementalModel } from './TeachingModels';
 
 export interface TeachingHotspot {
   id: string;
@@ -72,6 +73,8 @@ function dispose(root: THREE.Object3D) {
 }
 
 export function createTeachingModel(category: string, id: string) {
+  const supplemental = createSupplementalModel(id);
+  if (supplemental) return supplemental;
   const root = new THREE.Group();
   const index = Number(id.match(/\d+/)?.[0] ?? 1);
   const metal = new THREE.MeshStandardMaterial({ color: 0xb8c5d0, metalness: 0.75, roughness: 0.3 });
