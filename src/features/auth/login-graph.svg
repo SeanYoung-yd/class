@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 376" width="720" height="376">
+  <title>刑事侦查学知识体系</title>
+  <desc>G-001 的课程、章节、知识点及节选关联。章节与知识点之间的节层已省略。</desc>
+  <rect width="720" height="376" fill="#fff"/>
+  <g fill="none" stroke="#90aac9" stroke-width="1.5">
+    <path d="M170 188H195 M195 48V328"/>
+    <path d="M195 48H222 M376 48H398 M398 33V63 M398 33H423 M398 63H423"/>
+    <path d="M195 118H222 M376 118H398 M398 103V133 M398 103H423 M398 133H423"/>
+    <path d="M195 188H222 M376 188H398 M398 173V203 M398 173H423 M398 203H423"/>
+    <path d="M195 258H222 M376 258H398 M398 243V273 M398 243H423 M398 273H423"/>
+    <path d="M195 328H222 M376 328H398 M398 313V343 M398 313H423 M398 343H423"/>
+  </g>
+  <g fill="none" stroke="#6f78b8" stroke-width="1.5" stroke-dasharray="4 4">
+    <path d="M624 133H654V203H624"/>
+    <path d="M624 243H671V343H624"/>
+  </g>
+  <g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif" dominant-baseline="central">
+    <rect x="16" y="167" width="154" height="42" rx="7" fill="#204b7d"/><text x="93" y="188" font-size="14" text-anchor="middle" fill="#fff">刑事侦查学知识体系</text>
+    <rect x="222" y="31" width="154" height="34" rx="6" transform="translate(0 0)" fill="#e8f1fc" stroke="#9ab6d8"/><text x="299" y="48" text-anchor="middle" font-size="14" fill="#193b62">绪论与侦查基础</text>
+    <rect x="423" y="21" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="33" font-size="12" fill="#233b57">侦查学概述·概念与对象</text>
+    <rect x="423" y="51" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="63" font-size="12" fill="#233b57">侦查学概述·侦查任务</text>
+    <rect x="222" y="31" width="154" height="34" rx="6" transform="translate(0 70)" fill="#e8f1fc" stroke="#9ab6d8"/><text x="299" y="118" text-anchor="middle" font-size="14" fill="#193b62">犯罪现场勘查</text>
+    <rect x="423" y="91" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="103" font-size="12" fill="#233b57">现场保护·证据链</text>
+    <rect x="423" y="121" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="133" font-size="12" fill="#233b57">现场保护·案件串并</text>
+    <rect x="222" y="31" width="154" height="34" rx="6" transform="translate(0 140)" fill="#e8f1fc" stroke="#9ab6d8"/><text x="299" y="188" text-anchor="middle" font-size="14" fill="#193b62">侦查措施</text>
+    <rect x="423" y="161" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="173" font-size="12" fill="#233b57">调查访问·涉外案件</text>
+    <rect x="423" y="191" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="203" font-size="12" fill="#233b57">侦查实验·命案侦查</text>
+    <rect x="222" y="31" width="154" height="34" rx="6" transform="translate(0 210)" fill="#e8f1fc" stroke="#9ab6d8"/><text x="299" y="258" text-anchor="middle" font-size="14" fill="#193b62">侦查讯问</text>
+    <rect x="423" y="231" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="243" font-size="12" fill="#233b57">讯问策略·追逃缉捕</text>
+    <rect x="423" y="261" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="273" font-size="12" fill="#233b57">讯问策略·谎言识别</text>
+    <rect x="222" y="31" width="154" height="34" rx="6" transform="translate(0 280)" fill="#e8f1fc" stroke="#9ab6d8"/><text x="299" y="328" text-anchor="middle" font-size="14" fill="#193b62">案件侦查与证据</text>
+    <rect x="423" y="301" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="313" font-size="12" fill="#233b57">证据体系·证明标准</text>
+    <rect x="423" y="331" width="201" height="24" rx="5" fill="#f8fafc" stroke="#ccd9e7"/><text x="434" y="343" font-size="12" fill="#233b57">案件串并·侦查监督</text>
+  </g>
+</svg>

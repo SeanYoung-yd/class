@@ -5,6 +5,7 @@ import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginat
 import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary, recomputeStudentScore } from '../rules';
 import { validateTierBinding, tierIntersection, visibleTaskPointIds } from '@/domain/tiers';
 import { portalView } from '../selectors/portal';
+import { computeCompletion } from '../selectors/student';
 import { tierLabel, taskPointTypeLabel, TASK_POINT_TYPE_LABEL } from '@/data/labels';
 
 function graphSummary(g: Graph) {
@@ -641,12 +642,17 @@ export const designRoutes: Route[] = [
       const gate = group ? gateStatusFor(db, sid, group.id) : { locked: false, notice: '' };
       return { ...tp, typeLabel: taskPointTypeLabel(tp.type), progress: progressOf(db, sid, tp.id) ?? null, groupId: group?.id ?? null, locked: !!gate.locked, lockReason: gate.locked ? gate.notice : null, inTier: tierRule?.taskPointIds.includes(tp.id) ?? false };
     });
-    const gates = db.taskGroups.filter((g) => g.courseId === cid).map((g) => gateStatusFor(db, sid, g.id));
+    const gates = db.taskGroups.filter((g) => g.courseId === cid).map((g) => {
+      const status = gateStatusFor(db, sid, g.id);
+      const incoming = db.gates.find((gate) => gate.toGroupId === g.id && gate.enabled);
+      const prerequisite = incoming ? db.taskGroups.find((group) => group.id === incoming.fromGroupId) : undefined;
+      return { ...status, name: g.name, prerequisite: prerequisite ? { name: prerequisite.name, completed: status.completed, total: status.total } : null };
+    });
     const tieredIds = new Set(db.tiers.flatMap((t) => t.taskPointIds));
     const baseCount = allCourseTps.filter((tp) => !tieredIds.has(tp.id)).length;
     return ok({
       student, tier: { ...tier, tierId: tier.tierId, label: tierLabel(tier.tierId), name: tierLabel(tier.tierId), taskSet: tierRule?.taskPointIds ?? [] },
-      taskPoints: list, gates, baseTaskPointCount: baseCount, tierTaskPointCount: tierRule?.taskPointIds.length ?? 0,
+      taskPoints: list, gates, completion: computeCompletion(db, cid, sid), baseTaskPointCount: baseCount, tierTaskPointCount: list.filter((tp) => tp.inTier).length,
       visibleTaskPointCount: list.length, tierLabel: tierLabel(tier.tierId), otherTierHidden: true
     });
   }},

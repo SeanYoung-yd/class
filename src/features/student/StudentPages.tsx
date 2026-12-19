@@ -20,16 +20,15 @@ export function StudentTasksPage() {
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
   const visible = d.taskPoints;
-  const completed = visible.filter((t: any) => !t.elective && t.progress?.status === 'completed').length;
-  const mandatory = visible.filter((task: any) => !task.elective).length;
+  const { done, total, rate } = d.completion;
   const selectedCampaign = enrollment.data?.campaigns.find((item: any) => item.id === campaignId) ?? enrollment.data?.campaigns[0];
   const tierTasks = visible.filter((t: any) => t.inTier);
   const baseTasks = visible.filter((t: any) => !t.inTier);
   return <div>
-    <PageHeader eyebrow="我的学习 · 任务" title="我的任务" sub={`${d.student.name} · ${d.tierLabel} · 本档可见 ${visible.length} 个任务点`} actions={<><Link className="btn" to={`/c/${cid}/student/grades`}>我的成绩</Link><Link className="btn" to={`/c/${cid}/student/practice`}>实践入口</Link></>} />
+    <PageHeader title="我的任务" sub={`${d.student.name} · ${d.tierLabel}`} actions={<><Link className="btn" to={`/c/${cid}/student/grades`}>我的成绩</Link><Link className="btn" to={`/c/${cid}/student/practice`}>实践入口</Link></>} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
-      <StatCard label="学习进度" value={mandatory ? Math.round(completed / mandatory * 100) : 0} unit="%" accent />
-      <StatCard label="已完成必做任务" value={`${completed}/${mandatory}`} />
+      <StatCard label="任务完成率" value={rate} unit="%" note={`已完成 ${done} 个 · 课程必做 ${total} 个`} accent />
+      <StatCard label="本档可见" value={visible.length} unit="个" note={`其中分层任务点 ${tierTasks.length} 个`} />
       <StatCard label="综合成绩" value={d.student.overallScore} unit="分" />
       <StatCard label="分层" value={d.tierLabel} note={`本档 ${tierTasks.length} 个任务点`} />
     </div>
@@ -41,13 +40,13 @@ export function StudentTasksPage() {
             <div className="row">{tp.progress?.status === 'completed' ? <StatusTag status="completed" /> : tp.locked ? <StatusTag status="locked" /> : <StatusTag status={tp.progress?.status ?? 'not_started'} />}{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
           </div>)}</div>
         </Card>
-        {d.gates.map((g: any, i: number) => {
+        {d.gates.map((g: any) => {
           const groupTps = baseTasks.filter((t: any) => t.groupId === g.groupId);
           const ownTotal = groupTps.filter((t: any) => !t.elective).length;
           const ownDone = groupTps.filter((t: any) => !t.elective && t.progress?.status === 'completed').length;
-          return <Card key={g.groupId} title={`闯关分组 ${i + 1}`} meta={`本组完成 ${ownDone}/${ownTotal} · ${g.locked ? '已锁定' : '可学习'}`} actions={g.locked ? <StatusTag status="locked" /> : <span className="tag green">可学习</span>}>
+          return <Card key={g.groupId} title={g.name} meta={`本组必做 ${ownTotal} 个 · 已完成 ${ownDone} 个`} actions={g.locked ? <StatusTag status="locked" /> : <span className="tag green">可学习</span>}>
             <Progress value={ownTotal ? (ownDone / ownTotal) * 100 : 100} tone={ownDone === ownTotal ? 'green' : 'blue'} />
-            {g.locked && <div className="notice warn">完成前置任务点后自动解锁：<b>{g.notice}</b></div>}
+            {g.prerequisite && <div className={g.locked ? 'notice warn' : 'caption'}>前置组「{g.prerequisite.name}」必做 {g.prerequisite.total} 个 · 已完成 {g.prerequisite.completed} 个</div>}
             <div className="stack" style={{ gap: 6, marginTop: 8 }}>{groupTps.map((tp: any) => <div key={tp.id} className="between" style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '7px 9px', opacity: tp.locked ? .72 : 1 }}>
               <div><div className="mono caption">{tp.id} · {tp.typeLabel} · {tp.elective ? '选学' : '必做'}</div><b>{tp.name}</b></div>
               <div className="row">{tp.progress?.status === 'completed' ? <StatusTag status="completed" /> : tp.locked ? <StatusTag status="locked" /> : <StatusTag status={tp.progress?.status ?? 'not_started'} />}{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
@@ -86,8 +85,8 @@ export function StudentGradesPage() {
   if (q.isError || !q.data) return <StateView kind="error" title="无权访问" />;
   const d = q.data;
   return <div>
-    <PageHeader eyebrow="我的学习 · 成绩" title="我的成绩" sub={`${d.student.name} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 仅显示本人数据`} actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>返回任务</Link>} />
-    <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="完成率" value={d.completionRate} unit="%" /><StatCard label="分层" value={d.tier.label} note={`本档 ${d.tier.taskSet.length} 个任务点`} /><StatCard label="预警" value={d.warnings.length ? '有' : '无'} note={d.warnings[0]?.weakPoint ?? '无'} /></div>
+    <PageHeader title="我的成绩" sub={d.student.name} actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>返回任务</Link>} />
+    <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="任务完成率" value={d.completionRate} unit="%" note={`已完成 ${d.completion.done} 个 · 课程必做 ${d.completion.total} 个`} /><StatCard label="分层" value={d.tier.label} /><StatCard label="预警" value={d.warnings.length ? '有' : '无'} note={d.warnings[0]?.weakPoint ?? '无'} /></div>
     <div className="workspace-split">
       <div className="stack">
         <Card title="成绩记录趋势" meta={`共 ${d.scores.length} 条成绩记录`}>{d.trend.length ? <><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></> : <StateView kind="empty" title="暂无成绩记录" description="完成一次评分后这里会显示趋势。" />}<div className="caption" style={{ marginTop: 8 }}>趋势点与下方明细条数一致，均由同一份成绩记录生成。</div></Card>

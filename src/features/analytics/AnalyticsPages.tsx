@@ -20,17 +20,17 @@ export function DashboardPage() {
   if (q.isLoading || w.isLoading) return <Loading />;
   if (q.isError || w.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
-  if (d.empty) return <div><PageHeader eyebrow="学习分析 · 学情" title="学情看板" sub={`${scope} · ${range} 窗口内无学习活动`} /><StateView kind="empty" title="当前筛选范围无数据" description="该时间窗口内没有学习记录或成绩；请切换时间范围，不显示误导性的 0 分。" actions={<button className="btn" onClick={() => setRange('本学期')}>查看本学期</button>} /></div>;
-  return <div>
-    <PageHeader eyebrow="学习分析 · 学情" title="学情看板" sub={`${d.studentCount} 名学生（${scope} · ${range}）· 平均分/完成率/分布/薄弱项/预警；筛选联动同一数据源。`}  />
+  return <div className="analytics-dashboard">
+    <PageHeader title="学情看板" sub={d.empty ? undefined : `${d.studentCount} 名学生`} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    <FilterBar actions={<Link className="btn" to={`/c/${cid}/analytics/import`}>自定义维度/导入</Link>}>
+    <FilterBar actions={<Link className="btn" to={`/c/${cid}/analytics/import`}>自定义维度与导入</Link>}>
       <Field label="范围"><select className="select" value={scope} onChange={(e) => setScope(e.target.value)}><option>班级</option><option>课程</option><option>分组</option></select></Field>
       <Field label="时间范围"><select className="select" value={range} onChange={(e) => setRange(e.target.value)}><option>本学期</option><option>近 30 天</option><option>近 7 天</option></select></Field>
     </FilterBar>
-    <div className="grid grid-4" style={{ marginBottom: 14 }}>
-      <StatCard label="平均分" value={d.avgScore} unit="分" note={<span title="本范围内学生的综合成绩算术平均值">统计口径</span>} accent />
-      <StatCard label="任务完成率" value={d.completionRate} unit="%" note={<span title="已完成必做任务点除以必做任务点总数">统计口径</span>} />
+    {d.empty ? <StateView title="当前范围暂无学情数据" description="请选择其他时间范围。" actions={<button className="btn" onClick={() => setRange('本学期')}>查看本学期</button>} /> : <>
+    <div className="grid grid-4 analytics-kpis">
+      <StatCard label={<span title="当前范围内学生综合成绩的算术平均值">平均分</span>} value={d.avgScore} unit="分" accent />
+      <StatCard label={<span title="当前范围内学生的平均完成率，每名学生以课程必做任务总数为分母">任务完成率</span>} value={d.completionRate} unit="%" />
       <StatCard label="学生数" value={d.studentCount} unit="人" note={`课程共 ${d.taskPointCount} 个任务点`} />
       <StatCard label="预警名单" value={d.warningCount} unit="人" note={`阈值 < ${d.threshold}（可配）`} />
     </div>
@@ -53,9 +53,9 @@ export function DashboardPage() {
       </div>
       <div className="stack">
         <Card title="预警与通知状态" meta={`${scope} · ${range}`}><div className="rp-stat"><span>待下发</span><b>{w.data?.items?.filter((x: any) => x.status === '待下发').length ?? 0}</b></div><div className="rp-stat"><span>已下发</span><b>{w.data?.items?.filter((x: any) => x.status === '已下发').length ?? 0}</b></div><div className="rp-stat"><span>预警学生</span><b>{w.data?.items?.length ? w.data.items.map((x: any) => x.studentId).join(' / ') : '无'}</b></div><div className="caption">核心指标、名单、待/已下发与通知对象使用同一课程、范围与时间窗口。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>通知中心</Link></Card>
-        <Card title="自定义维度" meta="白名单表达式，禁止任意脚本"><div className="stack" style={{ gap: 6 }}>{dims.data?.map((x: any) => <div key={x.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 4 }}><span className="caption">{x.name}</span><b>{x.value}</b></div>)}</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/analytics/import`}>新增维度 / 导入成绩</Link></Card>
+        <Card title="自定义维度"><div className="stack" style={{ gap: 6 }}>{dims.data?.map((x: any) => <div key={x.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 4 }}><span className="caption">{x.name}</span><b>{x.value}</b></div>)}</div></Card>
       </div>
-    </div>
+    </div></>}
   </div>;
 }
 
@@ -86,8 +86,10 @@ export function ImportPage() {
   const cid = useCid();
   const dims = useQuery({ queryKey: ['dimensions', cid], queryFn: () => api.analytics.dimensions(cid) });
   const { run, busy, error } = useAsyncAction();
-  const [name, setName] = useState('课堂参与度'); const [expr, setExpr] = useState('attendance_rate');
-  const [csv, setCsv] = useState('20261001,陈雨,88.5\n20261002,李明,abc');
+  const [name, setName] = useState(''); const [expr, setExpr] = useState('attendance_rate');
+  const [csv, setCsv] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<any>(null); const [rowErr, setRowErr] = useState<any>(null);
   function downloadTemplate() {
     const content = '学号,姓名,成绩\n20261001,陈雨,88.5\n20261002,李明,55.2\n';
@@ -95,25 +97,37 @@ export function ImportPage() {
   }
   async function submitImport() {
     setRowErr(null); setResult(null);
-    const rows = csv.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => { const [studentNo, name2, score] = line.split(','); return { studentNo, name: name2, score }; });
+    if (!csv.trim()) { setRowErr({ message: '请粘贴至少一行成绩记录' }); return; }
+    const lines = csv.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (lines[0]?.replace(/\s/g, '') === '学号,姓名,成绩') lines.shift();
+    if (!lines.length) { setRowErr({ message: '表头下至少填写一行成绩记录' }); return; }
+    const rows = lines.map((line) => { const [studentNo, name2, score] = line.split(','); return { studentNo, name: name2, score }; });
+    setImporting(true);
     try { const r = await api.analytics.importRows(cid, { fileName: '成绩导入.csv', rows }); setResult(r); }
     catch (e: any) { setRowErr({ message: e.message, details: e.details }); }
+    finally { setImporting(false); }
   }
   return <div>
-    <PageHeader eyebrow="学习分析 · 自定义维度与导入" title="自定义维度 / 成绩导入" sub="白名单表达式参与统计；CSV 模板列校验；行级错误可定位；全量事务，失败不部分写入。" actions={<button className="btn" onClick={downloadTemplate}>下载模板</button>} />
+    <PageHeader title="自定义维度与成绩导入" actions={<button className="btn" onClick={downloadTemplate}>下载模板</button>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="workspace-split workspace-split-wide">
       <div className="stack">
-        <Card title="新增自定义维度" meta="选择统计口径表达式；仅支持可选项">
-          <div className="grid grid-2"><Field label="维度名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="表达式"><select className="select" value={dimensionExpressionLabel(expr)} onChange={(e) => setExpr(keyOfLabel(DIMENSION_EXPRESSION_LABEL, e.target.value, 'attendance_rate'))}>{Object.keys(DIMENSION_EXPRESSION_LABEL).map((key) => <option key={key} value={DIMENSION_EXPRESSION_LABEL[key]}>{DIMENSION_EXPRESSION_LABEL[key]}</option>)}</select></Field></div>
-          <button className="btn btn-primary" style={{ marginTop: 10 }} disabled={busy} onClick={() => run(() => api.analytics.addDimension(cid, { name, expression: expr }), '自定义维度已新增并参与统计').then(() => dims.refetch())}>新增维度</button>
+        <Card title="新增自定义维度">
+          <form noValidate onSubmit={(event) => {
+            event.preventDefault();
+            if (!name.trim()) { setNameError('请输入维度名称'); return; }
+            void run(() => api.analytics.addDimension(cid, { name: name.trim(), expression: expr }), '自定义维度已新增').then(() => dims.refetch());
+          }}><div className="grid grid-2"><Field label="维度名称" error={nameError}><input className="input" name="dimensionName" value={name} required placeholder="输入维度名称，如 课堂参与度" onChange={(e) => { setName(e.target.value); setNameError(''); }} /></Field><Field label="表达式"><select className="select" name="expression" value={dimensionExpressionLabel(expr)} onChange={(e) => setExpr(keyOfLabel(DIMENSION_EXPRESSION_LABEL, e.target.value, 'attendance_rate'))}>{Object.keys(DIMENSION_EXPRESSION_LABEL).map((key) => <option key={key} value={DIMENSION_EXPRESSION_LABEL[key]}>{DIMENSION_EXPRESSION_LABEL[key]}</option>)}</select></Field></div>
+          <button className="btn btn-primary" type="submit" style={{ marginTop: 10 }} disabled={busy}>新增维度</button></form>
           <div className="divider" />
-          <div className="grid grid-3">{dims.data?.map((d: any) => <div key={d.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">统计口径</div><b>{d.name}</b><div style={{ fontSize: 20, fontWeight: 700 }}>{d.value}</div></div>)}</div>
+          <div className="grid grid-3">{dims.data?.map((d: any) => <div key={d.id} className="card card-pad" style={{ boxShadow: 'none' }}><b>{d.name}</b><div style={{ fontSize: 20, fontWeight: 700 }}>{d.value}</div></div>)}</div>
         </Card>
-        <Card title="导入外部成绩" meta="模板：学号,姓名,成绩；错误行定位；失败全量回滚">
-          <Field label="CSV 内容（每行：学号,姓名,成绩）"><textarea className="textarea" style={{ minHeight: 140 }} value={csv} onChange={(e) => setCsv(e.target.value)} /></Field>
-          <div className="row" style={{ marginTop: 8 }}><button className="btn btn-primary" disabled={busy} onClick={submitImport}>{busy ? '导入中…' : '校验并导入'}</button><button className="btn" onClick={() => setCsv('20261001,陈雨,90.0\n20261002,李明,60.0')}>填入有效记录</button></div>
-          {rowErr && <div className="notice danger" style={{ marginTop: 10 }}><b>导入失败：{rowErr.message}</b>{rowErr.details?.rowErrors && <table className="data" style={{ marginTop: 8 }}><thead><tr><th scope="col">行号</th><th scope="col">原因</th></tr></thead><tbody>{rowErr.details.rowErrors.map((e: any, i: number) => <tr key={i}><td>{e.row}</td><td>{e.reason}</td></tr>)}</tbody></table>}<div className="caption">已全量回滚，原数据不变。</div></div>}
+        <Card title="导入外部成绩" meta="每行按学号、姓名、成绩的顺序，以英文逗号分隔">
+          <form noValidate onSubmit={(event) => { event.preventDefault(); void submitImport(); }}>
+          <Field label="CSV 内容" error={rowErr?.message}><textarea className="textarea" name="csv" required style={{ minHeight: 140 }} value={csv} placeholder="粘贴成绩记录，如 20261001,陈雨,88.5" onChange={(e) => { setCsv(e.target.value); setRowErr(null); }} /></Field>
+          {rowErr?.details?.rowErrors && <table className="data" style={{ marginTop: 8 }}><thead><tr><th scope="col">行号</th><th scope="col">原因</th></tr></thead><tbody>{rowErr.details.rowErrors.map((e: any, i: number) => <tr key={i}><td>{e.row}</td><td>{e.reason}</td></tr>)}</tbody></table>}
+          <div className="row" style={{ marginTop: 8 }}><button className="btn btn-primary" type="submit" disabled={importing}>{importing ? '导入中…' : '校验并导入'}</button><button className="btn" type="button" onClick={() => { setCsv('20261001,陈雨,90.0\n20261002,李明,60.0'); setRowErr(null); }}>填入两条示例</button></div>
+          </form>
           {result && <div className="notice success" style={{ marginTop: 10 }}>导入成功：{result.importedCount} 行；看板指标已更新。{result.duplicateWarning && <div>{result.duplicateWarning}</div>}<div className="caption">批次 {result.batch?.id}</div></div>}
         </Card>
       </div>

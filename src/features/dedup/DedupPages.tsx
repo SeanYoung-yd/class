@@ -112,14 +112,14 @@ export function DedupListPage() {
       <button className="btn btn-primary" disabled={busy || reading || content.trim().length < 50} onClick={detect}>{busy ? '处理中…' : dialog === 'source' ? '保存至全文库' : '开始查重'}</button>
     </>}>
       <div className="stack">
-        <div className="grid grid-2"><Field label="标题"><input className="input" value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+        <div className="grid grid-2"><Field label="标题"><input className="input" name="assignmentTitle" required placeholder="输入标题，如 现场保护课程作业" value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
           {dialog === 'source' ? <Field label="来源类别"><select className="select" value={sourceType} onChange={(event) => setSourceType(event.target.value)}>{SOURCE_TYPES.map((label) => <option key={label}>{label}</option>)}</select></Field> :
             <Field label="提交学生"><select className="select" value={studentId} onChange={(event) => setStudentId(event.target.value)}>{[...new Map(rows.map((row) => [row.studentId, row.studentName]))].map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></Field>}
         </div>
         {dialog === 'assignment' && <LibrarySelect value={library} onChange={setLibrary} />}
         <div className="pill-tabs"><button className={mode === 'file' ? 'active' : ''} disabled={reading} onClick={() => { setMode('file'); setError(''); setContent(''); }}>上传文件</button><button className={mode === 'text' ? 'active' : ''} disabled={reading} onClick={() => { setMode('text'); setError(''); setContent(''); }}>粘贴文本</button></div>
-        {mode === 'file' ? <FileDropzone accept={detectionFormats} maxSize={50 * 1024 * 1024} label="拖入文档或点击选择" hint="TXT、DOCX、文字型 PDF、ZIP 或文本型 DOC，单个文件不超过 50 MB" onFile={pick} progress={content ? 100 : undefined} error={error} /> :
-          <Field label="正文" error={error}><textarea className="textarea" rows={10} value={content} maxLength={dialog === 'source' ? 50000 : 10000} onChange={(event) => setContent(event.target.value)} /></Field>}
+        {mode === 'file' ? <FileDropzone accept={detectionFormats} maxSize={50 * 1024 * 1024} label="拖入文档或点击选择" hint="TXT、DOC、DOCX、文字型 PDF、ZIP、RAR · 单个文件不超过 50 MB" onFile={pick} progress={content ? 100 : undefined} error={error} /> :
+          <Field label="正文" error={error}><textarea className="textarea" name="assignmentText" required placeholder="粘贴作业或比对文献的全文，至少 50 字" rows={10} value={content} maxLength={dialog === 'source' ? 50000 : 10000} onChange={(event) => setContent(event.target.value)} /></Field>}
         {reading ? <Progress value={35} label="读取正文中" /> : <div className="caption">{mode === 'file' && fileName ? `${fileName} · ` : ''}{content.length} 字</div>}
       </div>
     </Modal>

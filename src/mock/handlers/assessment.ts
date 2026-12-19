@@ -273,7 +273,7 @@ export const assessmentRoutes: Route[] = [
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const items = db.assignments.filter((a) => a.courseId === cid).map((a) => {
       const report = [...db.dedupReports].reverse().find((r) => r.assignmentId === a.id && r.courseId === cid);
-      return { ...a, report: report ? viewReport(db, a, report) : null };
+      return { ...a, report: report ? viewReport(a, report) : null };
     });
     return ok(paginate(items, ctx.query));
   }},
@@ -283,7 +283,7 @@ export const assessmentRoutes: Route[] = [
     const reports = db.dedupReports.filter((r) => r.assignmentId === a.id && r.courseId === ctx.params.cid);
     const latest = [...reports].reverse().find((r) => r.library === library) ?? [...reports].reverse().find((r) => r.library === 'ALL') ?? [...reports].reverse()[0];
     if (!latest) throw new MockError(404, 'NOT_FOUND', '查重报告不存在');
-    return ok({ assignment: a, report: viewReport(db, a, latest), libraries: LIBRARIES, versions: reports.length });
+    return ok({ assignment: a, report: viewReport(a, latest), libraries: LIBRARIES, versions: reports.length });
   }},
   { method: 'POST', pattern: '/courses/:cid/dedup/recheck', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
@@ -343,7 +343,7 @@ export const assessmentRoutes: Route[] = [
     const report = db.dedupReports.find((r) => r.id === ctx.params.rid && r.courseId === cid);
     if (!report) throw new MockError(404, 'NOT_FOUND', '查重报告不存在');
     const assignment = courseObject(db.assignments, report.assignmentId, cid, '作业不存在');
-    return ok({ report: viewReport(db, assignment, report), assignment, courseName: course.name, fileName: `${course.name}_查重报告_${new Date(db.meta.teachingNow).toISOString().slice(0, 10).replace(/-/g, '')}`, stamp: { reportNo: report.id, checkedAt: report.createdAt, checker: ctx.session?.userId ?? 'T-01', status: '检测完成' } });
+    return ok({ report: viewReport(assignment, report), assignment, courseName: course.name, fileName: `${course.name}_查重报告_${new Date(db.meta.teachingNow).toISOString().slice(0, 10).replace(/-/g, '')}`, stamp: { reportNo: report.id, checkedAt: report.createdAt, checker: ctx.session?.userId ?? 'T-01', status: '检测完成' } });
   }},
   { method: 'POST', pattern: '/courses/:cid/answer-sheets/:sheetId/ai-grade', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const s = courseObject(db.answerSheets, ctx.params.sheetId, cid, '答卷不存在');
@@ -392,11 +392,8 @@ function runDetection(db: ReturnType<typeof getDb>, assignment: Assignment, libr
   return createItem('dedupReports', report, { actor: ctx.session?.userId ?? 'unknown', action: '查重检测', detail: assignment.title }) as DedupReport;
 }
 
-function viewReport(db: ReturnType<typeof getDb>, assignment: Assignment, report: DedupReport) {
-  if ('elapsedMs' in report) return report;
-  const started = performance.now();
-  const result = compareAssignment(db, assignment.courseId, assignment.content, report.library, assignment.id);
-  return { ...report, ...result, characterCount: assignment.content.length, elapsedMs: Math.round(performance.now() - started) };
+function viewReport(assignment: Assignment, report: DedupReport) {
+  return { ...report, characterCount: report.characterCount ?? assignment.content.length };
 }
 
 function publicExam(exam: Exam) {

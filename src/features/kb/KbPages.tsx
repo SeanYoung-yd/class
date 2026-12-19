@@ -76,7 +76,7 @@ export function KbPage() {
         <Card title="单位知识库" meta={`${rows.length} 份文档`} actions={<button className="btn btn-primary" onClick={() => { setUploadError(''); setUploadOpen(true); }}>上传文档</button>}>
           <FilterBar>
             <Field label="知识库"><select className="select" value={libraryId} onChange={(e) => { setLibraryId(e.target.value); setPage(1); }}><option value="">全部</option><option value="course">课程专属知识库</option>{manage.data?.libraries.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
-            <Field label="创建人"><input className="input" value={creator} onChange={(e) => { setCreator(e.target.value); setPage(1); }} /></Field>
+            <Field label="创建人"><input className="input" name="creator" placeholder="输入创建人，如 张老师" value={creator} onChange={(e) => { setCreator(e.target.value); setPage(1); }} /></Field>
             <Field label="创建日期"><input className="input" type="date" value={date} onChange={(e) => { setDate(e.target.value); setPage(1); }} /></Field>
           </FilterBar>
           <div className="pill-tabs" style={{ marginBottom: 10 }}><button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}>列表</button><button className={view === 'card' ? 'active' : ''} onClick={() => setView('card')}>卡片</button></div>

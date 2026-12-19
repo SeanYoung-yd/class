@@ -55,10 +55,10 @@ export const coreRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/context', handler: (ctx) => {
     const { db, cid, course, session } = courseOf(ctx);
     const module = String(ctx.query.module ?? '课程首页');
-    return ok({ courseId: cid, courseName: course.name, workspace: String(ctx.query.workspace ?? '公共'), module, role: session.role, version: 2, demoAttribute: 'demo', stats: courseCounts(db), course });
+    return ok({ courseId: cid, courseName: course.name, workspace: String(ctx.query.workspace ?? '公共'), module, role: session.role, version: 2, demoAttribute: 'demo', stats: courseCounts(db, cid), course });
   }},
   { method: 'GET', pattern: '/courses/:cid/nav', handler: (ctx) => {
-    const { db, cid, course } = courseOf(ctx);
+    const { db, cid, course, session } = courseOf(ctx);
     return ok({
       course, courseId: cid,
       workspaces: [
@@ -91,29 +91,28 @@ export const coreRoutes: Route[] = [
           { key: 'chains', name: '知识星链与文献管理', path: `/c/${cid}/research/chains` }
         ]}
       ],
-      counts: courseCounts(db),
-      pending: { notices: db.notifications.filter((n) => !n.read).length }
+      counts: courseCounts(db, cid),
+      pending: { notices: db.notifications.filter((n) => n.courseId === cid && !n.read && (session.role !== 'student' || n.userId === session.studentId)).length }
     });
   }},
   { method: 'GET', pattern: '/courses/:cid/overview', handler: (ctx) => {
     const { db, cid, course, session } = courseOf(ctx);
-    const c = courseCounts(db);
-    const emptyCounts = { ...c, kps: 0, nodes: 0, edges: 0, projects: 0, tasks: 0, taskPoints: 0, gatePoints: 0, groups: 0, tiers: 0, chunks: 0, characters: 0, models: 0, assets: 0, questions: 0, students: 0, warnings: 0, literatures: 0, chains: 0, boards: 0, pathBoards: 0, records: 0, scores: 0, seeds: 0, submitted: 0 };
-    const stats = course.shell ? emptyCounts : c;
+    const stats = courseCounts(db, cid);
     const notifications = db.notifications.filter((n) => n.courseId === cid && (session.role !== 'student' || n.userId === session.studentId)).slice().reverse();
     return ok({
       course, counts: stats, capability: CAPABILITY, role: session.role,
       teachingNow: db.meta.teachingNow,
       lastUpdated: db.meta.teachingNow,
-      links: course.shell ? [] : [
+      links: course.shell ? [{ name: '知识图谱', path: `#/c/${cid}/design/graph`, stat: `${stats.kps} 个知识点` }] : [
         { name: '知识图谱', path: `#/c/${cid}/design/graph`, stat: `${stats.nodes} 节点` },
-        { name: '岗位能力图谱', path: `#/c/${cid}/design/competency`, stat: '3 项目 · 9 任务' },
+        { name: '岗位能力图谱', path: `#/c/${cid}/design/competency`, stat: `${stats.projects} 个项目 · ${stats.tasks} 项任务` },
         { name: '任务与闯关', path: `#/c/${cid}/design/tasks`, stat: `${stats.groups} 个门禁组 · ${stats.gatePoints} 个门禁任务点` },
         { name: '课程门户与展厅', path: `#/c/${cid}/design/portal`, stat: `${stats.boards} 块展板` },
         { name: '课程知识库', path: `#/c/${cid}/content/kb`, stat: `${stats.chunks} 个知识切片` },
-        { name: '富媒体课程制作', path: `#/c/${cid}/content/media`, stat: `${db.decks.length} 份课件` },
-        { name: '课堂与考勤', path: `#/c/${cid}/teaching/attendance`, stat: `${db.attendance.length} 条记录` },
-        { name: 'AI 实践空间', path: `#/c/${cid}/teaching/practice`, stat: '6 组情境' },
+        { name: '富媒体课程制作', path: `#/c/${cid}/content/media`, stat: `图文课件 ${stats.slideDecks} 份 · 上传 PPTX ${stats.pptx} 份` },
+        { name: '3D 模型库', path: `#/c/${cid}/content/models`, stat: `${stats.models} 个模型` },
+        { name: '课堂与考勤', path: `#/c/${cid}/teaching/attendance`, stat: `${stats.attendance} 条记录` },
+        { name: 'AI 实践空间', path: `#/c/${cid}/teaching/practice`, stat: `${stats.practice} 个场景` },
         { name: '题库与组卷', path: `#/c/${cid}/assessment/papers`, stat: `${stats.questions} 道题` },
         { name: '学情看板', path: `#/c/${cid}/analytics/dashboard`, stat: `${stats.students} 名学生 · ${stats.warnings} 条预警` },
         { name: '文献阅读', path: `#/c/${cid}/research/literature`, stat: `${stats.literatures} 篇` },
@@ -127,7 +126,7 @@ export const coreRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/notifications', handler: (ctx) => {
     const { db, cid, session } = courseOf(ctx);
     const items = db.notifications.filter((n) => n.courseId === cid && (session.role !== 'student' || n.userId === session.studentId)).slice().reverse();
-    return ok(paginate(items, ctx.query));
+    return ok({ ...paginate(items, ctx.query), unreadCount: items.filter((notice) => !notice.read).length });
   }},
   { method: 'POST', pattern: '/courses/:cid/notifications/:nid/read', handler: (ctx) => {
     const { db, cid, session } = courseOf(ctx);

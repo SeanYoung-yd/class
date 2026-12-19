@@ -21,7 +21,6 @@ export function PracticeListPage() {
       <div className="grid grid-2" style={{ gap: 8 }}><div><div className="caption">对话轮次</div><b>{s.dialogCount}</b></div><div><div className="caption">布展项</div><b>{s.layoutCount}/60</b></div><div><div className="caption">评分</div><b>{s.total != null ? `${s.total}/100` : '未评分'}</b></div><div><div className="caption">素材库</div><b>520</b></div></div>
       <div className="btn-row" style={{ marginTop: 12 }}><Link className="btn btn-primary" to={`/c/${cid}/teaching/practice/${s.id}`}>进入场景</Link><Link className="btn" to={`/c/${cid}/student/practice`}>学生入口</Link></div>
     </Card>)}</div>
-    <div style={{ marginTop: 14 }}><InfoNote>三维场景加载失败时仍可使用对话、评分与布展；规则评分结果需教师确认，不替代真实考核结论。</InfoNote></div>
     <Modal open={open} title="新建实践场景" onClose={() => setOpen(false)} footer={<><button className="btn" onClick={() => setOpen(false)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.practice.create(cid, { topic, template }), '实践场景已创建'); if (r) setOpen(false); }}>创建</button></>}>
       <div className="stack"><Field label="主题"><input className="input" value={topic} onChange={(e) => setTopic(e.target.value)} /></Field><Field label="模板"><select className="select" value={template} onChange={(e) => setTemplate(e.target.value)}><option>现场处置综合实训</option><option>询问/讯问实训</option><option>证据审查实训</option></select></Field></div>
     </Modal>

@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
-import { businessValueLabel } from '@/data/labels';
 import { PageHeader, Card, StatCard, StateView, Loading, Field, Progress } from '@/components/ui';
 import { fmtDate, useAsyncAction } from '../common';
 import { httpMode, request } from '@/api/client';
@@ -20,7 +19,6 @@ export function CoursesPage() {
         {q.data.map((c) => <article className="card courses-directory-card" key={c.id}>
           <div className="courses-directory-heading">
             <span>{c.college} · {c.term}</span>
-            <span className="tag">{businessValueLabel(c.status)}</span>
             <h2>{c.name}</h2>
           </div>
           <div className="courses-directory-body">
@@ -54,27 +52,25 @@ export function OverviewPage() {
       <div className="course-home-intro">
         <div className="course-home-context">{d.course.college} · {d.course.term}</div>
         <h1>{d.course.name}</h1>
-        <div className="course-home-meta"><span className="mono">{d.course.id}</span><span className="course-home-status">{businessValueLabel(d.course.status)}</span></div>
+        <div className="course-home-meta"><span className="mono">{d.course.id}</span></div>
       </div>
-      {graphLink && <div className="course-home-graph">
-        <h2>知识图谱</h2>
-        <p>{graphLink.stat} · {d.counts.edges} 关系</p>
-        <Link className="btn course-home-primary" to={graphLink.path.replace(/^#/, '')}>打开图谱</Link>
-      </div>}
     </header>
     {d.course.description && <details className="card course-home-description">
       <summary>课程简介</summary>
       <p>{d.course.description}</p>
     </details>}
     <div className="course-home-counts" aria-label="课程统计">
-      <StatCard label="知识点 / 图谱" value={d.counts.kps} unit="个" note={`${d.counts.nodes} 节点 · ${d.counts.edges} 关系 · 8 形态`} accent />
-      <StatCard label="项目 / 任务 / 任务点" value={`${d.counts.projects} / ${d.counts.tasks} / ${d.counts.taskPoints}`} note="任务点覆盖 17 类内容形态" />
-      <StatCard label="题库 / 学生" value={d.counts.questions} unit="题" note={`${d.counts.students} 名学生 · ${d.counts.warnings} 条预警`} />
-      <StatCard label="知识切片 / 模型" value={`${d.counts.chunks} / ${d.counts.models}`} note={`${d.counts.public} 条公共资源`} />
+      <StatCard label="知识点" value={d.counts.kps} unit="个" accent />
+      <StatCard label="任务点" value={d.counts.taskPoints} unit="个" note={`${d.counts.projects} 个项目 · ${d.counts.tasks} 项任务`} />
+      <StatCard label="题库" value={d.counts.questions} unit="题" />
+      <StatCard label="学生" value={d.counts.students} unit="人" note={`${d.counts.warnings} 条预警`} />
     </div>
+    {graphLink && <Card title="知识图谱" className="course-home-graph-card" actions={<Link className="btn btn-primary" to={graphLink.path.replace(/^#/, '')}>打开图谱</Link>}>
+      <p>{d.counts.nodes ? `${d.counts.nodes} 个节点（含课程、章、节） · ${d.counts.edges} 条图谱关系` : `${d.counts.kps} 个知识点可供检索`}</p>
+    </Card>}
     <div className="course-home-columns">
       <Card title="课程工作区">
-        {links.length === 0 ? <StateView kind="empty" title="暂无课程资源" description="可从主课程的知识图谱工作台同步知识点。" /> : <nav className="course-home-modules" aria-label="课程工作区">
+        {workspaces.length === 0 ? <StateView kind="empty" title="暂无课程资源" description="可从主课程的知识图谱工作台同步知识点。" /> : <nav className="course-home-modules" aria-label="课程工作区">
           {workspaces.map((link) => <Link key={link.path} to={link.path.replace(/^#/, '')} className="course-home-module">
             <span><strong>{link.name}</strong><small>{link.stat}</small></span><span aria-hidden="true">›</span>
           </Link>)}
@@ -86,13 +82,13 @@ export function OverviewPage() {
             <li key={notice.id} className="course-home-notice"><strong>{notice.title}</strong><span className="caption">{fmtDate(notice.at)}</span><p>{notice.body}</p></li>
           )}</ul>}
         </Card>
-        <Card title="建设概况">
+        <Card title="资源概况">
           <dl className="course-home-details">
-            <div><dt>任务点</dt><dd>{d.counts.taskPoints} 个</dd></div>
             <div><dt>门禁组</dt><dd>{d.counts.groups} 个</dd></div>
-            <div><dt>知识节点</dt><dd>{d.counts.nodes} 个</dd></div>
+            <div><dt>知识切片</dt><dd>{d.counts.chunks} 个</dd></div>
+            <div><dt>公共素材</dt><dd>{d.counts.assets} 项</dd></div>
+            <div><dt>公共知识库</dt><dd>{d.counts.publicKnowledge} 条</dd></div>
             <div><dt>展板</dt><dd>{d.counts.boards} 块</dd></div>
-            <div><dt>课程简介</dt><dd>{d.portal?.introLength ?? 0} 字</dd></div>
           </dl>
         </Card>
       </div>
@@ -109,8 +105,7 @@ function StudentOverview({ cid, sid }: { cid: string; sid: string }) {
   if (!course.data || !path.data) return <StateView kind="error" />;
   const base = `/c/${cid}`;
   const available = path.data.taskPoints.filter((task: any) => !task.elective);
-  const completed = available.filter((task: any) => task.progress?.status === 'completed').length;
-  const progress = available.length ? completed / available.length * 100 : 0;
+  const { done, total, rate } = path.data.completion;
   const todo = available.filter((task: any) => !task.locked && task.progress?.status !== 'completed').slice(0, 5);
   const newest = notifications.data?.items.slice(0, 4) ?? [];
   return <div className="course-home">
@@ -126,8 +121,8 @@ function StudentOverview({ cid, sid }: { cid: string; sid: string }) {
       </div>
       <section className="course-home-graph course-home-progress" aria-labelledby="student-progress">
         <h2 id="student-progress">学习进度</h2>
-        <p><strong>{Math.round(progress)}%</strong></p>
-        <Progress value={progress} label={`已完成 ${completed} / ${available.length} 个必做任务点`} />
+        <p><strong>{rate}%</strong></p>
+        <Progress value={rate} label={`已完成 ${done} 个 · 课程必做 ${total} 个`} />
         <Link className="course-home-detail-link" to={`${base}/student/grades`}>我的成绩 <span aria-hidden="true">›</span></Link>
       </section>
     </header>
@@ -138,7 +133,7 @@ function StudentOverview({ cid, sid }: { cid: string; sid: string }) {
         </li>)}</ul> : <StateView title="当前没有待办任务" description="" />}
         <nav className="btn-row course-home-task-actions" aria-label="其他学习活动">
           <Link className="btn" to={`${base}/student/exams`}>我的考试</Link>
-          <Link className="btn" to={`${base}/teaching/activities`}>课堂活动</Link>
+          <Link className="btn" to={`${base}/design/graph/G-001/problem`}>问题图谱</Link>
         </nav>
       </Card>
       <div className="course-home-aside">
@@ -167,27 +162,30 @@ export function NotificationsPage() {
   const [recipients, setRecipients] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const { run, busy } = useAsyncAction();
   const names = new Map(roster.data?.roster.map((student) => [student.id, student.name]));
-  const unread = q.data?.items.filter((notice) => !notice.read).length ?? 0;
+  const unread = q.data?.unreadCount ?? 0;
   return <div>
     <PageHeader title="通知中心" />
     {teacher && <Card title="发送通知" className="notice-compose">
-      <form className="stack" onSubmit={async (event) => {
+      <form className="stack" noValidate onSubmit={async (event) => {
         event.preventDefault();
+        setSubmitted(true);
+        if (!title.trim() || !body.trim() || !recipients.length) return;
         const sent = await run(() => request('POST', `/courses/${cid}/notifications`, { title, body, studentIds: recipients }), '通知已发送');
-        if (sent) { setTitle(''); setBody(''); setRecipients([]); }
+        if (sent) { setTitle(''); setBody(''); setRecipients([]); setSubmitted(false); }
       }}>
-        <fieldset><legend>接收学生</legend><div className="row">{roster.data?.roster.map((student) => <label key={student.id} className="check"><input type="checkbox" checked={recipients.includes(student.id)} onChange={(event) =>
+        <fieldset aria-describedby={submitted && !recipients.length ? 'notice-recipient-error' : undefined}><legend>接收学生 <span className="field-required" aria-hidden="true">*</span></legend><div className="row">{roster.data?.roster.map((student) => <label key={student.id} className="check"><input type="checkbox" name="studentIds" value={student.id} checked={recipients.includes(student.id)} onChange={(event) =>
           setRecipients((selected) => event.target.checked ? [...selected, student.id] : selected.filter((id) => id !== student.id))} />{student.name}</label>)}
           <button type="button" className="link-btn" onClick={() => setRecipients(roster.data?.roster.filter((student) => student.completionRate < 60).map((student) => student.id) ?? [])}>选中进度低于 60% 的学生</button>
-        </div></fieldset>
-        <Field label="标题"><input className="input" value={title} required maxLength={100} onChange={(event) => setTitle(event.target.value)} /></Field>
-        <Field label="内容"><textarea className="textarea" value={body} required maxLength={2000} onChange={(event) => setBody(event.target.value)} /></Field>
-        <button className="btn btn-primary" type="submit" disabled={busy || !recipients.length}>发送通知</button>
+        </div>{submitted && !recipients.length && <div className="field-error" id="notice-recipient-error" role="alert">请选择至少一名接收学生</div>}</fieldset>
+        <Field label="标题" error={submitted && !title.trim() ? '请输入通知标题' : undefined}><input className="input" name="title" value={title} placeholder="输入通知标题，如 第三章学习提醒" required maxLength={100} onChange={(event) => setTitle(event.target.value)} /></Field>
+        <Field label="内容" error={submitted && !body.trim() ? '请输入通知内容' : undefined}><textarea className="textarea" name="body" value={body} placeholder="填写通知内容，如 请于周五前完成第三章测验" required maxLength={2000} onChange={(event) => setBody(event.target.value)} /></Field>
+        <button className="btn btn-primary" type="submit" disabled={busy}>发送通知</button>
       </form>
     </Card>}
-    <Card title="通知列表" meta={`${q.data?.total ?? 0} 条 · 本页未读 ${unread} 条`}>
+    <Card title="通知列表" meta={`${q.data?.total ?? 0} 条 · 未读 ${unread} 条`}>
       {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" /> : q.data?.items.length === 0 ? <StateView kind="empty" title="暂无通知" description="预警通知下发后会出现在这里。" /> : <div className="stack">{q.data?.items.map((n) => <div key={n.id} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12, background: n.read ? '#fff' : '#F8FBFF' }}>
         <div className="between"><b>{n.title}</b><span className="caption">{teacher && names.has(n.userId) ? `${names.get(n.userId)} · ` : ''}{fmtDate(n.at)} · {n.read ? '已读' : '未读'}</span></div>
         <p className="muted" style={{ marginTop: 4 }}>{n.body}</p>

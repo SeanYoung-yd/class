@@ -14,20 +14,27 @@ export function examRoster(db: DB, cid: string, eid: string) {
   });
 }
 
-export function courseCounts(db: DB) {
-  const documents = db.documents;
+export function courseCounts(db: DB, courseId?: string) {
+  const inCourse = <T extends { courseId: string }>(items: T[]) => courseId ? items.filter((item) => item.courseId === courseId) : items;
+  const documents = kbCounts(inCourse(db.documents));
+  const graphs = inCourse(db.graphs);
+  const graph = graphs.find((item) => item.id === 'G-001') ?? graphs[0];
+  const taskPoints = inCourse(db.taskPoints);
+  const boards = inCourse(db.boards);
+  const students = inCourse(db.students).length;
   return {
-    kps: db.kps.length, nodes: db.graphs[0]?.nodes.length ?? 0, edges: db.graphs[0]?.edges.length ?? 0,
-    projects: db.projects.length, tasks: db.tasks.length, taskPoints: db.taskPoints.length,
-    gatePoints: db.taskPoints.filter((t) => t.gateGroupIds.length > 0).length, groups: db.taskGroups.length,
-    tiers: db.tiers.length, chunks: documents.reduce((s, d) => s + d.chunks.length, 0),
-    characters: documents.reduce((s, d) => s + d.chunks.reduce((n, c) => n + Array.from(c.content).length, 0), 0),
-    public: db.publicItems.length, models: db.models.length, assets: db.practiceAssets.length,
-    questions: db.questions.length, students: db.students.length, warnings: db.warnings.length,
-    literatures: db.literatures.length, chains: db.chains.length, boards: db.boards.length,
-    pathBoards: db.boards.filter((b) => b.pathOrder != null).length, records: db.records.length,
-    scores: db.scores.length, seeds: db.students.length,
-    submitted: db.progress.filter((p) => p.status === 'completed').length
+    kps: inCourse(db.kps).length, nodes: graph?.nodes.length ?? 0, edges: graph?.edges.length ?? 0,
+    projects: inCourse(db.projects).length, tasks: inCourse(db.tasks).length, taskPoints: taskPoints.length,
+    gatePoints: taskPoints.filter((t) => t.gateGroupIds.length > 0).length, groups: inCourse(db.taskGroups).length,
+    tiers: inCourse(db.tiers).length, chunks: documents.chunks, characters: documents.characters,
+    public: db.publicItems.length, publicKnowledge: db.publicItems.filter((item) => item.sourceType === '公共库').length,
+    models: inCourse(db.models).length, assets: inCourse(db.practiceAssets).length,
+    practice: inCourse(db.practice).length, pptx: inCourse(db.pptxDecks).length, slideDecks: inCourse(db.decks).length, attendance: inCourse(db.attendance).length,
+    questions: inCourse(db.questions).length, students, warnings: inCourse(db.warnings).length,
+    literatures: inCourse(db.literatures).length, chains: inCourse(db.chains).length, boards: boards.length,
+    pathBoards: boards.filter((b) => b.pathOrder != null).length, records: inCourse(db.records).length,
+    scores: inCourse(db.scores).length, seeds: students,
+    submitted: inCourse(db.progress).filter((p) => p.status === 'completed').length
   };
 }
 

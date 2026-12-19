@@ -120,11 +120,11 @@ export function Field({ label, error, children, hint }: { label: string; error?:
   const errId = `${autoId}-err`;
   const hintId = `${autoId}-hint`;
   const isControl = isValidElement(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type);
-  const input = isControl ? children as React.ReactElement<React.HTMLAttributes<HTMLElement>> : null;
+  const input = isControl ? children as React.ReactElement<React.HTMLAttributes<HTMLElement> & { name?: string; required?: boolean }> : null;
   const id = input?.props.id ?? autoId;
   const description = [input?.props['aria-describedby'], error ? errId : hint ? hintId : null].filter(Boolean).join(' ') || undefined;
-  const control = input ? cloneElement(input, { id, 'aria-describedby': description, 'aria-invalid': error ? true : input.props['aria-invalid'] }) : children;
-  return <div className="field"><label htmlFor={input ? id : undefined}>{label}</label>{control}{hint && !error && <div className="caption" id={hintId}>{hint}</div>}{error && <div className="field-error" role="alert" id={errId}>{error}</div>}</div>;
+  const control = input ? cloneElement(input, { id, name: input.props.name ?? label, 'aria-describedby': description, 'aria-invalid': error ? true : input.props['aria-invalid'] }) : children;
+  return <div className="field"><label htmlFor={input ? id : undefined}>{label}{input?.props.required && <span className="field-required" aria-hidden="true"> *</span>}</label>{control}{hint && !error && <div className="caption" id={hintId}>{hint}</div>}{error && <div className="field-error" role="alert" id={errId}>{error}</div>}</div>;
 }
 
 const openDialogs: HTMLDivElement[] = [];

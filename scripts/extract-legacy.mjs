@@ -35,13 +35,19 @@ export async function convertLegacyFile(bytes, format) {
     const input = join(temp, 'archive.rar');
     await writeFile(input, bytes);
     try {
-      const { stdout } = await run('tar', ['-tf', input], { windowsHide: true, timeout: 10_000, maxBuffer: 256 * 1024 });
+      let tar = process.env.EDUCOURSE_ARCHIVE_TOOL || (process.platform === 'win32' ? 'tar' : 'bsdtar');
+      const list = () => run(tar, ['-tf', input], { windowsHide: true, timeout: 10_000, maxBuffer: 256 * 1024 });
+      const { stdout } = await list().catch((failure) => {
+        if (failure.code !== 'ENOENT' || tar !== 'bsdtar' || process.env.EDUCOURSE_ARCHIVE_TOOL) throw failure;
+        tar = 'tar';
+        return list();
+      });
       const entries = stdout.split(/\r?\n/).filter((name) => /\.(?:txt|docx?|pdf)$/i.test(name) && !name.startsWith('-') && !/[\x00-\x1f]/.test(name));
       if (!entries.length || entries.length > 30) throw new Error('RAR 中须有 1–30 份文本、文档或 PDF');
       const zip = new JSZip();
       let total = 0;
       for (const [index, name] of entries.entries()) {
-        const entry = await run('tar', ['-xOf', input, '--', name], {
+        const entry = await run(tar, ['-xOf', input, '--', name], {
           windowsHide: true, timeout: 15_000, maxBuffer: maxBytes - total, encoding: 'buffer'
         });
         total += entry.stdout.length;

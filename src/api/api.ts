@@ -30,7 +30,7 @@ export const api = {
     overview: (cid: string) => get<any>(`${c(cid)}/overview`)
   },
   notifications: {
-    list: (cid: string, query?: Q) => get<{ items: Notification[]; total: number }>(`${c(cid)}/notifications`, query),
+    list: (cid: string, query?: Q) => get<{ items: Notification[]; total: number; unreadCount: number }>(`${c(cid)}/notifications`, query),
     read: (cid: string, nid: string) => post<Notification>(`${c(cid)}/notifications/${nid}/read`)
   },
   graphs: {

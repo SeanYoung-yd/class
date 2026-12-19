@@ -79,7 +79,7 @@ export const analyticsRoutes: Route[] = [
     if (!name) throw new MockError(422, 'VALIDATION_FAILED', '维度名称不能为空');
     const whitelist = ['video_completion','homework_avg','quiz_avg','attendance_rate','dedup_rate'];
     const whitelistLabels = ['视频完成率','作业平均分','测验平均分','考勤到课率','作业相似度'];
-    if (!whitelist.includes(expression)) throw new MockError(422, 'VALIDATION_FAILED', `统计口径必须为以下选项之一：${whitelistLabels.join('、')}`);
+    if (!whitelist.includes(expression)) throw new MockError(422, 'VALIDATION_FAILED', `请选择以下指标之一：${whitelistLabels.join('、')}`);
     const d = { id: `DIM-${Date.now().toString(36)}`, courseId: cid, name, expression, enabled: true, value: ['78.5%','81.2','76.8','93.1%','12.4%'][whitelist.indexOf(expression)] };
     createItem('dimensions', d, { actor: ctx.session?.userId ?? 'unknown', action: '新增自定义维度', detail: name });
     return ok(d);

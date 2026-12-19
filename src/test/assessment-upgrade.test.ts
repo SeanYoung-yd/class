@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SessionUser } from '@/types/domain';
-import { getDb, resetAll } from '@/mock/db';
+import { getDb, patchItem, resetAll } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 
 const cid = 'COURSE-CSI-001';
@@ -79,6 +79,14 @@ describe('全文比对', () => {
     expect((await call('POST', '/dedup/detect', { title: '短文', content: '少量文字' })).error.status).toBe(422);
     const first = await call('POST', '/dedup/detect', { title: '野外记录', content, library: 'SELF' });
     expect(first.data.report.hits).toHaveLength(0);
+    patchItem('dedupReports', first.data.report.id, { characterCount: undefined });
+    const old = await call('GET', `/assignments/${first.data.assignment.id}/dedup`);
+    const added = await call('POST', '/dedup/detect', { title: '另一份野外记录', content, studentId: 'STU-02', library: 'SELF' });
+    expect(added.data.report.overallRate).toBe(100);
+    expect((await call('GET', `/assignments/${first.data.assignment.id}/dedup`)).data.report).toEqual(old.data.report);
+    expect(old.data.report.characterCount).toBe(content.length);
+    const pair = await call('POST', '/dedup/compare', { leftId: first.data.assignment.id, rightId: added.data.assignment.id });
+    expect(pair.data.overallRate).toBe(100);
     const source = await call('POST', '/dedup/sources', { title: '野外数据报告', text: content, sourceType: '期刊' });
     expect(source.error).toBeUndefined();
     const second = await call('POST', '/dedup/recheck', { assignmentId: first.data.assignment.id, library: 'NON_BOOK' });
@@ -87,7 +95,8 @@ describe('全文比对', () => {
     expect(second.data.report.hits[0].sourceTitle).toBe('野外数据报告');
     expect(second.data.report.hits[0].sourceType).toBe('期刊');
     const unrelated = await call('POST', '/dedup/recheck', { assignmentId: first.data.assignment.id, library: 'SELF' });
-    expect(unrelated.data.report.overallRate).toBe(0);
+    expect(unrelated.data.report.overallRate).toBe(100);
+    expect(unrelated.data.report.hits.every((hit: { sourceId: string }) => hit.sourceId === added.data.assignment.id)).toBe(true);
   });
 });
 

@@ -19,7 +19,8 @@ export function studentTrend(db: DB, sid: string): { label: string; value: numbe
 
 export function computeCompletion(db: DB, cid: string, sid: string): { rate: number; done: number; total: number } {
   const mandatory = db.taskPoints.filter((t) => t.courseId === cid && !t.elective);
-  const done = mandatory.filter((tp) => db.progress.some((p) => p.studentId === sid && p.taskPointId === tp.id && p.status === 'completed')).length;
+  const completed = new Set(db.progress.filter((p) => p.courseId === cid && p.studentId === sid && p.status === 'completed').map((p) => p.taskPointId));
+  const done = mandatory.filter((tp) => completed.has(tp.id)).length;
   return { rate: Math.round((done / Math.max(1, mandatory.length)) * 1000) / 10, done, total: mandatory.length };
 }
 

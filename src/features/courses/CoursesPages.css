@@ -104,13 +104,6 @@
   margin-top: .9rem;
 }
 
-.course-home-status {
-  padding: .1rem .6rem;
-  border: 1px solid #5b79a2;
-  border-radius: 999px;
-  color: #eff6ff;
-}
-
 .course-home-graph {
   min-width: 0;
   padding: 1.1rem;
@@ -121,6 +114,7 @@
 
 .course-home-graph h2 { color: #fff; font-size: 1rem; }
 .course-home-graph p { margin: .4rem 0 .85rem; color: #c7d8ed; }
+.course-home-graph-card p { color: var(--color-secondary); }
 .course-home-description { padding: .7rem 1rem; }
 .course-home-description summary { cursor: pointer; font-weight: 650; }
 .course-home-description p { max-width: 74ch; margin-top: .55rem; color: var(--color-secondary); line-height: 1.8; }
