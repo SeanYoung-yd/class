@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
 import { useSession } from '@/app/session';
-import { PageHeader, Card, Loading, StateView, DemoBadge, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, Toggle, ConfirmDialog, cx, useToast } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, ConfirmDialog, cx, useToast } from '@/components/ui';
 import { GraphCanvas, GraphListTable, FORMS } from '@/renderers/GraphCanvas';
 import { taskPointTypeLabel, graphFormLabel } from '@/data/labels';
 import { useAsyncAction, useCid, go } from '../common';
 import { beautifyFeedback } from './beautify';
 import type { GraphForm, GraphNode, GraphEdge, Graph, Chapter, KnowledgePoint } from '@/types/domain';
+import '../media/courseContent.css';
 
 const CATEGORY_COLORS: Record<string, string> = { 事实性: '#1668DC', 概念性: '#389E0D', 程序性: '#D46B08', 元认知: '#722ED1' };
 const PRESET_TAGS = ['重点', '难点', '考点'];
@@ -32,19 +33,30 @@ export function GraphListPage() {
     if (r) { setModal(null); q.refetch(); setNotice((r as any).notice ?? '创建成功'); go(`/c/${cid}/design/graph/${(r as any).graph.id}`); }
   }
   return <div>
-    <PageHeader eyebrow="课程设计 · 知识图谱" title="知识图谱" sub="8 种形态共用一套图数据；支持 AI 生成、导入、章节转化；节点可生成任务点并反查来源。" actions={isStudent || isShell ? <span className="tag">只读</span> : <><button className="btn" onClick={() => setModal('import')}>导入</button><button className="btn" onClick={() => setModal('chapters')}>从章节生成图谱</button><button className="btn btn-primary" onClick={() => setModal('ai')}>新建 AI 图谱</button></>} />
+    <PageHeader eyebrow="课程设计" title="知识图谱" sub="从图谱浏览课程结构，或按名称、标签和分类查找知识点。" actions={isStudent || isShell ? <span className="tag">只读</span> : <><button className="btn" onClick={() => setModal('import')}>导入</button><button className="btn" onClick={() => setModal('chapters')}>从章节生成图谱</button><button className="btn btn-primary" onClick={() => setModal('ai')}>新建 AI 图谱</button></>} />
     {notice && <div className="notice success" style={{ marginBottom: 12 }}>{notice}</div>}
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" /> : <div className="grid grid-2" style={{ marginBottom: q.data?.length ? 16 : undefined }}>{q.data?.map((g: any) => <article key={g.id} className="card card-pad">
-      <div className="between"><span className="tag blue">{g.source === 'ai' ? 'AI 生成' : g.source === 'import' ? '导入' : g.source === 'chapters' ? '章节转化' : '同步'}</span><span className="caption">{g.updatedAt?.slice(0, 10)}</span></div>
-      <h2 style={{ marginTop: 8 }}>{g.name}</h2>
-      <div className="mono caption" style={{ marginTop: 2 }}>{g.id}</div>
-      <div className="grid grid-4" style={{ marginTop: 12, gap: 8 }}>
-        <div><div className="caption">节点</div><b>{g.nodeCount}</b></div><div><div className="caption">关系</div><b>{g.edgeCount}</b></div><div><div className="caption">层级</div><b>{g.maxLevel}</b></div><div><div className="caption">形态</div><b>{graphFormLabel(g.form)}</b></div>
-      </div>
-      <div className="btn-row" style={{ marginTop: 14 }}><Link className="btn btn-primary" to={`/c/${cid}/design/graph/${g.id}`}>打开图谱</Link><Link className="btn" to={`/c/${cid}/design/graph/${g.id}/problem`}>问题图谱</Link></div>
-      {g.aiGenerated && <div className="row" style={{ marginTop: 8 }}><AiBadge source="cached" /><ReviewBadge status={g.reviewStatus ?? 'pending'} /></div>}
-    </article>)}</div>}
+    {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" /> : !!q.data?.length && <div className="stack graph-catalog">
+      {q.data.map((g) => <article key={g.id} className="card graph-summary">
+        <div className="graph-summary-content">
+          <h2>{g.name}</h2>
+          <div className="row graph-summary-meta">
+            {g.aiGenerated && <AiBadge source="cached" />}
+            {(!g.aiGenerated || g.source !== 'ai') && <span className="tag blue">{g.source === 'ai' ? 'AI 生成' : g.source === 'import' ? '导入' : g.source === 'chapters' ? '章节转化' : '同步'}</span>}
+            {g.aiGenerated && <ReviewBadge status={g.reviewStatus ?? 'pending'} />}
+            <span className="caption mono">{g.id}</span>
+            {g.updatedAt && <time className="caption" dateTime={g.updatedAt}>{g.updatedAt.slice(0, 10)}</time>}
+          </div>
+          <div className="btn-row graph-summary-actions"><Link className="btn btn-primary" to={`/c/${cid}/design/graph/${g.id}`}>打开图谱</Link><Link className="btn" to={`/c/${cid}/design/graph/${g.id}/problem`}>问题图谱</Link></div>
+        </div>
+        <dl className="graph-summary-metrics">
+          <div><dt>节点</dt><dd>{g.nodeCount}</dd></div>
+          <div><dt>关系</dt><dd>{g.edgeCount}</dd></div>
+          <div><dt>层级</dt><dd>{g.maxLevel}</dd></div>
+          <div><dt>形态</dt><dd>{graphFormLabel(g.form)}</dd></div>
+        </dl>
+      </article>)}
+    </div>}
     <KnowledgeSearch cid={cid} isStudent={isStudent} />
     <Modal open={modal === 'ai'} title="AI 生成知识图谱" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('ai')} disabled={busy}>{busy ? '生成中…' : '生成图谱'}</button></>}>
       <div className="stack"><InfoNote>生成内容带“AI 生成/待审核”标识，审核前不发布到学生端。</InfoNote>{chapterOptions}<Field label="图谱名称"><input className="input" value="AI 生成知识图谱" readOnly /></Field></div>
@@ -126,18 +138,21 @@ export function GraphEditPage() {
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     {syncResult?.notice && <div className="notice success" style={{ marginBottom: 12 }}>{syncResult.notice}</div>}
     {blockedRefs.length > 0 && <div className="notice danger" style={{ marginBottom: 12 }}><b>节点被任务点引用，已阻止删除：</b>{blockedRefs.map((r) => r.taskPointId).join('、')}。请先在该任务点解除来源引用，或保留节点。<div className="btn-row" style={{ marginTop: 6 }}>{blockedRefs.slice(0, 3).map((r) => <Link key={r.taskPointId} className="btn btn-sm" to={`/c/${cid}/design/competency/taskpoints/${r.taskPointId}`}>{r.taskPointId}</Link>)}<button className="btn btn-sm" onClick={() => setBlockedRefs([])}>知道了</button></div></div>}
-    <div className="grid" style={{ gridTemplateColumns: editing ? 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))' : 'minmax(0,1fr)', alignItems: 'start' }}>
+    <div className={cx('grid graph-workspace', editing && 'graph-workspace-editing')}>
       <div className="stack">
-        <Card title="8 种形态" meta="切换不请求新数据、不复制节点；刷新保留最后形态" bodyClass="card-body">
-          <div className="row" role="group" aria-label="图谱形态切换">
-            <label className="check"><input type="checkbox" checked={colorCategory} onChange={(e) => setColorCategory(e.target.checked)} />按分类着色</label>{FORMS.map((f) => <button key={f.key} className={cx('btn btn-sm', form === f.key && 'btn-primary')} onClick={() => { setForm(f.key); setDirty(true); }} title={f.note}>{f.name}</button>)}
+        <Card title={showList ? '节点列表（无障碍替代）' : `${FORMS.find((f) => f.key === form)?.name}视图`} meta={`节点 ${nodes.length} · 关系 ${edges.length}`} className="graph-view-card">
+          <div className="graph-view-toolbar">
+            <div className="btn-row" role="group" aria-label="图谱形态切换">
+              {FORMS.map((f) => <button key={f.key} type="button" className={cx('btn btn-sm', form === f.key && 'btn-primary')} aria-pressed={form === f.key} onClick={() => { setForm(f.key); setDirty(true); }} title={f.note}>{f.name}</button>)}
+            </div>
+            <label className="check"><input type="checkbox" checked={colorCategory} onChange={(e) => setColorCategory(e.target.checked)} />按分类着色</label>
+            <p className="caption">{FORMS.find((f) => f.key === form)?.note}{!showList && (isStudent ? ' · 拖拽平移 · 点击节点查看' : ' · 拖拽平移 · 点击选择节点')}</p>
           </div>
-          <div className="caption" style={{ marginTop: 6 }}>{FORMS.find((f) => f.key === form)?.note}（当前节点/关系数不变）</div>
+          {showList ? <GraphListTable nodes={nodes} onSelect={(id) => { setSelected(id); setShowList(false); }} /> : <>
+            <GraphCanvas nodes={displayNodes} edges={edges} form={form} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} height={560} />
+            <div className="row graph-legend"><span className="caption">图例</span><span className="tag blue">根节点</span><span className="tag">章节/节</span><span className="tag gray">知识点</span><span className="tag gold">跨链关系</span>{colorCategory && Object.entries(CATEGORY_COLORS).map(([category, color]) => <span className="tag" key={category} style={{ color, borderColor: color }}>{category}</span>)}</div>
+          </>}
         </Card>
-        {showList ? <Card title="节点列表（无障碍替代）"><GraphListTable nodes={nodes} onSelect={(id) => { setSelected(id); setShowList(false); }} /></Card> : <Card title={`${FORMS.find((f) => f.key === form)?.name}视图`} meta={`节点 ${nodes.length} · 关系 ${edges.length}`} bodyClass="card-body" actions={<span className="caption">{isStudent ? '拖拽画布平移 · 点击节点查看' : '拖拽画布平移 · 点击节点编辑'}</span>}>
-          <GraphCanvas nodes={displayNodes} edges={edges} form={form} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} height={560} />
-          <div className="row" style={{ marginTop: 8 }}><span className="caption">图例：</span><span className="tag blue">根节点</span><span className="tag">章节/节</span><span className="tag gray">知识点</span><span className="tag gold">跨链关系</span>{colorCategory && Object.entries(CATEGORY_COLORS).map(([category, color]) => <span className="tag" key={category} style={{ color, borderColor: color }}>{category}</span>)}</div>
-        </Card>}
         {!isStudent && <Card title="AI 美化" meta="仅识别配色/节点样式/强调核心三类；不修改节点与关系数量">
           <div className="row"><input className="input" style={{ flex: 1, minWidth: 220 }} value={beautify} onChange={(e) => setBeautify(e.target.value)} aria-label="美化指令" /><button className="btn" disabled={busy} onClick={async () => { const r = await run(async () => { const res = await api.graphs.beautify(cid, gid, beautify); if (res.applied) { setNodes(res.graph.nodes); setVersion(res.graph.version); setDirty(true); } return res; }); if (r) { const fb = beautifyFeedback(r); toast.push(fb.type, fb.text); } }}>应用美化</button></div>
           <div className="row" style={{ marginTop: 8 }}><span className="caption">快捷：</span>{['使用警务蓝配色，突出核心节点','暖色配色，弱化知识点','仅强调核心节点'].map((s) => <button key={s} className="btn btn-sm" onClick={() => setBeautify(s)}>{s.slice(0, 10)}…</button>)}</div>

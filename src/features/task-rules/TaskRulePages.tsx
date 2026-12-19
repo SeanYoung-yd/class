@@ -65,7 +65,7 @@ export function GroupRulePage() {
   return <div>
     <PageHeader eyebrow="任务与闯关 · 门禁组规则" title={group.name} id={gid} sub="门禁条件：完成率 0–1、平均分 0–100；边界含等号；空分母默认解锁。" actions={<Link className="btn" to={`/c/${cid}/design/tasks`}>返回任务与闯关</Link>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px' }}>
+    <div className="workspace-split">
       <Card title="门禁条件">
         <div className="grid grid-2">
           <Field label="要求完成率（0–1）" hint=">= 即解锁"><input className="input" type="number" step="0.05" min={0} max={1} value={rate} onChange={(e) => setRate(Number(e.target.value))} /></Field>

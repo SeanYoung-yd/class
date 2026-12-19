@@ -34,7 +34,7 @@ export function DashboardPage() {
       <StatCard label="学生数" value={d.studentCount} unit="人" note={`课程共 ${d.taskPointCount} 个任务点`} />
       <StatCard label="预警名单" value={d.warningCount} unit="人" note={`阈值 < ${d.threshold}（可配）`} />
     </div>
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
+    <div className="workspace-split workspace-split-wide">
       <div className="stack">
         <Card title="成绩分布" meta="单位：人" actions={<button className="btn btn-sm" onClick={() => setChartTable((v) => !v)}>{chartTable ? '图表' : '数据表'}</button>}>
           {chartTable ? <DataTable rows={d.distribution} rowKey={(r: any) => r.band} columns={[{ key: 'band', title: '分数段' }, { key: 'count', title: '人数', align: 'right' }]} /> : <MiniBars data={d.distribution.map((x: any) => ({ label: x.band, value: x.count, max: Math.max(1, d.studentCount) }))} />}
@@ -68,7 +68,7 @@ export function StudentProfilePage() {
   return <div>
     <PageHeader eyebrow="学习分析 · 学生档案" title={`${d.student.name} 的学习档案`} id={sid} sub={`${d.student.studentNo} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 分层 ${d.tier.label}`} actions={<Link className="btn" to={`/c/${cid}/analytics/dashboard`}>返回看板</Link>} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="任务完成率" value={d.completionRate} unit="%" /><StatCard label="分层" value={d.tier.label} note={`本档 ${d.tier.taskSet.length} 个任务点`} /><StatCard label="预警" value={d.warnings.length} unit="条" note={d.warnings[0]?.weakPoint ?? '无'} /></div>
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <div className="stack">
         <Card title="成绩记录趋势" meta={`共 ${d.scores.length} 条成绩记录`}>{d.trend.length ? <><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></> : <StateView kind="empty" title="暂无成绩记录" />}<div className="caption" style={{ marginTop: 6 }}>趋势点与成绩明细条数一致。</div></Card>
         <Card title="任务完成与作答记录" meta={`${d.progress.length} 条记录`}><DataTable rows={d.progress.slice(0, 15)} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'name', title: '名称', render: (r: any) => r.taskPoint?.name ?? '—' }, { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status === 'completed' ? '已完成' : '进行中'} /> }, { key: 'score', title: '得分', align: 'right', render: (r: any) => r.score ?? '—' }]} /><div className="caption" style={{ marginTop: 6 }}>与看板同源；复算一致。</div></Card>
@@ -102,7 +102,7 @@ export function ImportPage() {
   return <div>
     <PageHeader eyebrow="学习分析 · 自定义维度与导入" title="自定义维度 / 成绩导入" sub="白名单表达式参与统计；CSV 模板列校验；行级错误可定位；全量事务，失败不部分写入。" actions={<button className="btn" onClick={downloadTemplate}>下载模板</button>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px', alignItems: 'start' }}>
+    <div className="workspace-split workspace-split-wide">
       <div className="stack">
         <Card title="新增自定义维度" meta="选择统计口径表达式；仅支持可选项">
           <div className="grid grid-2"><Field label="维度名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="表达式"><select className="select" value={dimensionExpressionLabel(expr)} onChange={(e) => setExpr(keyOfLabel(DIMENSION_EXPRESSION_LABEL, e.target.value, 'attendance_rate'))}>{Object.keys(DIMENSION_EXPRESSION_LABEL).map((key) => <option key={key} value={DIMENSION_EXPRESSION_LABEL[key]}>{DIMENSION_EXPRESSION_LABEL[key]}</option>)}</select></Field></div>

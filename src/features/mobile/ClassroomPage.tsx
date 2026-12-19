@@ -8,6 +8,7 @@ import { Card, Field, Loading, PageHeader, StateView, StatusTag } from '@/compon
 import { useAsyncAction, useCid } from '../common';
 import type { ClassroomActivity, ClassroomMessage, ClassroomResponse } from '@/types/domain';
 import { LiveClassroom } from './LiveClassroom';
+import '../media/courseContent.css';
 
 const activityLabels = {
   resource: '资料推送', checkin: '签到', question: '问答', rapid: '抢答', vote: '投票'
@@ -50,7 +51,7 @@ export function ClassroomPage() {
   }
 
   return <>
-    <PageHeader title="课堂活动" actions={<>
+    <PageHeader eyebrow="教学运行" title="课堂活动" actions={<>
       {result && <button type="button" className="btn btn-primary" onClick={() => {
         liveSection.current?.scrollIntoView({ block: 'start' });
         liveSection.current?.focus({ preventScroll: true });
@@ -59,8 +60,9 @@ export function ClassroomPage() {
       <Link className="btn" to={`/c/${cid}/notifications`}>通知中心</Link>
       <Link className="btn" to={teacher ? `/c/${cid}/assessment/exams/EXAM-001/monitor` : `/c/${cid}/student/exams`}>{teacher ? '发布考试' : '参加考试'}</Link>
     </>} />
-    {classroom.isLoading ? <Loading /> : !result ? <StateView kind="error" /> : <div className="grid grid-2 classroom-layout">
-      <div className="stack">
+    {classroom.isLoading ? <Loading /> : !result ? <StateView kind="error" /> : <div className="grid classroom-layout">
+      <section className="classroom-live" ref={liveSection} tabIndex={-1} aria-label="课程直播"><LiveClassroom cid={cid} teacher={teacher} /></section>
+      <div className="stack classroom-activities">
         {teacher && <Card title="发起活动">
           <form className="stack" onSubmit={publish}>
             <Field label="活动类型"><select className="select" value={activityLabels[kind]} onChange={(event) => {
@@ -104,9 +106,7 @@ export function ClassroomPage() {
           </Card>;
         })}
       </div>
-      <div className="stack">
-      <section ref={liveSection} tabIndex={-1} aria-label="课程直播"><LiveClassroom cid={cid} teacher={teacher} /></section>
-      <Card title="课程交流群" meta={httpMode === 'http' ? '同一平台内的师生可收发消息' : '同一浏览器的教师与学生窗口可同步消息'}>
+      <Card className="classroom-chat" title="课程交流群" meta={httpMode === 'http' ? undefined : '同一浏览器的教师与学生窗口可同步消息'}>
         <div className="classroom-messages stack" aria-live="polite">
           {result.messages.length === 0 && <p className="caption">暂无消息</p>}
           {result.messages.map((entry) => <div key={entry.id} className="classroom-message">
@@ -121,7 +121,7 @@ export function ClassroomPage() {
           <Field label="消息"><textarea className="textarea" maxLength={2000} value={message} onChange={(event) => setMessage(event.target.value)} /></Field>
           <button className="btn btn-primary" disabled={busy || !message.trim()}>发送</button>
         </form>
-      </Card></div>
+      </Card>
     </div>}
   </>;
 }

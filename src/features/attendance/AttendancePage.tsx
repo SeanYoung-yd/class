@@ -87,20 +87,27 @@ export function AttendancePage() {
     if (r) recordsQ.refetch();
   }
   return <div>
-    <PageHeader eyebrow="教学运行 · 课堂与考勤" title="课堂与考勤" sub="进入课程时记录考勤。授权后可以预览，确认后拍摄并保存。" />
+    <PageHeader eyebrow="教学运行" title="课堂与考勤" sub="登记课程考勤，查看记录和采集设置。" />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    <div className="grid grid-4" style={{ marginBottom: 14 }}>
-      <StatCard label="考勤记录" value={recordsQ.data?.total ?? 0} unit="条" accent />
-      <StatCard label="定时策略" value={Math.round(policy.intervalSec / 60)} unit="分钟" note="按时段记录" />
-      <StatCard label="随机范围" value={`${policy.randomRange?.[0] ?? 300}–${policy.randomRange?.[1] ?? 900}`} unit="秒" />
-      <StatCard label="失败策略" value={policy.failurePolicy === 'block' ? '不允许继续' : '记录后继续'} />
+    <div className="stack" style={{ marginBottom: 'var(--space-2)' }}>
+      <Card title="课程考勤" actions={<button ref={enterButton} className="btn btn-primary" disabled={busy} onClick={enterCourse}>进入课程</button>}>
+        <div className="stack">
+          <p className="muted">进入课程时登记考勤。摄像头授权后可先预览，点击确认后才拍摄并保存。</p>
+          <div className="row" role="group" aria-label="视频考勤记录">
+            {SCENES.slice(1).map((sceneName) => <button key={sceneName} className="btn" disabled={busy} onClick={() => capture(sceneName)}>{sceneName}</button>)}
+          </div>
+          <p className="caption">考勤照片仅用于本课程，保存在课程服务中。</p>
+        </div>
+      </Card>
+      <div className="grid grid-4">
+        <StatCard label="考勤记录" value={recordsQ.data?.total ?? 0} unit="条" accent />
+        <StatCard label="定时策略" value={Math.round(policy.intervalSec / 60)} unit="分钟" note="按时段记录" />
+        <StatCard label="随机范围" value={`${policy.randomRange?.[0] ?? 300}–${policy.randomRange?.[1] ?? 900}`} unit="秒" />
+        <StatCard label="失败策略" value={policy.failurePolicy === 'block' ? '不允许继续' : '记录后继续'} />
+      </div>
     </div>
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <div className="stack">
-        <Card title="课程考勤">
-          <div className="row"><button ref={enterButton} className="btn btn-primary" disabled={busy} onClick={enterCourse}>进入课程</button>{SCENES.slice(1).map((s) => <button key={s} className="btn" disabled={busy} onClick={() => capture(s)}>{s}</button>)}</div>
-          <div className="notice" style={{ marginTop: 10 }}>摄像头抓拍仅用于本课程考勤，图片保存在本地，不上传外部服务。</div>
-        </Card>
         <Card title="考勤记录" meta={`${recordsQ.data?.total ?? 0} 条 · 学生仅看本人`}>
           <FilterBar>
             {!isStudent && <Field label="学生"><select className="select" value={studentId} onChange={(e) => setStudentId(e.target.value)}><option value="">全部学生</option>{roster.data?.roster.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select></Field>}

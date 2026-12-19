@@ -28,12 +28,12 @@ export function StudentTasksPage() {
   return <div>
     <PageHeader eyebrow="我的学习 · 任务" title="我的任务" sub={`${d.student.name} · ${d.tierLabel} · 本档可见 ${visible.length} 个任务点`} actions={<><Link className="btn" to={`/c/${cid}/student/grades`}>我的成绩</Link><Link className="btn" to={`/c/${cid}/student/practice`}>实践入口</Link></>} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
-      <StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent />
-      <StatCard label="必做任务完成" value={`${completed}/${mandatory}`} />
-      <StatCard label="学习进度" value={mandatory ? Math.round(completed / mandatory * 100) : 0} unit="%" />
+      <StatCard label="学习进度" value={mandatory ? Math.round(completed / mandatory * 100) : 0} unit="%" accent />
+      <StatCard label="已完成必做任务" value={`${completed}/${mandatory}`} />
+      <StatCard label="综合成绩" value={d.student.overallScore} unit="分" />
       <StatCard label="分层" value={d.tierLabel} note={`本档 ${tierTasks.length} 个任务点`} />
     </div>
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <div className="stack">
         <Card title={`本档分层任务 · ${d.tierLabel}`}>
           <div className="stack" style={{ gap: 6 }}>{tierTasks.map((tp: any) => <div key={tp.id} className="between" style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '8px 10px' }}>
@@ -88,7 +88,7 @@ export function StudentGradesPage() {
   return <div>
     <PageHeader eyebrow="我的学习 · 成绩" title="我的成绩" sub={`${d.student.name} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 仅显示本人数据`} actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>返回任务</Link>} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="完成率" value={d.completionRate} unit="%" /><StatCard label="分层" value={d.tier.label} note={`本档 ${d.tier.taskSet.length} 个任务点`} /><StatCard label="预警" value={d.warnings.length ? '有' : '无'} note={d.warnings[0]?.weakPoint ?? '无'} /></div>
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <div className="stack">
         <Card title="成绩记录趋势" meta={`共 ${d.scores.length} 条成绩记录`}>{d.trend.length ? <><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></> : <StateView kind="empty" title="暂无成绩记录" description="完成一次评分后这里会显示趋势。" />}<div className="caption" style={{ marginTop: 8 }}>趋势点与下方明细条数一致，均由同一份成绩记录生成。</div></Card>
         <Card title="成绩明细" meta={`${d.scores.length} 条`}>{d.scores.length ? <DataTable rows={d.scores} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'score', title: '得分', kind: 'number' }, { key: 'maxScore', title: '满分', kind: 'number' }, { key: 'gradedAt', title: '评分时间', render: (r: any) => fmtDate(r.gradedAt) }]} /> : <StateView kind="empty" title="暂无明细" description="完成课程任务后生成成绩记录。" />}</Card>

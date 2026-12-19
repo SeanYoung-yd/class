@@ -127,7 +127,7 @@ export function DemoSettingsPage() {
   }
   return <div>
     <PageHeader eyebrow="平台设置" title="平台设置" sub="课程数据、AI 与考勤模式、数据重置；重置仅教师可见。" />
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <div className="stack">
         <Card title="能力模式">
           <div className="grid grid-2">

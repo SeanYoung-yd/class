@@ -73,7 +73,7 @@ export function PapersPage() {
   const plan = result?.plan;
   return <div>
     <PageHeader eyebrow="考核评价 · 组卷与阅卷" title="组卷与试卷" sub="设定套间重复率，生成三套试卷并查看两两题目差异。" actions={<Link className="btn" to={`/c/${cid}/assessment/exams/EXAM-001/monitor`}>考试监控</Link>} />
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <div className="stack">
         <Card title="组卷参数" meta="重复率为 1%–80% 的整数；题量由系统自动推导">
           <div className="grid grid-3">
@@ -152,7 +152,7 @@ export function ExamMonitorPage() {
   return <div>
     <PageHeader eyebrow="考核评价 · 考试监控" title={d.name} id={eid} sub={`${fmtDate(d.startAt)} — ${fmtDate(d.endAt)} · ${d.durationMin} 分钟 · IP 白名单 + 考试码 + 切屏与抓拍事件`} actions={<button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.assessment.addEvent(cid, eid, { type: '切屏', detail: '教师手动记录切屏事件', simulate: true }), '已记录切屏事件'); if (r) q.refetch(); }}>记录切屏事件</button>} />
     {startMsg && <div className={cx('notice', startMsg.ok ? 'success' : 'danger')} style={{ marginBottom: 12 }}>{startMsg.ok ? 'IP 与考试码校验通过，允许开考。' : `开考被拦截：${startMsg.message}`}</div>}
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <div className="stack">
         <Card title="事件时间线" meta={`${d.events?.length ?? 0} 条 · 抓拍/切屏/人脸/开考`}>
           <div className="timeline">{d.events?.map((ev: any) => <div className="timeline-item" key={ev.id}><div className="t-head"><span>{businessValueLabel(ev.type, '考试事件')}</span><span className="caption">{fmtDate(ev.at)}</span></div><div className="t-body">{ev.studentId} · {ev.detail} · 来源 {sourceLabel(ev.source)}</div></div>)}</div>
@@ -239,7 +239,7 @@ export function GradingSheetPage() {
   return <div>
     <PageHeader eyebrow="考核评价 · 单份阅卷" title={`${d.studentName} 的答卷`} id={sheetId} sub={`${d.status} · ${d.annotations.length} 条批注 · 题级得分 · 归一化坐标`} actions={<Link className="btn" to={`/c/${cid}/assessment/grading`}>返回阅卷列表</Link>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 400px', alignItems: 'start' }}>
+    <div className="workspace-split workspace-split-wide">
       <div className="stack">
         <Card title="按题评分与批注" meta="真实题号/题干/学生答案；每题 0–10 分，整卷自动复算">
           <div className="row" style={{ gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>{questions.map((it: any, i: number) => <button key={it.questionId} className={cx('btn btn-sm', selectedQid === it.questionId && 'btn-primary')} onClick={() => setSelectedQid(it.questionId)}>第 {i + 1} 题</button>)}</div>
@@ -339,7 +339,7 @@ export function PeerPage() {
   return <div>
     <PageHeader eyebrow="考核评价 · 互评" title="生生互评与权重" sub={`最终成绩 = 教师评分×${w.teacherWeight}% + 学生互评均分×${w.studentWeight}% + 参与率×${w.participationWeight}%；三项权重合计须为 100%，否则不可保存。`} />
     {isStudent && <div className="grid grid-2" style={{ marginBottom: 16 }}>{listQ.data?.reviewsToDo?.map((item) => <PeerReviewCard key={item.id} cid={cid} item={item} />)}</div>}
-    <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
+    <div className="workspace-split">
       <Card title="互评任务与结果" meta="参与率=已提交/应评；结果可追溯">
         <DataTable rows={listQ.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
           { key: 'studentName', title: '学生' }, { key: 'teacherScore', title: '教师评分', align: 'right' },

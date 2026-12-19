@@ -83,7 +83,7 @@ export function PracticeScenePage() {
     <PageHeader eyebrow="教学运行 · AI 实践空间" title={d.topic} id={sid} sub={`${d.template} · 三维场景 · 6 组情境 · 语音不可用时自动转文字`} actions={<><AiBadge source="cached" /><ReviewBadge status="pending" /><Link className="btn" to={`/c/${cid}/teaching/practice`}>返回列表</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <Tabs value={tab} onChange={setTab} items={[{ key: 'roam', label: '场景漫游' }, { key: 'dialog', label: '角色对话', count: groupCount }, { key: 'score', label: '四维评分' }, { key: 'layout', label: '可视化布展', count: layout.length }, { key: 'interactive', label: '互动任务', count: d.interactive.length }]} />
-    {tab === 'roam' && <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px' }}>
+    {tab === 'roam' && <div className="workspace-split">
       <Card title="第一人称三维漫游" meta="WASD/方向键移动，拖拽转向；接近智能体后可对话">
         <PracticeScene height={440} onNearChange={setNear} onPosition={setPosition} />
         <div className="row" style={{ marginTop: 10 }}>
@@ -93,7 +93,7 @@ export function PracticeScenePage() {
       </Card>
       <div className="stack"><Card title="场景信息"><div className="rp-stat"><span>状态</span><b>{d.status === 'completed' ? '已完成' : '进行中'}</b></div><div className="rp-stat"><span>位置</span><b className="mono">{Math.round(position.x)}, {Math.round(position.z)}</b></div><div className="rp-stat"><span>朝向</span><b>{Math.round((position.heading * 180 / Math.PI + 360) % 360)}°</b></div><div className="rp-stat"><span>情境组</span><b>{groupCount}/6</b></div><div className="rp-stat"><span>布展项</span><b>{layout.length}/60</b></div></Card><Card title="降级提示"><InfoNote tone="warn">WebGL 不可用时场景区显示说明，对话、评分与布展仍可使用；语音识别不可用时自动转文字。</InfoNote></Card></div>
     </div>}
-    {tab === 'dialog' && <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px' }}>
+    {tab === 'dialog' && <div className="workspace-split">
       <Card title="角色对话" meta={`6 组情境 · 已覆盖 ${groupCount}/6 · 自由输入按关键词匹配下一组`}>
         <div className="row" style={{ gap: 6, marginBottom: 10 }}>{GROUP_NAMES.map((g) => <span key={g} className={cx('tag', coveredGroups.has(g) ? 'green' : 'gray')}>{coveredGroups.has(g) ? '✓ ' : ''}{g}</span>)}</div>
         <div className="stack" style={{ gap: 8, maxHeight: 360, overflowY: 'auto' }}>{d.dialogTurns.length === 0 && <StateView kind="empty" title="尚未开始" description="发送第一条消息推进情境。" />}{d.dialogTurns.map((t: any) => <div key={t.turnNo} style={{ display: 'flex', justifyContent: t.role === 'student' ? 'flex-end' : 'flex-start' }}><div style={{ maxWidth: '78%', background: t.role === 'student' ? 'var(--color-primary-soft)' : '#F5F7FA', border: '1px solid var(--color-border)', borderRadius: 8, padding: '8px 10px' }}><div className="caption">{t.role === 'agent' ? '智能体' : '我'} · {t.contextTag} · {t.mode === 'voice' ? '语音转文字' : '文字'}</div><div>{t.content}</div></div></div>)}</div>
@@ -102,11 +102,11 @@ export function PracticeScenePage() {
       </Card>
       <div className="stack"><Card title="结束评分"><button className="btn btn-primary" style={{ width: '100%' }} disabled={busy} onClick={finish}>{busy ? '评分中…' : '结束并生成四维评分'}</button><div className="caption" style={{ marginTop: 8 }}>需覆盖全部 6 组情境；四维各 25：程序规范/证据意识/处置决策/沟通表达。</div>{finishNotice && <div className="notice warn" style={{ marginTop: 8 }}>{finishNotice}</div>}</Card><Card title="语音状态"><div className="caption">浏览器不支持语音时，自动转文字并提示；不记录无关音频。</div></Card></div>
     </div>}
-    {tab === 'score' && <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px' }}>
+    {tab === 'score' && <div className="workspace-split">
       <Card title="四维评分" meta="规则评分 · AI 生成内容 · 待教师确认">{score ? <div><div className="grid grid-2" style={{ gap: 8, marginBottom: 12 }}><StatCard label="总分" value={score.total} unit="/100" accent /><StatCard label="最低维度" value={[...(score.rubric ?? [])].sort((a: any, b: any) => a.score - b.score)[0]?.dimension ?? '—'} /></div>{score.rubric?.map((r: any) => <div className="rubric-row" key={r.dimension}><b>{r.dimension}</b><div><Progress value={(r.score / 25) * 100} /><div className="caption">{r.comment}</div></div><span className="mono">{r.score}/25</span></div>)}<div className="notice" style={{ marginTop: 10 }}>{score.feedback ?? '评分反馈：结合现场记录补强证据固定环节。'}</div></div> : <StateView kind="empty" title="尚未评分" description="覆盖 6 组情境后点击“结束并生成四维评分”。" actions={<button className="btn btn-primary" onClick={finish}>生成评分</button>} />}</Card>
       <div className="stack"><Card title="评分口径"><div className="rp-stat"><span>程序规范</span><b>25</b></div><div className="rp-stat"><span>证据意识</span><b>25</b></div><div className="rp-stat"><span>处置决策</span><b>25</b></div><div className="rp-stat"><span>沟通表达</span><b>25</b></div><div className="caption" style={{ marginTop: 6 }}>按情境覆盖与关键动作评分；AI 反馈需教师审核。</div></Card><Card title="标注"><AiBadge source="cached" /><div className="caption" style={{ marginTop: 6 }}>规则评分，不替代真实考核结论。</div></Card></div>
     </div>}
-    {tab === 'layout' && <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px' }}>
+    {tab === 'layout' && <div className="workspace-split">
       <Card title="可视化布展" meta={`素材库 520 · 场景 ${layout.length} 项 · 保存后重进可还原`}>
         <div className="canvas-wrap"><div className="canvas-note">布展画布</div><canvas ref={layoutCanvasRef} width={760} height={420} style={{ width: '100%', height: 'auto', aspectRatio: '16/9', background: '#EEF4FA' }} role="img" aria-label="布展画布" onMouseDown={(e) => { if (!selected) return; setDragLayout(true); moveTo(e.clientX, e.clientY); }} onMouseMove={(e) => { if (dragLayout) moveTo(e.clientX, e.clientY); }} onMouseUp={() => setDragLayout(false)} onMouseLeave={() => setDragLayout(false)} /></div>
         <div className="row" style={{ marginTop: 10 }}><button className="btn" onClick={() => move(-10, 0)}>左移</button><button className="btn" onClick={() => move(10, 0)}>右移</button><button className="btn" onClick={() => move(0, -10)}>上移</button><button className="btn" onClick={() => move(0, 10)}>下移</button><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.practice.saveLayout(cid, sid, layout), '布展已保存')}>保存布展</button></div>
@@ -114,7 +114,7 @@ export function PracticeScenePage() {
       </Card>
       <div className="stack"><Card title="素材库（520）" meta="加入布展"><div className="stack" style={{ gap: 6, maxHeight: 300, overflowY: 'auto' }}>{d.assets?.slice(0, 20).map((a: any) => <div key={a.id} className="between"><span className="caption">{a.name}</span><button className="link-btn" onClick={() => { const item = { id: `BOOTH-${Date.now()}`, assetId: a.id, category: a.category, name: a.name, x: 380, y: 210, scale: 1, rotation: 0 }; setLayout((ls) => [...ls, item]); setSelected(item); }}>加入</button></div>)}</div></Card><Card title="当前选中">{selected ? <div><b>{selected.name}</b><div className="caption">{selected.category} · x={selected.x.toFixed(0)} y={selected.y.toFixed(0)}</div></div> : '未选择'}</Card></div>
     </div>}
-    {tab === 'interactive' && <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 340px' }}>
+    {tab === 'interactive' && <div className="workspace-split">
       <Card title="互动任务" meta="答题闯关 / 知识连线均可创建、作答、查看结果">
         <div className="stack">{d.interactive.map((it: any) => <div key={it.id} className="card card-pad" style={{ boxShadow: 'none' }}>
           <div className="between"><b>{it.type === 'match' ? '知识连线' : '答题闯关'}</b><span className="tag blue">{it.id}</span></div>

@@ -43,27 +43,45 @@ export function MediaPage() {
     finally { setUploading(false); }
   }
   return <div>
-    <PageHeader eyebrow="内容资源 · 富媒体课程制作" title="富媒体课程制作" sub="图文/视频/录音混排、PPTX 课件逐页阅读、微课与章节测验。" actions={<><button className="btn" onClick={() => setUploadOpen(true)}>上传 PPTX 课件</button><button className="btn btn-primary" onClick={() => go(`/c/${cid}/content/media/docs/new`)}>新建内容</button></>} />
-    <div className="grid grid-3">
-      <Card title="PPTX 课件" meta={`${pptx.data?.length ?? 0} 份 · 逐页渲染 · 缩略图 · 全屏`}>
-        {pptx.data?.length ? <div className="stack" style={{ gap: 6 }}>{pptx.data.map((d: any) => <div key={d.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 5 }}><div><b>{d.name}</b><div className="caption">{d.pageCount} 页 · {fmtDate(d.uploadedAt)}</div></div><Link className="link-btn" to={`/c/${cid}/content/media/decks/${d.id}`}>打开</Link></div>)}</div> : <StateView kind="empty" title="尚未上传课件" description="上传 .pptx 后可按页阅读。" actions={<button className="btn btn-primary" onClick={() => setUploadOpen(true)}>上传课件</button>} />}
-      </Card>
-      {decks.data?.map((d: any) => <Card key={d.id} title={d.name} meta={`${d.id} · ${d.pageCount} 页 · 页码范围 ${d.startPage}–${d.endPage}`} actions={<span className="tag blue">图文课件</span>}>
-        <div className="thumb-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>{Array.from({ length: Math.min(8, d.pageCount) }, (_, i) => <div key={i} className="thumb"><div className="thumb-img">{i + 1}</div></div>)}</div>
-        <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn btn-primary" to={`/c/${cid}/content/media/decks/${d.id}`}>逐页查看</Link><span className="caption">图文 + 测验块</span></div>
-      </Card>)}
-      <Card title="可编辑富媒体内容" meta={`${docs.data?.length ?? 0} 篇 · 图文/视频/录音/测验块`} actions={<Link className="btn btn-sm btn-primary" to={`/c/${cid}/content/media/docs/new`}>新建内容</Link>}>
-        <div className="stack" style={{ gap: 6 }}>{docs.data?.map((d: any) => <div key={d.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 5 }}><div><b>{d.name}</b><div className="caption mono">{d.id} · {d.blocks?.length ?? 0} 块 · {d.status === 'draft' ? '未发布' : '已发布'}</div></div><Link className="link-btn" to={`/c/${cid}/content/media/docs/${d.id}`}>{d.status === 'draft' ? '继续编辑' : '查看/编辑'}</Link></div>)}{!docs.data?.length && <StateView kind="empty" title="暂无内容" description="新建一篇图文内容。" />}</div>
-      </Card>
-      <Card title="视频任务点">
-        <div className="stack" style={{ gap: 8 }}>{videos.data?.map((video) => <div key={video.id} className="between"><div><b>{video.name}</b><div className="caption">{video.file ? '已上传' : '素材待上传'}</div></div><Link className="link-btn" to={`/c/${cid}/content/media/video/${video.taskPointId}`}>打开</Link></div>)}</div>
-      </Card>
-      {micro.data?.items?.map((m: any) => <Card key={m.id} title="微课：现场保护要点" meta={`${fmt(m.durationSec)} · ${m.subtitles ? '含字幕' : '无字幕'}`} actions={<span className={m.file ? 'tag blue' : 'tag gray'}>{m.file ? '已上传' : '素材待上传'}</span>}>
-        <div className="grid grid-2" style={{ gap: 8 }}><div><div className="caption">时长</div><b>{fmt(m.durationSec)}</b></div><div><div className="caption">状态</div><b>{m.file ? '已上传' : '素材待上传'}</b></div><div><div className="caption">字幕</div><b>{m.subtitles ? '已提供' : '未提供'}</b></div><div><div className="caption">版本</div><b>{m.versions?.length ?? 1}</b></div></div>
-        <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn btn-primary" to={`/c/${cid}/content/media/microcourse`}>打开微课</Link></div>
-      </Card>)}
-      <Card title="章节测验块" meta="已插入第 8 页" actions={<span className="tag green">已关联</span>}><div className="caption">测验作答写入学习记录，教师可查看作答结果。</div><Link className="btn" style={{ marginTop: 8 }} to={`/c/${cid}/content/media/decks/DECK-001`}>查看测验</Link></Card>
-      <Card title="录音与媒体"><Link className="btn" to={`/c/${cid}/content/media/docs/new?recording=1`}>录制课程音频</Link></Card>
+    <PageHeader eyebrow="内容资源" title="富媒体课程制作" actions={<>
+      <button className="btn btn-primary" onClick={() => go(`/c/${cid}/content/media/docs/new`)}>新建内容</button>
+      <Link className="btn" to={`/c/${cid}/content/media/docs/new?recording=1`}>录制课程音频</Link>
+      <button className="btn" onClick={() => setUploadOpen(true)}>上传 PPTX 课件</button>
+    </>} />
+    <div className="grid course-content-split">
+      <div className="stack">
+        <Card title="可编辑富媒体内容" meta={`${docs.data?.length ?? 0} 篇`}>
+          {docs.data?.length ? <ul className="media-resource-list">{docs.data.map((doc) => <li key={doc.id}>
+            <div><b>{doc.name}</b><div className="caption">{doc.blocks?.length ?? 0} 个内容块 · {doc.id}</div></div>
+            <span className={doc.status === 'draft' ? 'tag gray' : 'tag green'}>{doc.status === 'draft' ? '未发布' : '已发布'}</span>
+            <Link className="btn btn-sm" to={`/c/${cid}/content/media/docs/${doc.id}`}>{doc.status === 'draft' ? '继续编辑' : '查看/编辑'}</Link>
+          </li>)}</ul> : <StateView kind="empty" title="暂无内容" description="可以新建图文内容或录制课程音频。" />}
+        </Card>
+        <Card title="PPTX 课件" meta={`${pptx.data?.length ?? 0} 份`}>
+          {pptx.data?.length ? <ul className="media-resource-list">{pptx.data.map((d: any) => <li key={d.id}>
+            <div><b>{d.name}</b><div className="caption">{d.pageCount} 页 · {fmtDate(d.uploadedAt)}</div></div>
+            <Link className="btn btn-sm" to={`/c/${cid}/content/media/decks/${d.id}`}>打开</Link>
+          </li>)}</ul> : <StateView kind="empty" title="尚未上传课件" description="上传 .pptx 后可按页阅读。" actions={<button className="btn" onClick={() => setUploadOpen(true)}>上传课件</button>} />}
+        </Card>
+        {decks.data?.map((d: any) => <Card key={d.id} title={d.name} meta={`${d.id} · ${d.pageCount} 页 · 页码范围 ${d.startPage}–${d.endPage}`} actions={<span className="tag blue">图文课件</span>}>
+          <div className="thumb-grid media-deck-pages">{Array.from({ length: Math.min(8, d.pageCount) }, (_, i) => <div key={i} className="thumb"><div className="thumb-img">{i + 1}</div></div>)}</div>
+          <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn" to={`/c/${cid}/content/media/decks/${d.id}`}>逐页查看</Link><span className="caption">图文与测验块</span></div>
+        </Card>)}
+      </div>
+      <div className="stack">
+        <Card title="视频任务点">
+          <ul className="media-resource-list">{videos.data?.map((video) => <li key={video.id}>
+            <div><b>{video.name}</b><div className="caption">{video.file ? '已上传' : '素材待上传'}</div></div>
+            <Link className="btn btn-sm" to={`/c/${cid}/content/media/video/${video.taskPointId}`}>打开</Link>
+          </li>)}</ul>
+        </Card>
+        {micro.data?.items?.map((m: any) => <Card key={m.id} title="微课：现场保护要点" meta={`${fmt(m.durationSec)} · ${m.subtitles ? '含字幕' : '无字幕'} · ${m.versions?.length ?? 1} 个版本`} actions={<span className={m.file ? 'tag blue' : 'tag gray'}>{m.file ? '已上传' : '素材待上传'}</span>}>
+          <Link className="btn" to={`/c/${cid}/content/media/microcourse`}>打开微课</Link>
+        </Card>)}
+        <Card title="章节测验块" meta="已插入第 8 页" actions={<span className="tag green">已关联</span>}>
+          <div className="stack"><p className="caption">测验作答写入学习记录，教师可查看结果。</p><div><Link className="btn" to={`/c/${cid}/content/media/decks/DECK-001`}>查看测验</Link></div></div>
+        </Card>
+      </div>
     </div>
     <ResourceMetadata cid={cid} rows={[
       ...(videos.data ?? []).map((video) => ({ id: video.taskPointId, label: video.name, kind: '视频' })),
@@ -336,8 +354,8 @@ function MediaEditor({ cid, did, draftKey, initial, status }: {
   return <div>
     <PageHeader eyebrow="内容资源 · 富媒体编辑器" title={isNew ? '新建富媒体内容' : name} id={isNew ? undefined : did} sub="插入课程内容，调整顺序并预览学习页面。" actions={<><button className="btn" onClick={() => setPreviewOnly((v) => !v)}>{previewOnly ? '返回编辑' : '预览模式'}</button><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link></>} />
     {(error || fileError) && <div className="notice danger" style={{ marginBottom: 12 }}>{error || fileError}</div>}
-    <div className="media-editor-actions">
-      <p id="media-save-status" className="caption" role="status">{saveStatus}</p>
+    <div className="card media-editor-actions">
+      <p id="media-save-status" role="status">{saveStatus}</p>
       <div className="btn-row">
         <button ref={saveButton} className="btn btn-primary" disabled={busy || writing || !!incomplete} aria-describedby="media-save-status" onClick={() => void save()}>{busy ? '保存中…' : saveLabel}</button>
         {!isNew && <button className="btn" disabled={busy || writing || !!incomplete} onClick={() => void save(status === 'published' ? 'draft' : 'published')}>{status === 'published' ? '取消发布' : '发布给学生'}</button>}
@@ -345,11 +363,12 @@ function MediaEditor({ cid, did, draftKey, initial, status }: {
     </div>
     <div className={cx('grid', !previewOnly && 'course-content-split')}>
       <div className="stack">
-        {!previewOnly && <Card title="内容信息"><Field label="内容名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>{(['heading', 'text', 'image', 'video', 'audio', 'ebook', 'quiz'] as RichBlockType[]).map((t) => <button key={t} className="btn btn-sm" onClick={() => addBlock(t)}>+ {BLOCK_LABEL[t]}块</button>)}</div></Card>}
+        {!previewOnly && <Card title="内容信息"><Field label="内容名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field></Card>}
         {previewOnly && <Card title="预览"><MediaBlockView blocks={blocks} cid={cid} /></Card>}
-        {!previewOnly && <Card title={`内容块（${blocks.length}）`} meta="调整内容顺序并预览学习页面">
-          <div className="stack">{blocks.map((b, i) => <div key={b.id} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
-            <div className="between"><b>{i + 1}. {BLOCK_LABEL[b.type]}</b><div className="btn-row"><button className="btn btn-sm" disabled={i === 0} onClick={() => moveBlock(b.id, -1)}>上移</button><button className="btn btn-sm" disabled={i === blocks.length - 1} onClick={() => moveBlock(b.id, 1)}>下移</button><button className="btn btn-sm btn-danger" onClick={() => { if (confirm('删除该内容块？保存后该块将从课程内容移除。')) setBlocks((x) => x.filter((y) => y.id !== b.id)); }}>删除</button></div></div>
+        {!previewOnly && <Card title={`内容块（${blocks.length}）`}>
+          <div className="btn-row media-block-toolbar" role="group" aria-label="添加内容块">{(['heading', 'text', 'image', 'video', 'audio', 'ebook', 'quiz'] as RichBlockType[]).map((t) => <button key={t} type="button" className="btn btn-sm" onClick={() => addBlock(t)}>+ {BLOCK_LABEL[t]}块</button>)}</div>
+          <div className="stack">{blocks.map((b, i) => <div key={b.id} className="media-editor-block">
+            <div className="media-editor-block-header"><b>{i + 1}. {BLOCK_LABEL[b.type]}</b><div className="btn-row"><button className="btn btn-sm" disabled={i === 0} onClick={() => moveBlock(b.id, -1)}>上移</button><button className="btn btn-sm" disabled={i === blocks.length - 1} onClick={() => moveBlock(b.id, 1)}>下移</button><button className="btn btn-sm btn-danger" onClick={() => { if (confirm('删除该内容块？保存后该块将从课程内容移除。')) setBlocks((x) => x.filter((y) => y.id !== b.id)); }}>删除</button></div></div>
             {(b.type === 'heading' || b.type === 'text') && <Field label={BLOCK_LABEL[b.type]}><textarea className="textarea" style={{ minHeight: b.type === 'heading' ? 48 : 90 }} value={b.text ?? ''} onChange={(e) => patchBlock(b.id, { text: e.target.value })} /></Field>}
             {(b.type === 'image' || b.type === 'video' || b.type === 'audio') && <div className="stack" style={{ marginTop: 8 }}>
               {b.type === 'audio' && <Recorder onRecord={(file) => readFile(b.id, file, true)} />}

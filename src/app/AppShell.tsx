@@ -148,18 +148,21 @@ export function AppShell() {
         {mobileNavOpen && <button type="button" ref={drawerClose} className="sidebar-close" aria-label="关闭导航菜单" onClick={closeDrawer}>×</button>}
         <div className="sidebar-scroll">
           <nav aria-label="工作区与模块">
+            <NavLink className={({ isActive }) => cx('nav-module', 'sidebar-home', isActive && 'active')} to={`/c/${cid}/overview`} end onClick={handleNavLink}>
+              {user?.role === 'student' ? '学习首页' : '课程首页'}
+            </NavLink>
             {wsList.map((w) => {
               const isActive = current.workspace?.key === w.key;
               const open = openGroups[w.key] ?? isActive;
               const compact = collapsed && !mobileNavOpen;
               return (
                 <div key={w.key} className="nav-group">
-                  <button className={cx('nav-group-btn', isActive && 'active')} aria-expanded={!compact && open} onClick={() => {
+                  <button type="button" className={cx('nav-group-btn', isActive && 'active')} aria-expanded={!compact && open} onClick={() => {
                     if (compact) setCollapsed(false);
                     setOpenGroups((s) => ({ ...s, [w.key]: compact || !open }));
                   }}>
-                    <span className="nav-group-label"><span className="nav-dot" /><span className="nav-text">{w.name}</span></span>
-                    <span className="nav-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                    <span className="nav-group-label"><span className="nav-text">{w.name}</span></span>
+                    <span className={cx('nav-caret', open && 'expanded')} aria-hidden="true" />
                   </button>
                   {open && <div className="nav-modules">
                     {w.modules.map((m) => <NavLink key={m.key} to={m.path} className={({ isActive: a }) => cx('nav-module', (a || activePath.startsWith(m.path + '/')) && 'active')} end={false} onClick={handleNavLink}>
@@ -177,20 +180,18 @@ export function AppShell() {
 
       <header className="topbar">
         <div className="topbar-left">
-          <button ref={navToggle} className="mobile-menu-btn" aria-label="打开导航菜单" aria-controls="course-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(true)}>☰</button>
-          <button className="collapse-btn" aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed((v) => !v)}>{collapsed ? '»' : '«'}</button>
+          <button type="button" ref={navToggle} className="mobile-menu-btn" aria-label="打开导航菜单" aria-controls="course-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(true)}><span aria-hidden="true" className="menu-icon" /></button>
+          <button type="button" className="collapse-btn" aria-label={collapsed ? '展开导航' : '折叠导航'} title={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed((v) => !v)}><span aria-hidden="true">{collapsed ? '»' : '«'}</span></button>
           <select className="course-switch" aria-label="切换课程" value={cid} onChange={(e) => switchCourse(e.target.value)}>
             {(courses.data ?? [overview.data?.course]).filter(Boolean).map((course: { id: string; name: string }) => <option key={course.id} value={course.id}>{course.name}</option>)}
           </select>
           <nav className="breadcrumbs" aria-label="面包屑">
-            <Link to={`/c/${cid}/overview`}>{courseName}</Link>
-            <span className="sep">/</span><span>{current.workspace?.name ?? '课程管理'}</span>
-            <span className="sep">/</span><span className="current" aria-current="page">{activePath === current.module?.path ? current.module.name : moduleLabel(activePath) === '课程' ? current.module?.name ?? '课程首页' : moduleLabel(activePath)}</span>
+            {current.workspace && current.workspace.key !== 'course' && <><span className="breadcrumb-group">{current.workspace.name}</span><span className="sep" aria-hidden="true">/</span></>}
+            <span className="current" aria-current="page">{activePath === current.module?.path ? current.module.name : moduleLabel(activePath) === '课程' ? current.module?.name ?? '课程首页' : moduleLabel(activePath)}</span>
           </nav>
         </div>
         <div className="topbar-right">
           <span className="clock-badge" title="全系统统一使用教学日历时间">教学日历 {formatTeachingTime(teachingNow)}</span>
-          <span className="topbar-product">{PRODUCT.name}</span>
           <button className="btn btn-sm panel-btn" aria-label="打开辅助面板" aria-expanded={panelOpen} onClick={() => setPanelOpen((v) => !v)}>辅助面板</button>
           <div className="user-chip">
             <div className="avatar" aria-hidden="true">{user?.name?.slice(0, 1) ?? '?'}</div>
@@ -201,13 +202,16 @@ export function AppShell() {
         </div>
       </header>
 
-      {previewMode && <div className="notice warn no-print" style={{ position: 'fixed', top: 56, left: 0, right: 0, zIndex: 30, borderRadius: 0 }} role="status">教师正在以学生视角预览，预览不产生学习记录。</div>}
-      {offline && <div className="notice warn no-print" style={{ position: 'fixed', top: 56, left: 0, right: 0, zIndex: 30, borderRadius: 0 }} role="status">当前网络已断开，本地页面与课程数据仍可查看；在线服务将在恢复后继续。</div>}
-
       <div className={cx('workarea', (!current.module || !panelOpen) && 'no-right')}>
         <div className="main-col">
           <main ref={mainContent} className="main-scroll" id="main-content" tabIndex={-1}>
-            <div className="main-inner"><Outlet context={{ cid, courseName, counts }} /></div>
+            <div className="main-inner">
+              {(previewMode || offline) && <div className="shell-notices no-print">
+                {previewMode && <div className="notice warn" role="status">教师正在以学生视角预览，预览不产生学习记录。</div>}
+                {offline && <div className="notice warn" role="status">当前网络已断开，本地页面与课程数据仍可查看；在线服务将在恢复后继续。</div>}
+              </div>}
+              <Outlet context={{ cid, courseName, counts }} />
+            </div>
           </main>
           <footer className="context-footer">
             <span>{PRODUCT.name} {PRODUCT.version}</span>

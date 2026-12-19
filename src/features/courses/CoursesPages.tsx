@@ -7,29 +7,30 @@ import { businessValueLabel } from '@/data/labels';
 import { PageHeader, Card, StatCard, StateView, Loading, Field, Progress } from '@/components/ui';
 import { fmtDate, useAsyncAction } from '../common';
 import { httpMode, request } from '@/api/client';
+import './CoursesPages.css';
+
+type CourseLink = { name: string; path: string; stat: string };
 
 export function CoursesPage() {
   const q = useQuery({ queryKey: ['courses'], queryFn: () => api.courses.list() });
   return <div>
     <PageHeader title="我的课程" />
-    {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} /> : (
-      <div className="grid grid-2">
-        {q.data?.map((c) => <article className="card" key={c.id} style={{ overflow: 'hidden' }}>
-          <div style={{ height: 8, background: c.shell ? '#9AA4B2' : 'var(--color-primary)' }} />
-          <div className="card-body">
-            <div className="between"><span className="tag blue">{c.college}</span><span className="caption">{c.term}</span></div>
-            <h2 style={{ marginTop: 10 }}>{c.name}</h2>
-            <p className="muted" style={{ marginTop: 6, minHeight: 48 }}>{c.description}</p>
-            <dl className="grid grid-3" style={{ marginTop: 12, gap: 8 }}>
-              <div><dt className="caption">课程编号</dt><dd className="mono" style={{ margin: 0 }}>{c.id}</dd></div>
-              <div><dt className="caption">学院</dt><dd style={{ margin: 0 }}>{c.college}</dd></div>
-              <div><dt className="caption">状态</dt><dd style={{ margin: 0 }}>{businessValueLabel(c.status)}</dd></div>
-            </dl>
-            <div className="btn-row" style={{ marginTop: 16 }}>
+    {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} /> : !q.data?.length ? <StateView title="暂无课程" /> : (
+      <div className="courses-directory-grid">
+        {q.data.map((c) => <article className="card courses-directory-card" key={c.id}>
+          <div className="courses-directory-heading">
+            <span>{c.college} · {c.term}</span>
+            <span className="tag">{businessValueLabel(c.status)}</span>
+            <h2>{c.name}</h2>
+          </div>
+          <div className="courses-directory-body">
+            <p>{c.description}</p>
+            <div className="courses-directory-id"><span>课程编号</span><span className="mono">{c.id}</span></div>
+            <nav className="btn-row" aria-label={`${c.name}入口`}>
               <Link className="btn btn-primary" to={`/c/${c.id}/overview`}>进入课程</Link>
               {!c.shell && <Link className="btn" to={`/c/${c.id}/design/graph`}>知识图谱</Link>}
               <Link className="btn" to={`/c/${c.id}/design/portal`}>课程门户</Link>
-            </div>
+            </nav>
           </div>
         </article>)}
       </div>
@@ -45,34 +46,54 @@ export function OverviewPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} />;
   const d = q.data;
-  return <div>
-    <PageHeader eyebrow={`${d.course.college} · ${d.course.term}`} title={d.course.name} id={d.course.id} sub={d.course.description} actions={<span className="tag green">{businessValueLabel(d.course.status)}</span>} />
-    <div className="grid grid-4" style={{ marginBottom: 16 }}>
+  const links: CourseLink[] = d.links;
+  const graphLink = links.find((link) => link.path.endsWith('/design/graph'));
+  const workspaces = links.filter((link) => link !== graphLink);
+  return <div className="course-home">
+    <header className="course-home-hero">
+      <div className="course-home-intro">
+        <div className="course-home-context">{d.course.college} · {d.course.term}</div>
+        <h1>{d.course.name}</h1>
+        <div className="course-home-meta"><span className="mono">{d.course.id}</span><span className="course-home-status">{businessValueLabel(d.course.status)}</span></div>
+      </div>
+      {graphLink && <div className="course-home-graph">
+        <h2>知识图谱</h2>
+        <p>{graphLink.stat} · {d.counts.edges} 关系</p>
+        <Link className="btn course-home-primary" to={graphLink.path.replace(/^#/, '')}>打开图谱</Link>
+      </div>}
+    </header>
+    {d.course.description && <details className="card course-home-description">
+      <summary>课程简介</summary>
+      <p>{d.course.description}</p>
+    </details>}
+    <div className="course-home-counts" aria-label="课程统计">
       <StatCard label="知识点 / 图谱" value={d.counts.kps} unit="个" note={`${d.counts.nodes} 节点 · ${d.counts.edges} 关系 · 8 形态`} accent />
       <StatCard label="项目 / 任务 / 任务点" value={`${d.counts.projects} / ${d.counts.tasks} / ${d.counts.taskPoints}`} note="任务点覆盖 17 类内容形态" />
       <StatCard label="题库 / 学生" value={d.counts.questions} unit="题" note={`${d.counts.students} 名学生 · ${d.counts.warnings} 条预警`} />
       <StatCard label="知识切片 / 模型" value={`${d.counts.chunks} / ${d.counts.models}`} note={`${d.counts.public} 条公共资源`} />
     </div>
-    <div className="grid grid-2" style={{ alignItems: 'start' }}>
+    <div className="course-home-columns">
       <Card title="课程工作区">
-        {d.links.length === 0 ? <StateView kind="empty" title="暂无课程资源" description="可从主课程的知识图谱工作台同步知识点。" /> : <div className="grid grid-2" style={{ gap: 8 }}>
-          {d.links.map((l: any) => <Link key={l.path} to={l.path.replace(/^#/, '')} className="card" style={{ padding: '10px 12px', boxShadow: 'none', display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-            <span style={{ fontSize: 14 }}>{l.name}</span><span className="caption">{l.stat}</span>
+        {links.length === 0 ? <StateView kind="empty" title="暂无课程资源" description="可从主课程的知识图谱工作台同步知识点。" /> : <nav className="course-home-modules" aria-label="课程工作区">
+          {workspaces.map((link) => <Link key={link.path} to={link.path.replace(/^#/, '')} className="course-home-module">
+            <span><strong>{link.name}</strong><small>{link.stat}</small></span><span aria-hidden="true">›</span>
           </Link>)}
-        </div>}
+        </nav>}
       </Card>
-      <div className="stack">
-        <Card title="建设概况" meta="课程资源与运行数据">
-          <div className="grid grid-2" style={{ gap: 8 }}>
-            <div className="rp-stat"><span>任务点</span><b>{d.counts.taskPoints} 个</b></div>
-            <div className="rp-stat"><span>门禁组</span><b>{d.counts.groups} 个</b></div>
-            <div className="rp-stat"><span>知识节点</span><b>{d.counts.nodes} 个</b></div>
-            <div className="rp-stat"><span>展板</span><b>{d.counts.boards} 块</b></div>
-            <div className="rp-stat"><span>课程简介</span><b>当前 {d.portal?.introLength ?? 0} 字</b></div>
-          </div>
-        </Card>
+      <div className="course-home-aside">
         <Card title="最近通知" actions={<Link className="link-btn" to={`/c/${cid}/notifications`}>全部通知</Link>}>
-          {d.notifications.length === 0 ? <StateView kind="empty" title="暂无通知" /> : <div className="stack" style={{ gap: 8 }}>{d.notifications.slice(0, 3).map((n: any) => <div key={n.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', paddingBottom: 6 }}><div><b style={{ fontSize: 14 }}>{n.title}</b><div className="caption">{n.body}</div></div><span className="caption">{fmtDate(n.at)}</span></div>)}</div>}
+          {d.notifications.length === 0 ? <StateView kind="empty" title="暂无通知" /> : <ul className="course-home-list">{d.notifications.slice(0, 3).map((notice: { id: string; title: string; body: string; at: string }) =>
+            <li key={notice.id} className="course-home-notice"><strong>{notice.title}</strong><span className="caption">{fmtDate(notice.at)}</span><p>{notice.body}</p></li>
+          )}</ul>}
+        </Card>
+        <Card title="建设概况">
+          <dl className="course-home-details">
+            <div><dt>任务点</dt><dd>{d.counts.taskPoints} 个</dd></div>
+            <div><dt>门禁组</dt><dd>{d.counts.groups} 个</dd></div>
+            <div><dt>知识节点</dt><dd>{d.counts.nodes} 个</dd></div>
+            <div><dt>展板</dt><dd>{d.counts.boards} 块</dd></div>
+            <div><dt>课程简介</dt><dd>{d.portal?.introLength ?? 0} 字</dd></div>
+          </dl>
         </Card>
       </div>
     </div>
@@ -89,38 +110,49 @@ function StudentOverview({ cid, sid }: { cid: string; sid: string }) {
   const base = `/c/${cid}`;
   const available = path.data.taskPoints.filter((task: any) => !task.elective);
   const completed = available.filter((task: any) => task.progress?.status === 'completed').length;
+  const progress = available.length ? completed / available.length * 100 : 0;
   const todo = available.filter((task: any) => !task.locked && task.progress?.status !== 'completed').slice(0, 5);
   const newest = notifications.data?.items.slice(0, 4) ?? [];
-  return <>
-    <PageHeader title="学习首页" sub={`${path.data.student.name} · ${path.data.tierLabel}`} actions={<Link className="btn" to={`/m/c/${cid}/graph`}>学习视图</Link>} />
-    <div className="grid grid-2">
-      <Card title="我的课程">
-        <h3>{course.data.course.name}</h3>
-        <p className="muted">{course.data.course.term}</p>
-        <div className="btn-row" style={{ marginTop: 12 }}>
-          <Link className="btn btn-primary" to={`${base}/student/tasks`}>继续学习</Link>
-          <Link className="btn" to={`${base}/student/recommendations`}>资源推荐</Link>
+  return <div className="course-home">
+    <header className="course-home-hero">
+      <div className="course-home-intro">
+        <div className="course-home-context">{path.data.student.name} · {path.data.tierLabel}</div>
+        <h1>学习首页</h1>
+        <p>{course.data.course.name} · {course.data.course.term}</p>
+        <div className="btn-row course-home-hero-actions">
+          <Link className="btn course-home-primary" to={`${base}/student/tasks`}>继续学习</Link>
+          <Link className="btn course-home-secondary" to={`/m/c/${cid}/graph`}>查看知识图谱</Link>
         </div>
-        {!!media.data?.length && <div className="stack" style={{ marginTop: 12 }}>{media.data.slice(0, 4).map((doc) =>
-          <Link key={doc.id} to={`${base}/content/media/docs/${doc.id}`}>{doc.name}</Link>
-        )}</div>}
-      </Card>
-      <Card title="学习进度" actions={<Link className="link-btn" to={`${base}/student/grades`}>我的成绩</Link>}>
-        <Progress value={available.length ? completed / available.length * 100 : 0} label={`已完成 ${completed} / ${available.length} 个必做任务点`} />
-      </Card>
+      </div>
+      <section className="course-home-graph course-home-progress" aria-labelledby="student-progress">
+        <h2 id="student-progress">学习进度</h2>
+        <p><strong>{Math.round(progress)}%</strong></p>
+        <Progress value={progress} label={`已完成 ${completed} / ${available.length} 个必做任务点`} />
+        <Link className="course-home-detail-link" to={`${base}/student/grades`}>我的成绩 <span aria-hidden="true">›</span></Link>
+      </section>
+    </header>
+    <div className="course-home-columns">
       <Card title="待办任务" actions={<Link className="link-btn" to={`${base}/student/tasks`}>全部任务</Link>}>
-        <div className="stack">
-          {todo.length ? todo.map((task: any) => <Link key={task.id} className="rp-stat" to={`${base}/design/competency/taskpoints/${task.id}`}>{task.name}</Link>)
-            : <p className="caption">当前没有待办任务</p>}
-          <Link className="link-btn" to={`${base}/student/exams`}>我的考试</Link>
-          <Link className="link-btn" to={`${base}/teaching/activities`}>课堂活动</Link>
-        </div>
+        {todo.length ? <ul className="course-home-list course-home-tasks">{todo.map((task: { id: string; name: string }) => <li key={task.id}>
+          <Link to={`${base}/design/competency/taskpoints/${task.id}`}><strong>{task.name}</strong><span aria-hidden="true">›</span></Link>
+        </li>)}</ul> : <StateView title="当前没有待办任务" description="" />}
+        <nav className="btn-row course-home-task-actions" aria-label="其他学习活动">
+          <Link className="btn" to={`${base}/student/exams`}>我的考试</Link>
+          <Link className="btn" to={`${base}/teaching/activities`}>课堂活动</Link>
+        </nav>
       </Card>
-      <Card title="通知" actions={<Link className="link-btn" to={`${base}/notifications`}>查看全部</Link>}>
-        <div className="stack">{newest.length ? newest.map((notice) => <div key={notice.id} className="rp-stat"><b>{notice.title}</b><span>{notice.read ? '已读' : '未读'}</span></div>) : <p className="caption">暂无通知</p>}</div>
-      </Card>
+      <div className="course-home-aside">
+        <Card title="通知" actions={<Link className="link-btn" to={`${base}/notifications`}>查看全部</Link>}>
+          {newest.length ? <ul className="course-home-list course-home-student-notices">{newest.map((notice) => <li key={notice.id}><strong>{notice.title}</strong><span className={notice.read ? 'tag' : 'tag blue'}>{notice.read ? '已读' : '未读'}</span></li>)}</ul> : <StateView title="暂无通知" description="" />}
+        </Card>
+        <Card title="课程资源" actions={<Link className="link-btn" to={`${base}/student/recommendations`}>资源推荐</Link>}>
+          {media.data?.length ? <ul className="course-home-list course-home-tasks">{media.data.slice(0, 4).map((doc) => <li key={doc.id}>
+            <Link to={`${base}/content/media/docs/${doc.id}`}>{doc.name}<span aria-hidden="true">›</span></Link>
+          </li>)}</ul> : <StateView title="暂无已发布内容" description="" />}
+        </Card>
+      </div>
     </div>
-  </>;
+  </div>;
 }
 
 export function NotificationsPage() {

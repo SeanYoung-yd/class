@@ -7,9 +7,9 @@ export const cx = (...parts: (string | false | null | undefined)[]) => parts.fil
 export function PageHeader({ eyebrow, title, id, sub, actions, children }: { eyebrow?: string; title: ReactNode; id?: string; sub?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <header className="page-header">
-      <div>
+      <div className="page-heading">
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-        <h1>{title}{id && <span className="id mono">{id}</span>}</h1>
+        <div className="page-title"><h1>{title}</h1>{id && <span className="id mono">{id}</span>}</div>
         {sub && <div className="sub">{sub}</div>}
         {children}
       </div>
@@ -118,9 +118,13 @@ export function FilterBar({ children, actions }: { children: ReactNode; actions?
 export function Field({ label, error, children, hint }: { label: string; error?: string; children: ReactNode; hint?: string }) {
   const autoId = useId();
   const errId = `${autoId}-err`;
+  const hintId = `${autoId}-hint`;
   const isControl = isValidElement(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type);
-  const control = isControl ? cloneElement(children as React.ReactElement<any>, { id: autoId, 'aria-describedby': error ? errId : undefined, 'aria-invalid': error ? true : undefined }) : children;
-  return <div className="field"><label htmlFor={isControl ? autoId : undefined}>{label}</label>{control}{hint && !error && <div className="caption">{hint}</div>}{error && <div className="field-error" role="alert" id={errId}>{error}</div>}</div>;
+  const input = isControl ? children as React.ReactElement<React.HTMLAttributes<HTMLElement>> : null;
+  const id = input?.props.id ?? autoId;
+  const description = [input?.props['aria-describedby'], error ? errId : hint ? hintId : null].filter(Boolean).join(' ') || undefined;
+  const control = input ? cloneElement(input, { id, 'aria-describedby': description, 'aria-invalid': error ? true : input.props['aria-invalid'] }) : children;
+  return <div className="field"><label htmlFor={input ? id : undefined}>{label}</label>{control}{hint && !error && <div className="caption" id={hintId}>{hint}</div>}{error && <div className="field-error" role="alert" id={errId}>{error}</div>}</div>;
 }
 
 const openDialogs: HTMLDivElement[] = [];
