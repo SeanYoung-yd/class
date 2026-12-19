@@ -71,6 +71,28 @@ describe('考核闭环', () => {
     expect(result.data.result.subdimensions).toHaveLength(12);
     expect(result.data.result.feedback.corrections).toContainEqual({ original: '证剧', suggestion: '证据' });
   });
+
+  it('可重复生成主观练习答卷的实际句子点评、多维总分和错字建议', async () => {
+    const sheetId = 'SHEET-REVIEW-PRACTICE';
+    const sheet = (await call('GET', '/answer-sheets/' + sheetId)).data;
+    const original = sheet.answers[0].answer;
+    const first = await call('POST', '/answer-sheets/' + sheetId + '/ai-grade');
+    const grade = first.data.result;
+    expect(first.data.canApply).toBe(true);
+    expect(grade.dimensions.map((dimension: { name: string }) => dimension.name)).toEqual(['内容', '程序', '证据', '论证', '结构', '语言']);
+    expect(grade.dimensions.reduce((sum: number, dimension: { max: number }) => sum + dimension.max, 0)).toBe(100);
+    expect(grade.dimensionTotal).toBeCloseTo(grade.dimensions.reduce((sum: number, dimension: { score: number }) => sum + dimension.score, 0));
+    expect(grade.feedback.highlights).toHaveLength(3);
+    expect(grade.feedback.highlights.every((highlight: { sentence: string }) => original.includes(highlight.sentence))).toBe(true);
+    expect(grade.feedback.improvements.length).toBeGreaterThan(0);
+    expect(grade.feedback.corrections).toEqual([{ original: '笔绿', suggestion: '笔录' }]);
+    const again = await call('POST', '/answer-sheets/' + sheetId + '/ai-grade', { answerText: original.replace('笔绿', '笔录') });
+    expect(again.data.result.feedback.corrections).toEqual([]);
+    const saved = (await call('GET', '/answer-sheets/' + sheetId)).data;
+    expect(saved.aiGrade).toEqual(again.data.result);
+    expect(saved.answers[0]).toMatchObject({ answer: original, score: null });
+  });
+
 });
 
 describe('全文比对', () => {

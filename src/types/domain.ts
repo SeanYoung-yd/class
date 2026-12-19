@@ -103,7 +103,10 @@ export interface AiGradeResult {
   total: number; referenceScore: number | null; diff: number | null;
   basis: 'rule' | 'model'; reviewStatus: ReviewStatus; createdAt: string;
   questionId?: string;
-  feedback?: { highlights: { sentence: string; comment: string }[]; corrections: { original: string; suggestion: string }[] };
+  answerText?: string;
+  rubricPoints?: RubricPoint[];
+  dimensionTotal?: number;
+  feedback?: { highlights: { sentence: string; comment: string }[]; corrections: { original: string; suggestion: string }[]; improvements?: string[] };
   subdimensions?: { name: string; dimension: string; score: number; max: number }[];
 }
 export interface PeerWeight { id: string; courseId: string; teacherWeight: number; studentWeight: number; participationWeight: number; }

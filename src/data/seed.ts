@@ -327,6 +327,25 @@ export function createSeed(): DB {
 
   const PER_QUESTION_SCORES = [9.0, 8.5, 8.6, 8.7, 8.4, 8.8, 8.5, 8.6, 8.4, 9.0];
   const answerSheets = Array.from({ length: students.length }, (_, i) => ({ id: `SHEET-00${i + 1}`, courseId: COURSE_ID, examId: 'EXAM-001', studentId: students[i].id, studentName: students[i].name, status: i === 0 ? '已阅' : '待阅', score: i === 0 ? 86.5 : null, comment: i === 0 ? '程序规范较好，证据链说明需补充。' : '', annotations: i === 0 ? [{ id: 'ANN-001', x: 0.18, y: 0.22, w: 0.24, h: 0.08, color: '#C62828', note: '此处缺少见证人签名说明', questionId: questions[0].id }] : [], image: svgData(`${students[i].name} · 手写答卷`, '#5B6675'), answers: questions.slice(0, 10).map((q, qi) => ({ questionId: q.id, answer: ['A','B','C','D','A','B','C','A','D','B'][qi], score: i === 0 ? PER_QUESTION_SCORES[qi] : null })) }));
+  const reviewQuestion = questions.find((question) => question.id === 'Q-0355')!;
+  const reviewAnswer = '首先分别询问参与人员，记录各自的辨认依据及观察条件。其次核对辨认笔绿，注明时间、在场人员和各次辨认的结果。最后列出尚未确认的情况，保留原始记录和材料，以便复核。';
+  papers.push({
+    id: 'PAPER-REVIEW-PRACTICE', courseId: COURSE_ID, name: '主观题阅卷练习卷', setNo: 0,
+    questionCount: 1, repeatRateRequested: 0, repeatRateActual: 0, repeatRateBasis: 'cross_set',
+    crossSetRepeatRate: 0, intraSetRepeatRate: 0, sharedCount: 0,
+    items: [{ questionId: reviewQuestion.id, orderNo: 1 }], seed: DEMO_SEED, createdAt: at(-1440)
+  });
+  exams.push({
+    id: 'EXAM-REVIEW-PRACTICE', courseId: COURSE_ID, name: '主观题阅卷练习', paperId: 'PAPER-REVIEW-PRACTICE',
+    startAt: at(-1440), endAt: at(-1410), ipAllowlist: [], accessCode: '', codeExpiresAt: at(-1410),
+    seed: DEMO_SEED, status: '已结束', durationMin: 30
+  });
+  answerSheets.unshift({
+    id: 'SHEET-REVIEW-PRACTICE', courseId: COURSE_ID, examId: 'EXAM-REVIEW-PRACTICE',
+    studentId: students[0].id, studentName: students[0].name, status: '待阅', score: null, comment: '',
+    annotations: [], image: '', answers: [{ questionId: reviewQuestion.id, answer: reviewAnswer, score: null }]
+  });
+
   const peerAssignments = Array.from({ length: students.length }, (_, i) => ({ id: `PEER-00${i + 1}`, courseId: COURSE_ID, studentId: students[i].id, reviewerCount: 4, submittedCount: i === 0 ? 4 : i === 1 ? 3 : 2, score: [88.5, 55.2, 57.8][i], teacherScore: [90, 58, 60][i] }));
 
   const assignmentContents = [

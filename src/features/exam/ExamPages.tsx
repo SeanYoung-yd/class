@@ -8,6 +8,7 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Pagination, FilterBar, Field, Modal, StatCard as Kpi, StatusTag, Progress, cx, useToast, PillTabs } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { paperKpi } from './paperKpi';
+import type { AiGradeResult, AnswerSheet, Question, RubricPoint } from '@/types/domain';
 import { QUESTION_TYPE_LABEL, businessValueLabel, questionTypeKey, questionTypeLabel, sourceLabel } from '@/data/labels';
 
 export function QuestionsPage() {
@@ -185,9 +186,11 @@ export function GradingListPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
   const rows: any[] = q.data?.items ?? [];
-  const questionIds: string[] = rows[0]?.answers?.map((a: any) => a.questionId) ?? [];
-  const activeQid = qid || questionIds[0] || '';
-  const questionMeta = rows[0]?.answers?.find((a: any) => a.questionId === activeQid)?.question;
+  const questionIds = [...new Set(rows.flatMap((sheet) => (sheet.answers as AnswerSheet['answers']).map((answer) => answer.questionId)))];
+  const activeQid = questionIds.includes(qid) ? qid : questionIds[0] ?? '';
+  const questionRows = rows.filter((sheet) => sheet.answers.some((answer: any) => answer.questionId === activeQid));
+  const questionMeta = questionRows[0]?.questions?.find((answer: any) => answer.questionId === activeQid)?.question;
+
   return <div>
     <PageHeader eyebrow="考核评价 · 阅卷" title="阅卷列表" sub="按人/按题两种视图共享同一题级得分；图片批注使用归一化坐标。" actions={<PillTabs value={view} onChange={setView} items={[{ key: 'person', label: '按人' }, { key: 'question', label: '按题' }]} />} />
     {view === 'person' ? <Card title="按人阅卷" meta="待阅/已阅；点击进入单份阅卷">
@@ -202,7 +205,7 @@ export function GradingListPage() {
     </Card> : <Card title="按题阅卷" meta="真实题号/题干/学生答案/题级得分；与按人视图共享同一数据">
       <div className="row" style={{ gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>{questionIds.map((id: string, i: number) => <button key={id} className={cx('btn btn-sm', activeQid === id && 'btn-primary')} onClick={() => setQid(id)}>第 {i + 1} 题</button>)}</div>
       {questionMeta && <div className="notice" style={{ marginBottom: 10 }}><b>题干：</b>{questionMeta.stem}<span className="caption" style={{ marginLeft: 8 }}>标准答案 {questionMeta.answer} · 单题满分 10</span></div>}
-      <DataTable rows={rows} rowKey={(r: any) => r.id} columns={[
+      <DataTable rows={questionRows} rowKey={(r: any) => r.id} columns={[
         { key: 'studentName', title: '学生' }, { key: 'answer', title: '学生答案', render: (r: any) => <span className="mono">{r.answers.find((a: any) => a.questionId === activeQid)?.answer ?? '—'}</span> },
         { key: 'score', title: '本题得分（0–10）', align: 'right', render: (r: any) => <QuestionScoreEditor cid={cid} sheetId={r.id} qid={activeQid} initial={r.answers.find((a: any) => a.questionId === activeQid)?.score ?? null} onSaved={() => q.refetch()} /> },
         { key: 'ann', title: '本题批注', render: (r: any) => <span className="caption">{r.annotations.filter((a: any) => a.questionId === activeQid).map((a: any) => a.note).join('；') || '无'}</span> },
@@ -272,56 +275,93 @@ export function GradingSheetPage() {
           <button className="btn" style={{ width: '100%', marginTop: 8 }} disabled={busy} onClick={() => run(() => api.grading.grade(cid, sheetId, { score: Number(d.score ?? 0), comment }), '评语已保存')}>保存评语</button>
           <div className="caption" style={{ marginTop: 8 }}>整卷分数只由题级得分合计，不提供第二套手填总分；保存后状态为已阅。</div>
         </Card>
-        <RubricPanel cid={cid} sheet={d} onSaved={() => q.refetch()} />
+        <RubricPanel key={sheetId} cid={cid} sheet={d} onSaved={() => q.refetch()} />
         <Card title="图片与异常"><div className="caption">答卷图像由内容方提供；图片加载失败可重试。</div></Card>
       </div>
     </div>
   </div>;
 }
 
-function RubricPanel({ cid, sheet, onSaved }: { cid: string; sheet: any; onSaved: () => void }) {
-  const [selected, setSelected] = useState('');
-  const [answer, setAnswer] = useState('');
-  const [rules, setRules] = useState('');
-  const [result, setResult] = useState<any>(null);
-  const { run, busy, error } = useAsyncAction();
-  const preferred = sheet.rubricQuestions.find((question: any) => sheet.answers.some((item: any) => item.questionId === question.id)) ?? sheet.rubricQuestions[0];
-  const active = sheet.rubricQuestions.find((question: any) => question.id === selected) ?? preferred;
-  function choose(id: string) {
-    const question = sheet.rubricQuestions.find((item: any) => item.id === id);
-    setSelected(id);
-    setAnswer(sheet.answers.find((item: any) => item.questionId === id)?.answer ?? '');
-    setRules(question?.rubricPoints?.map((rule: any) => `${rule.point} | ${rule.max} | ${rule.keywords.join('、')}`).join('\n') ?? '');
-    setResult(null);
-  }
-  useEffect(() => { if (preferred) choose(preferred.id); }, [sheet.id]);
+type RubricSheet = AnswerSheet & { rubricQuestions: Question[] };
+
+function rubricText(points?: RubricPoint[]) {
+  return points?.map((rule) => rule.point + ' | ' + rule.max + ' | ' + rule.keywords.join('、')).join('\n') ?? '';
+}
+
+function RubricPanel({ cid, sheet, onSaved }: { cid: string; sheet: RubricSheet; onSaved: () => void }) {
+  const preferred = sheet.rubricQuestions.find((question) => question.id === sheet.aiGrade?.questionId)
+    ?? sheet.rubricQuestions.find((question) => sheet.answers.some((item) => item.questionId === question.id))
+    ?? sheet.rubricQuestions[0];
+  const [selected, setSelected] = useState(preferred?.id ?? '');
+  const [answer, setAnswer] = useState(() => sheet.aiGrade?.questionId === preferred?.id && sheet.aiGrade?.answerText !== undefined
+    ? sheet.aiGrade.answerText : sheet.answers.find((item) => item.questionId === preferred?.id)?.answer ?? '');
+  const [rules, setRules] = useState(() => rubricText(sheet.aiGrade?.questionId === preferred?.id ? sheet.aiGrade?.rubricPoints ?? preferred?.rubricPoints : preferred?.rubricPoints));
+  const [grade, setGrade] = useState<AiGradeResult | null>(() => sheet.aiGrade?.questionId === preferred?.id ? sheet.aiGrade ?? null : null);
+  const { run, busy, error, setError } = useAsyncAction();
+  const active = sheet.rubricQuestions.find((question) => question.id === selected) ?? preferred;
+
   if (!active) return <Card title="主观题规则评分"><p>题库中暂无主观题。</p></Card>;
+
+  function choose(id: string) {
+    setSelected(id);
+    const saved = sheet.aiGrade?.questionId === id ? sheet.aiGrade : undefined;
+    setAnswer(saved?.answerText ?? sheet.answers.find((item) => item.questionId === id)?.answer ?? '');
+    setRules(rubricText(saved?.rubricPoints ?? sheet.rubricQuestions.find((question) => question.id === id)?.rubricPoints));
+    setGrade(saved ?? null);
+    setError(null);
+  }
+
   async function generate() {
+    if (!active) return;
     const rubricPoints = rules.trim().split('\n').map((line) => {
       const [point, max, keywords = ''] = line.split('|');
       return { point, max: Number(max), keywords: keywords.split(/[、，,]+/) };
     });
-    const response = await run(() => api.grading.aiGrade(cid, sheet.id, { questionId: active.id, answerText: answer, rubricPoints }), '评分建议已生成');
-    if (response) setResult(response);
+    const response: { result: AiGradeResult } | null = await run(() => api.grading.aiGrade(cid, sheet.id, { questionId: active.id, answerText: answer, rubricPoints }), '评分建议已生成');
+    if (response) setGrade(response.result);
   }
-  const grade = result?.result;
+
+  const canApply = sheet.answers.some((item) => item.questionId === active.id);
+  const feedback = grade?.feedback;
+  const corrections = feedback?.corrections ?? [];
+  const highlights = feedback?.highlights ?? [];
+  const improvements = feedback?.improvements ?? [];
+  const dimensionTotal = grade?.dimensionTotal;
+  const dimensionMax = grade?.dimensions.reduce((sum, dimension) => sum + dimension.max, 0);
+  const pointsMax = grade?.points.reduce((sum, point) => sum + point.max, 0);
+
   return <Card title="主观题规则评分" meta="按得分点匹配关键词，计入答卷前由教师确认">
     <div className="stack">
-      <Field label="主观题"><select className="select" value={active.id} onChange={(event) => choose(event.target.value)}>{sheet.rubricQuestions.map((question: any) => <option key={question.id} value={question.id}>{question.stem}</option>)}</select></Field>
-      <Field label="得分点" hint="每行填写名称 | 满分 | 关键词。设置 4–6 项，满分合计 100。"><textarea className="textarea" rows={5} value={rules} onChange={(event) => { setRules(event.target.value); setResult(null); }} /></Field>
-      <Field label="学生作答文本"><textarea className="textarea" rows={4} value={answer} onChange={(event) => { setAnswer(event.target.value); setResult(null); }} /></Field>
+      <Field label="主观题"><select className="select" name="rubricQuestion" disabled={busy} value={active.id} onChange={(event) => choose(event.target.value)}>{sheet.rubricQuestions.map((question) => <option key={question.id} value={question.id}>{question.stem}</option>)}</select></Field>
+      <Field label="得分点" hint="每行填写名称 | 满分 | 关键词。设置 4–6 项，满分合计 100。"><textarea className="textarea" name="rubricPoints" placeholder="例如：程序规范 | 25 | 程序、审批、依法" rows={5} disabled={busy} value={rules} onChange={(event) => { setRules(event.target.value); setGrade(null); setError(null); }} /></Field>
+      <Field label="学生作答文本"><textarea className="textarea" name="answerText" placeholder="请输入需要评分的作答文本" rows={4} disabled={busy} value={answer} onChange={(event) => { setAnswer(event.target.value); setGrade(null); setError(null); }} /></Field>
       {error && <div className="notice danger" role="alert">{error}</div>}
-      <button className="btn btn-primary" disabled={busy || !answer.trim() || !rules.trim()} onClick={generate}>生成评分建议</button>
+      <button className="btn btn-primary" disabled={busy || !answer.trim() || !rules.trim()} onClick={generate}>{busy ? '处理中…' : grade ? '重新生成评分建议' : '生成评分建议'}</button>
       {grade && <div className="stack">
-        <div className="between"><b>推荐得分 {grade.total} / 100</b>{grade.referenceScore !== null && <span>参考答案按同规则得 {grade.referenceScore} 分</span>}</div>
-        {grade.points.map((point: any) => <div key={point.point} className="between"><span>{point.point} · {point.reason}</span><b>{point.score}/{point.max}</b></div>)}
+        <div className="notice" aria-live="polite">
+          {dimensionTotal !== undefined && <p><b>多维推荐总分 {dimensionTotal} / {dimensionMax}</b></p>}
+          <p><b>得分点建议分 {grade.total} / {pointsMax}</b> · 采用后折算为本题 {Math.round(grade.total) / 10} / 10 分</p>
+          {grade.referenceScore != null && <p>参考答案按相同得分点规则得 {grade.referenceScore} 分</p>}
+        </div>
         <b>六项能力分析</b>
-        {grade.dimensions.map((dimension: any) => <details key={dimension.name}><summary>{dimension.name} · {dimension.score}/{dimension.max}</summary>{grade.subdimensions.filter((item: any) => item.dimension === dimension.name).map((item: any) => <div key={item.name} className="between"><span>{item.name}</span><b>{item.score}/{item.max}</b></div>)}</details>)}
+        {grade.dimensions.map((dimension, index) => <details key={dimension.name} open={index === 0}>
+          <summary>{dimension.name} · {dimension.score}/{dimension.max}</summary>
+          {grade.subdimensions?.filter((item) => item.dimension === dimension.name).map((item) => <div key={item.name} className="between"><span>{item.name}</span><b>{item.score}/{item.max}</b></div>)}
+        </details>)}
+        <details>
+          <summary>查看得分点匹配明细</summary>
+          {grade.points.map((point, index) => <div key={index} className="between"><span>{point.point} · {point.reason}</span><b>{point.score}/{point.max}</b></div>)}
+        </details>
         <b>精彩句子点评</b>
-        {grade.feedback.highlights.length ? grade.feedback.highlights.map((item: any) => <p key={item.sentence}>{item.sentence} {item.comment}</p>) : <span className="caption">暂无可点评的关键表述</span>}
+        {highlights.length ? <ol>{highlights.map((item) => <li key={item.sentence}><b>{item.sentence}</b><p>{item.comment}</p></li>)}</ol> : <span className="caption">作答文本较短，暂无完整语句可点评。</span>}
+        <b>提升建议</b>
+        {improvements.length ? <ul>{improvements.map((advice) => <li key={advice}>{advice}</li>)}</ul> : <span className="caption">{dimensionTotal === undefined ? '重新生成后可查看提升建议。' : '各项规则指标均已满足，可结合题干复核内容。'}</span>}
         <b>错别字建议</b>
-        {grade.feedback.corrections.length ? grade.feedback.corrections.map((item: any) => <p key={item.original}>{item.original} → {item.suggestion}</p>) : <span className="caption">未发现词表中的常见错别字</span>}
-        {result.canApply ? <button className="btn" disabled={busy} onClick={async () => { const changed = await run(() => api.grading.gradeQuestion(cid, sheet.id, active.id, grade.total / 10), '本题成绩已保存'); if (changed) onSaved(); }}>采用建议并保存本题成绩</button> : <span className="caption">此题不在该答卷内，建议分用于核对评分规则。</span>}
+        {corrections.length ? <ul>{corrections.map((item) => <li key={item.original}>{item.original} → {item.suggestion}</li>)}</ul> : <span className="caption">词表未匹配到常见错别字。</span>}
+        {canApply ? <button className="btn" disabled={busy} onClick={async () => {
+          const changed = await run(() => api.grading.gradeQuestion(cid, sheet.id, active.id, grade.total / 10), '本题成绩已保存');
+          if (changed) onSaved();
+        }}>采用得分点建议并保存本题成绩</button> : <span className="caption">此题不在该答卷内，建议分用于核对评分规则。</span>}
       </div>}
     </div>
   </Card>;

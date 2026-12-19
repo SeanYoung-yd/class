@@ -356,7 +356,7 @@ export const assessmentRoutes: Route[] = [
     if (!studentAnswer || studentAnswer.length > 8000) throw new MockError(422, 'VALIDATION_FAILED', '请输入 1–8000 字学生答案');
     const grade = gradeWithRubric(studentAnswer, rubric);
     const referenceScore = question.referenceAnswer ? gradeWithRubric(question.referenceAnswer, rubric).total : null;
-    const result = { ...grade, sheetId: s.id, questionId: qid, referenceScore, diff: referenceScore === null ? null : Math.round(Math.abs(grade.total - referenceScore) * 10) / 10, basis: 'rule' as const, reviewStatus: 'pending' as const, createdAt: db.meta.teachingNow };
+    const result = { ...grade, sheetId: s.id, questionId: qid, answerText: studentAnswer, rubricPoints: rubric, referenceScore, diff: referenceScore === null ? null : Math.round(Math.abs(grade.total - referenceScore) * 10) / 10, basis: 'rule' as const, reviewStatus: 'pending' as const, createdAt: db.meta.teachingNow };
     if (ctx.body?.rubricPoints) patchItem('questions', qid, { rubricPoints: rubric });
     patchItem('answerSheets', s.id, { aiGrade: result }, { actor: ctx.session?.userId ?? 'unknown', action: '规则评分', detail: s.id });
     return ok({ result, question, canApply: s.answers.some((answer) => answer.questionId === qid) });
