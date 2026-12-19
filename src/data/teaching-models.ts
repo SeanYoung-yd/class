@@ -1,4 +1,5 @@
 import type { Model3D } from '@/types/domain';
+import bundledModels from './bundled-teaching-models.json';
 
 export const TEACHING_EQUIPMENT_CATEGORY = '教学器材';
 
@@ -6,6 +7,9 @@ type SampleHotspot = {
   name: string;
   point: [x: number, y: number, z: number];
   intro: string;
+  imageUrl?: string;
+  audioUrl?: string;
+  linkUrl?: string;
 };
 
 const samples: (Pick<Model3D, 'id' | 'name' | 'category' | 'description'> & { hotspots: SampleHotspot[] })[] = [
@@ -43,22 +47,45 @@ const samples: (Pick<Model3D, 'id' | 'name' | 'category' | 'description'> & { ho
   },
 ];
 
+function bundledModelPath(slug: string) {
+  return './samples/teaching-models/' + slug;
+}
+
+export function getBundledModelFile(id: string) {
+  const model = bundledModels.find((item) => item.id === id);
+  return model ? bundledModelPath(model.slug) + '/model.glb' : undefined;
+}
+
 export function isTeachingModel(id: string): boolean {
-  return samples.some((sample) => sample.id === id);
+  return !!getBundledModelFile(id) || samples.some((sample) => sample.id === id);
 }
 
 export function createTeachingModels(courseId: string): Model3D[] {
-  return samples.map(({ hotspots, ...model }) => ({
+  const bundled = bundledModels.map(({ slug, hotspots, ...model }) => ({
+    ...model,
+    hotspots: hotspots.map(({ slug: spotSlug, point, name, intro, linkUrl }): SampleHotspot => {
+      const prefix = bundledModelPath(slug) + '/' + spotSlug;
+      return {
+        point: [point[0], point[1], point[2]],
+        name,
+        intro,
+        linkUrl,
+        imageUrl: prefix + '.png',
+        audioUrl: prefix + '.wav',
+      };
+    }),
+  }));
+
+  return [...bundled, ...samples].map(({ hotspots, ...model }) => ({
     ...model,
     courseId,
     rich: true,
-    hotspots: hotspots.map(({ name, point: [x, y, z], intro }, index) => ({
-      id: `${model.id}-HS-${index + 1}`,
-      name,
+    hotspots: hotspots.map(({ point: [x, y, z], ...hotspot }, index) => ({
+      ...hotspot,
+      id: model.id + '-HS-' + (index + 1),
       x: x / 2.2,
       y: (y - 1.3) / 1.6,
       z: z / 2.2,
-      intro,
       media: '图文',
     })),
   }));

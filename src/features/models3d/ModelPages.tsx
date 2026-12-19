@@ -9,7 +9,7 @@ import { ModelScene, readModelFile, type TeachingHotspot, type ModelAnimation } 
 import { loadEditor, newEditorId, readEditor, safeMediaUrl, saveEditor } from '@/renderers/three/editorStorage';
 import { getMedia, putMedia } from '@/lib/mediaStore';
 import type { Model3D } from '@/types/domain';
-import { isTeachingModel, TEACHING_EQUIPMENT_CATEGORY } from '@/data/teaching-models';
+import { getBundledModelFile, isTeachingModel, TEACHING_EQUIPMENT_CATEGORY } from '@/data/teaching-models';
 import '../portal/exhibition.css';
 
 const CATEGORIES = [TEACHING_EQUIPMENT_CATEGORY, '痕迹物证', '现场重建', '工具痕迹', '生物物证'];
@@ -167,6 +167,8 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const { run, busy } = useAsyncAction();
+  const bundledFile = getBundledModelFile(model.id);
+  const [editorReady, setEditorReady] = useState(false);
   const key = `model.${cid}.${model.id}`;
   const [settings, setSettings] = useState(() => readEditor(key, INITIAL));
   const [hotspots, setHotspots] = useState<TeachingHotspot[]>(model.hotspots);
@@ -189,7 +191,8 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
   const [animation, setAnimation] = useState<{ name: string; repeat: boolean; playing: boolean; revision: number }>();
   useEffect(() => {
     let active = true;
-    void loadEditor(cid, key, INITIAL).then((saved) => { if (active) setSettings(saved); }).catch(() => undefined);
+    void loadEditor(cid, key, INITIAL).then((saved) => { if (active) setSettings(saved); }).catch(() => undefined)
+      .finally(() => { if (active) setEditorReady(true); });
     return () => { active = false; };
   }, [cid, key]);
   const selected = hotspots.find((h) => h.id === selectedId);
@@ -199,18 +202,20 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
   const hotspotAudio = useHotspotMedia(selected?.audioUrl, selected?.audioKey);
 
   useEffect(() => {
-    let live = true;
-    if (settings.storageKey)
-      getMedia(settings.storageKey).then((blob) => {
-        if (live) {
-          setSourceBlob(blob);
-          if (!blob) setFileError('本地模型文件无法读取，请重新上传。');
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [settings.storageKey]);
+    if (!editorReady) return;
+    const storageKey = settings.storageKey;
+    const controller = new AbortController();
+    const source = storageKey ? getMedia(storageKey) : bundledFile
+      ? fetch(bundledFile, { signal: controller.signal }).then((response) => response.ok ? response.blob() : null)
+      : null;
+    if (!source) return;
+    void source.catch(() => null).then((blob) => {
+      if (controller.signal.aborted) return;
+      setSourceBlob(blob);
+      setFileError(blob ? '' : storageKey ? '上传的模型文件无法读取，请重新上传。' : '内置模型文件暂时无法读取，请刷新页面。');
+    });
+    return () => controller.abort();
+  }, [bundledFile, editorReady, settings.storageKey]);
 
   useEffect(() => {
     if (!slideshow || !hotspots.length) return;
@@ -335,9 +340,11 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                 ))}
               </select>
             </Field>
-            {settings.fileName && <span className="caption">{settings.fileName}</span>}
+            {settings.fileName ? <span className="caption">{settings.fileName}</span> : bundledFile && <span className="caption">内置 GLB</span>}
           </div>
-          <ModelScene
+          {bundledFile && !sourceBlob && !fileError && <Loading />}
+          {bundledFile && !sourceBlob && fileError && <StateView kind="error" title="模型无法打开" description={fileError} />}
+          {(!bundledFile || sourceBlob) && <ModelScene
             model={{ ...model, hotspots }}
             selectedId={selectedId}
             focusRevision={focusRevision}
@@ -354,7 +361,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                   animations: clips.map((clip) => current.animations.find((item) => item.name === clip.name) ?? clip),
                 }));
             }}
-          />
+          />}
           <Card title="热点导航">
             <div className="btn-row" aria-label="热点导航">
               {hotspots.map((h, index) => (
@@ -572,16 +579,19 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                 label="导入本地三维模型"
                 hint="支持 GLB、内嵌资源的 GLTF，文件不超过 40 MB"
                 onFile={uploadModel}
-                progress={busy ? 50 : sourceBlob ? 100 : undefined}
+                progress={busy ? 50 : settings.storageKey && sourceBlob ? 100 : undefined}
                 error={fileError}
               />
               {sourceBlob && !settings.animations.length && <p className="muted">文件中未发现动画。</p>}
+              {sourceBlob && !!settings.animations.length && <p className="caption">已扫描到 {settings.animations.length} 条动画。修改名称或启用状态后，请点击「保存热点和动画」。</p>}
               <div className="stack">
                 {settings.animations.map((a) => (
                   <div key={a.name}>
                     <Field label={`原始动画 ${a.name}`}>
                       <input
                         className="input"
+                        name="animation-title"
+                        placeholder="输入动画名称"
                         value={a.title}
                         onChange={(e) =>
                           setSettings({

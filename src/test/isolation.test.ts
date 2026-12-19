@@ -74,10 +74,13 @@ describe('R-09 课程对象隔离：课程壳不能读写主课对象', () => {
     expect((await call('GET', `/courses/${SHELL}/analytics/warnings?scope=班级&range=本学期`) as any).data.items).toHaveLength(0);
   });
   it('教学模拟模型在主课可读并与旧的模型编辑记录一起加载', async () => {
-    const ids = ['MODEL-SIM-MARKER', 'MODEL-SIM-SCALE', 'MODEL-SIM-CLASSROOM'];
+    const ids = [
+      'MODEL-BUNDLED-FLASHLIGHT', 'MODEL-BUNDLED-PRINT-SCALE', 'MODEL-BUNDLED-SAMPLE-TUBE',
+      'MODEL-SIM-MARKER', 'MODEL-SIM-SCALE', 'MODEL-SIM-CLASSROOM',
+    ];
     const catalog = await call('GET', `/courses/${MAIN}/models`, undefined, student02);
     expect(catalog).toMatchObject({ data: {
-      total: 123,
+      total: 126,
       items: expect.arrayContaining(ids.map((id) => expect.objectContaining({ id })))
     } });
     for (const id of ids) {
@@ -91,7 +94,7 @@ describe('R-09 课程对象隔离：课程壳不能读写主课对象', () => {
     store.overrides.entities[`models/${existing.id}`] = { ...existing, hotspots: [] };
     store.overrides.created.models = [{ ...existing, id: 'MODEL-121' }];
     const loaded = applyOverrides(seed, store);
-    expect(loaded.models).toHaveLength(124);
+    expect(loaded.models).toHaveLength(127);
     expect(loaded.models.find((model) => model.id === existing.id)?.hotspots).toEqual([]);
     expect(loaded.models.filter((model) => model.id === 'MODEL-121')).toHaveLength(1);
   });

@@ -21,7 +21,7 @@ describe('v2 种子基线', () => {
     expect(db.tiers).toHaveLength(2);
     expect(db.documents.reduce((s, d) => s + d.chunks.length, 0)).toBe(56);
     expect(db.publicItems).toHaveLength(520);
-    expect(db.models).toHaveLength(123);
+    expect(db.models).toHaveLength(126);
     expect(db.practiceAssets).toHaveLength(520);
     expect(db.questions).toHaveLength(360);
     expect(db.students).toHaveLength(2);

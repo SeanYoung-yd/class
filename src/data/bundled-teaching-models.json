@@ -1,0 +1,71 @@
+[
+  {
+    "id": "MODEL-BUNDLED-FLASHLIGHT",
+    "slug": "flashlight",
+    "name": "现场照明手电筒",
+    "category": "教学器材",
+    "description": "观察照明设备的灯头和开关结构。模型配有开关按压示意动画。",
+    "hotspots": [
+      {
+        "slug": "lens",
+        "name": "灯头透镜",
+        "point": [0.10, 2.88, 0.38],
+        "intro": "灯头的透明表面覆盖光源。转动模型可比较透镜的圆形轮廓和灯头外壳。",
+        "linkUrl": "https://openstax.org/books/college-physics-2e/pages/25-introduction-to-geometric-optics"
+      },
+      {
+        "slug": "switch",
+        "name": "按压开关",
+        "point": [0, 1.76, 0.51],
+        "intro": "橙色部件代表开关。播放开关按压示意，可以看到它向内移动并复位。",
+        "linkUrl": "https://openstax.org/books/college-physics-2e/pages/21-introduction-to-circuits-and-dc-instruments"
+      }
+    ]
+  },
+  {
+    "id": "MODEL-BUNDLED-PRINT-SCALE",
+    "slug": "scale",
+    "name": "鞋印测量尺",
+    "category": "痕迹物证",
+    "description": "用于课堂读数练习的双向比例尺。两边有对比色刻线，游标可以沿长边移动。",
+    "hotspots": [
+      {
+        "slug": "origin",
+        "name": "双向零点",
+        "point": [-1.115, 0.27, 0.87],
+        "intro": "两条刻度边共用一个直角参照点。蓝色方块标出模型中用于说明起始位置的区域。",
+        "linkUrl": "https://www.nist.gov/pml/owm/metric-si/si-units"
+      },
+      {
+        "slug": "ticks",
+        "name": "长短刻线",
+        "point": [0.81, 0.27, 0.87],
+        "intro": "长刻线和短刻线标出不同间隔。可用游标动画观察位置变化。",
+        "linkUrl": "https://www.nist.gov/pml/owm/si-units-length"
+      }
+    ]
+  },
+  {
+    "id": "MODEL-BUNDLED-SAMPLE-TUBE",
+    "slug": "sample-tube",
+    "name": "带盖教学样本管",
+    "category": "生物物证",
+    "description": "用于辨认管体、盖口和标签位置的结构模型。管内不含样本。",
+    "hotspots": [
+      {
+        "slug": "cap",
+        "name": "管盖",
+        "point": [0.18, 2.71, 0.55],
+        "intro": "橙色管盖位于管体顶部。播放动画可观察标记如何指示盖口在模型中的位置。",
+        "linkUrl": "https://glosbe.com/en/zh/vial"
+      },
+      {
+        "slug": "label",
+        "name": "管身标签",
+        "point": [0, 1.55, 0.57],
+        "intro": "浅色标签位于管体侧面。标签区域展示了标识在模型中的位置。",
+        "linkUrl": "https://glosbe.com/en/zh/label"
+      }
+    ]
+  }
+]
