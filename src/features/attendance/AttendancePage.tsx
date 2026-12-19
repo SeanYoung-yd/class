@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
@@ -22,35 +22,45 @@ export function AttendancePage() {
   const [image, setImage] = useState<any>(null);
   const [camera, setCamera] = useState<{ record: any; reason?: string } | null>(null);
   const [cameraError, setCameraError] = useState('');
+  const [previewReady, setPreviewReady] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const mounted = useRef(true);
-  const automaticCapture = useRef<string | null>(null);
+  const activePreview = useRef<symbol | null>(null);
   const isStudent = user?.role === 'student';
+  const attachPreview = useCallback((video: HTMLVideoElement | null) => {
+    videoRef.current = video;
+    if (video && streamRef.current) {
+      video.srcObject = streamRef.current;
+      void video.play().catch(() => {});
+    }
+  }, []);
   useEffect(() => { if (policyQ.data) setPolicy(policyQ.data); }, [policyQ.data]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; stopStream(streamRef.current); }; }, []);
   if (policyQ.isLoading || recordsQ.isLoading) return <Loading />;
   if (policyQ.isError || recordsQ.isError || !policy) return <StateView kind="error" />;
 
   async function startPreview(record: any) {
+    const preview = Symbol();
+    activePreview.current = preview;
     setCamera({ record }); setCameraError('');
-    automaticCapture.current = record.id;
+    setPreviewReady(false);
     try {
       const stream = await openCamera();
-      if (!mounted.current || automaticCapture.current !== record.id) { stopStream(stream); return; }
+      if (!mounted.current || activePreview.current !== preview) { stopStream(stream); return; }
       streamRef.current = stream;
-      if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play().catch(() => {}); }
+      attachPreview(videoRef.current);
     } catch (err) {
-      setCameraError(cameraErrorMessage(err));
+      if (mounted.current && activePreview.current === preview) setCameraError(cameraErrorMessage(err));
     }
   }
   async function enterCourse() {
     const r = await run(() => api.attendance.enter(cid, { studentId: studentId || undefined }), '已记录进入课程');
-    if (r) { recordsQ.refetch(); await startPreview(r.record); }
+    if (r && mounted.current) { recordsQ.refetch(); await startPreview(r.record); }
   }
   async function captureNow() {
-    if (!videoRef.current || !camera) return;
+    if (!previewReady || busy || !videoRef.current || !camera) return;
     try {
       const data = captureFrame(videoRef.current);
       const saved = await run(() => api.attendance.saveImage(cid, camera.record.id, { image: data, source: 'camera' }), '本人画面已保存到考勤记录');
@@ -64,13 +74,20 @@ export function AttendancePage() {
     reader.onload = async () => { await run(() => api.attendance.saveImage(cid, camera.record.id, { image: String(reader.result), source: 'upload' }), '照片已保存到考勤记录'); setUploadOpen(false); closeCamera(); recordsQ.refetch(); };
     reader.readAsDataURL(file);
   }
-  function closeCamera() { automaticCapture.current = null; stopStream(streamRef.current); streamRef.current = null; setCamera(null); setCameraError(''); }
+  function closeCamera() {
+    activePreview.current = null;
+    stopStream(streamRef.current);
+    streamRef.current = null;
+    setCamera(null);
+    setCameraError('');
+    setPreviewReady(false);
+  }
   async function capture(sceneName: string) {
     const r = await run(() => api.attendance.capture(cid, { scene: sceneName, trigger: '课程事件', policy: policy.strategy, studentId: isStudent ? undefined : studentId || undefined }), `已记录：${sceneName}`);
     if (r) recordsQ.refetch();
   }
   return <div>
-    <PageHeader eyebrow="教学运行 · 课堂与考勤" title="课堂与考勤" sub="进入课程时记录考勤。授权后采集本人画面，无法使用摄像头时可上传照片。" />
+    <PageHeader eyebrow="教学运行 · 课堂与考勤" title="课堂与考勤" sub="进入课程时记录考勤。授权后可以预览，确认后拍摄并保存。" />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
       <StatCard label="考勤记录" value={recordsQ.data?.total ?? 0} unit="条" accent />
@@ -115,9 +132,9 @@ export function AttendancePage() {
         <Card title="隐私说明"><InfoNote>摄像头只在进入课程时调用，画面仅用于本课程考勤；拒绝授权时可上传照片或跳过，不影响进入课程。</InfoNote></Card>
       </div>
     </div>
-    <Modal open={!!camera} title="进入课程 · 采集画面" onClose={closeCamera} wide footer={<><button className="btn" onClick={closeCamera}>跳过采集</button><button className="btn" onClick={() => setUploadOpen(true)}>上传照片</button><button className="btn btn-primary" disabled={!!cameraError} onClick={captureNow}>拍摄并保存</button></>}>
+    <Modal open={!!camera} title="进入课程 · 采集画面" onClose={closeCamera} wide footer={<><button className="btn" onClick={closeCamera}>跳过采集</button><button className="btn" onClick={() => setUploadOpen(true)}>上传照片</button><button className="btn btn-primary" disabled={busy || !previewReady || !!cameraError} onClick={captureNow}>拍摄并保存</button></>}>
       <div className="stack">
-        <div className="camera-stage"><video onCanPlay={() => { if (camera?.record.id && automaticCapture.current === camera.record.id) { automaticCapture.current = null; void captureNow(); } }} ref={videoRef} muted playsInline aria-label="摄像头预览" /><div className="camera-ring" aria-hidden="true" /></div>
+        <div className="camera-stage"><video onCanPlay={() => setPreviewReady(true)} ref={attachPreview} muted playsInline aria-label="摄像头预览" /><div className="camera-ring" aria-hidden="true" /></div>
         {cameraError && <div className="notice warn" role="alert">{cameraError}</div>}
         <InfoNote>画面仅保存在本地考勤记录中；拍摄前请确认本人在画面内。</InfoNote>
         <FileDropzone accept="image/png,image/jpeg" maxSize={500 * 1024} label="无法使用摄像头？上传一张本人照片" onFile={uploadPhoto} hint="支持 PNG/JPEG，不超过 500KB" />
