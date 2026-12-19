@@ -225,6 +225,9 @@ describe('v2 分层与知识库接口', () => {
     expect(after.data.tiers.find((t: any) => t.id === 'TIER-HIGH').taskPointIds).toEqual(highBefore.taskPointIds);
     expect(after.data.tiers.find((t: any) => t.id === 'TIER-LOW').taskPointIds).toEqual(nextIds);
     const path01 = await call('GET', `/courses/${MAIN}/learning-path/STU-01`) as any;
+    const grades = await call('GET', `/courses/${MAIN}/analytics/students/STU-01`) as any;
+    expect(path01.data.completion).toEqual(grades.data.completion);
+    expect(path01.data.visibleTaskPointCount).toBeLessThan(path01.data.completion.total);
     expect(path01.data.taskPoints.some((t: any) => t.id === 'TP-014')).toBe(false);
     expect(path01.data.taskPoints.some((t: any) => t.id === 'TP-016')).toBe(true);
     const path02 = await call('GET', `/courses/${MAIN}/learning-path/STU-02`) as any;

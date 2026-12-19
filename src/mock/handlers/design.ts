@@ -710,7 +710,7 @@ export const designRoutes: Route[] = [
       const gate = group ? gateStatusFor(db, sid, group.id) : { locked: false, notice: '' };
       return { ...tp, typeLabel: taskPointTypeLabel(tp.type), progress: progressOf(db, sid, tp.id) ?? null, groupId: group?.id ?? null, locked: !!gate.locked, lockReason: gate.locked ? gate.notice : null, inTier: tierRule?.taskPointIds.includes(tp.id) ?? false };
     });
-    const gates = db.taskGroups.filter((g) => g.courseId === cid).map((g) => {
+    const gates = db.taskGroups.filter((g) => g.courseId === cid).sort((a, b) => a.orderNo - b.orderNo).map((g) => {
       const status = gateStatusFor(db, sid, g.id);
       const incoming = db.gates.find((gate) => gate.toGroupId === g.id && gate.enabled);
       const prerequisite = incoming ? db.taskGroups.find((group) => group.id === incoming.fromGroupId) : undefined;

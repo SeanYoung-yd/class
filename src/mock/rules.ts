@@ -1,5 +1,6 @@
 import type { DB, GateRule, TaskPoint, TierRule, Question, PairDiff, Paper, Warning } from '@/types/domain';
 import { generateAdaptivePapers } from '@/domain/papers';
+import { completionPercent, computeCompletion } from './selectors/completion';
 
 export interface GateResult {
   locked: boolean; reason: string; rate: number | null; avg: number | null;
@@ -123,9 +124,7 @@ export function recomputeStudentScore(db: DB, studentId: string): number {
     student.overallScore = Math.round(avg * 10) / 10;
     student.band = student.overallScore >= 80 ? 'high' : student.overallScore < 60 ? 'low' : 'mid';
   }
-  const mandatory = db.taskPoints.filter((tp) => tp.courseId === student.courseId && !tp.elective);
-  const done = mandatory.filter((tp) => db.progress.some((p) => p.studentId === studentId && p.taskPointId === tp.id && p.status === 'completed')).length;
-  student.completionRate = Math.round((done / Math.max(1, mandatory.length)) * 1000) / 10;
+  student.completionRate = computeCompletion(db, student.courseId, studentId).rate;
   return student.overallScore;
 }
 
@@ -186,10 +185,11 @@ export function overview(db: DB, scope = '班级', range = '本学期', courseId
   const { students, cutoff } = scopeStudents(db, scope, range, courseId);
   const studentIds = new Set(students.map((s) => s.id));
   const avg = students.length ? Math.round((students.reduce((s, x) => s + x.overallScore, 0) / students.length) * 10) / 10 : 0;
-  const mandatory = db.taskPoints.filter((tp) => !tp.elective && (!courseId || tp.courseId === courseId));
-  const total = students.length * mandatory.length;
-  const completed = db.progress.filter((p) => p.status === 'completed' && studentIds.has(p.studentId) && (cutoff == null || new Date(p.updatedAt).getTime() >= cutoff) && mandatory.some((tp) => tp.id === p.taskPointId)).length;
-  const completionRate = total ? Math.round((completed / total) * 1000) / 10 : 0;
+  const completion = students.reduce((sum, student) => {
+    const { done, total } = computeCompletion(db, student.courseId, student.id, cutoff);
+    return { done: sum.done + done, total: sum.total + total };
+  }, { done: 0, total: 0 });
+  const completionRate = completionPercent(completion.done, completion.total);
   const dist = [
     { band: '0–59', count: students.filter((s) => s.overallScore < 60).length },
     { band: '60–69', count: students.filter((s) => s.overallScore >= 60 && s.overallScore < 70).length },

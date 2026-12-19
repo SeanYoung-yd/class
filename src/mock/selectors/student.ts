@@ -1,6 +1,8 @@
 import type { DB, Score, Student, Warning } from '@/types/domain';
 import { resolveTier, warningItems } from '../rules';
 import { tierLabel } from '@/data/labels';
+import { computeCompletion } from './completion';
+export { computeCompletion } from './completion';
 
 export function getStudent(db: DB, cid: string, sid: string): Student {
   const student = db.students.find((s) => s.id === sid && s.courseId === cid);
@@ -15,13 +17,6 @@ export function studentScores(db: DB, sid: string): Score[] {
 /** 每个趋势点对应一条成绩明细；没有明细就返回空数组，不伪造 5 点。 */
 export function studentTrend(db: DB, sid: string): { label: string; value: number; at: string }[] {
   return studentScores(db, sid).map((s, i) => ({ label: `第 ${i + 1} 次`, value: s.score, at: s.gradedAt }));
-}
-
-export function computeCompletion(db: DB, cid: string, sid: string): { rate: number; done: number; total: number } {
-  const mandatory = db.taskPoints.filter((t) => t.courseId === cid && !t.elective);
-  const completed = new Set(db.progress.filter((p) => p.courseId === cid && p.studentId === sid && p.status === 'completed').map((p) => p.taskPointId));
-  const done = mandatory.filter((tp) => completed.has(tp.id)).length;
-  return { rate: Math.round((done / Math.max(1, mandatory.length)) * 1000) / 10, done, total: mandatory.length };
 }
 
 export function studentProfile(db: DB, cid: string, sid: string) {
