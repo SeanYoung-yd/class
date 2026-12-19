@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import JSZip from 'jszip';
 import { api } from '@/api/api';
+import { PageRequestError } from '@/components/PageRequestError';
 import { request } from '@/api/client';
 import { PageHeader, Card, Loading, StateView, StatCard, DataTable, Field, FileDropzone, Modal, Progress, useToast } from '@/components/ui';
 import type { Assignment, DedupHit, DedupReport } from '@/types/domain';
@@ -143,7 +144,7 @@ export function DedupReportPage() {
   const { push } = useToast();
   const { run, busy } = useAsyncAction();
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/assessment/dedup'}>返回查重列表</Link>} />;
   const { assignment, report }: ReportEntry = q.data;
   const filtered = report.hits.filter((hit) => (!category || category === hit.sourceType) && (density === 'all' || density === densityOf(hit)));
   async function exportPdf(full: boolean) {

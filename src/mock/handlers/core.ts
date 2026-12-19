@@ -4,6 +4,7 @@ import { ok, requireSession, courseOf, paginate, MockError, requireTeacher } fro
 import { CAPABILITY } from '@/data/capability';
 import { courseCounts } from '../selectors/roster';
 import { portalView } from '../selectors/portal';
+import { studentWorkspaces } from '@/app/navigation';
 
 const ACCOUNTS: Record<string, { password: string; role: 'teacher' | 'student'; name: string; studentId: string | null }> = {
   'T-01': { password: 'edu2026', role: 'teacher', name: '张老师', studentId: null },
@@ -61,7 +62,7 @@ export const coreRoutes: Route[] = [
     const { db, cid, course, session } = courseOf(ctx);
     return ok({
       course, courseId: cid,
-      workspaces: [
+      workspaces: session.role === 'student' ? studentWorkspaces(cid) : [
         { key: 'design', name: '课程设计', modules: [
           { key: 'graph', name: '知识图谱', path: `/c/${cid}/design/graph` },
           { key: 'competency', name: '岗位能力图谱', path: `/c/${cid}/design/competency` },
@@ -103,7 +104,7 @@ export const coreRoutes: Route[] = [
       course, counts: stats, capability: CAPABILITY, role: session.role,
       teachingNow: db.meta.teachingNow,
       lastUpdated: db.meta.teachingNow,
-      links: course.shell ? [{ name: '知识图谱', path: `#/c/${cid}/design/graph`, stat: `${stats.kps} 个知识点` }] : [
+      links: session.role === 'student' ? [] : course.shell ? [{ name: '知识图谱', path: `#/c/${cid}/design/graph`, stat: `${stats.kps} 个知识点` }] : [
         { name: '知识图谱', path: `#/c/${cid}/design/graph`, stat: `${stats.nodes} 节点` },
         { name: '岗位能力图谱', path: `#/c/${cid}/design/competency`, stat: `${stats.projects} 个项目 · ${stats.tasks} 项任务` },
         { name: '任务与闯关', path: `#/c/${cid}/design/tasks`, stat: `${stats.groups} 个门禁组 · ${stats.gatePoints} 个门禁任务点` },

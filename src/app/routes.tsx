@@ -1,5 +1,8 @@
-import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { courseAliases, currentCourseId, rememberCourse } from './courseScope';
+import { RouteVersionNotice } from './ErrorBoundary';
+import { useSession } from './session';
 import { AppShell } from './AppShell';
 import { RequireAuth, RoleGate } from './RouteGuard';
 import { NotFound } from './StatusPages';
@@ -78,7 +81,17 @@ const TS = ['teacher', 'student', 'maintenance'];
 
 function P({ children, roles }: { children: React.ReactNode; roles?: string[] }) { return <RoleGate roles={roles}>{children}</RoleGate>; }
 
+function CourseAlias() {
+  const { pathname, search, hash } = useLocation();
+  const user = useSession((state) => state.user);
+  const cid = currentCourseId(user);
+  return <Navigate to={cid ? '/c/' + cid + pathname + search + hash : '/courses'} replace />;
+}
+
 export function AppRoutes() {
+  const { pathname } = useLocation();
+  const user = useSession((state) => state.user);
+  useEffect(() => rememberCourse(user, pathname), [user, pathname]);
   return <Suspense fallback={<div style={{ padding: 30 }}><Loading /></div>}>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -88,6 +101,7 @@ export function AppRoutes() {
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route path="/" element={<Navigate to="/courses" replace />} />
         <Route path="/courses" element={<CoursesPage />} />
+        {courseAliases.map((path) => <Route key={path} path={path} element={<CourseAlias />} />)}
         <Route path="/c/:cid" element={<Navigate to="overview" replace />} />
         <Route path="/c/:cid/overview" element={<OverviewPage />} />
         <Route path="/c/:cid/notifications" element={<NotificationsPage />} />
@@ -116,7 +130,7 @@ export function AppRoutes() {
         <Route path="/c/:cid/content/media/video/:tpid" element={<P roles={T}><VideoPage /></P>} />
         <Route path="/c/:cid/content/models" element={<ModelsPage />} />
         <Route path="/c/:cid/content/models/:mid" element={<ModelDetailPage />} />
-        <Route path="/c/:cid/teaching/attendance" element={<AttendancePage />} />
+        <Route path="/c/:cid/teaching/attendance" element={<P roles={T}><AttendancePage /></P>} />
         <Route path="/c/:cid/teaching/activities" element={<P roles={TS}><ClassroomPage /></P>} />
         <Route path="/c/:cid/teaching/practice" element={<PracticeListPage />} />
         <Route path="/c/:cid/teaching/practice/:sid" element={<PracticeScenePage />} />
@@ -157,5 +171,6 @@ export function AppRoutes() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    <RouteVersionNotice />
   </Suspense>;
 }

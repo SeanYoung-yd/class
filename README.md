@@ -29,6 +29,10 @@ npm start
 - `npm run dev` 与 `npm run preview` 可单独运行网页，业务数据保存在当时使用的浏览器。共享通知、直播、磁盘素材及实际来源 IP 验证通过本机服务使用。
 - 账号与课堂时钟用于本次本地交付。学校统一认证、教务、真实人脸识别和外部模型的接入状态见逐项自测。
 
+## 更新前端
+
+发布时将上一版的构建目录单独保留，并将 EDUCOURSE_PREVIOUS_DIST 指向该目录。容器部署时可将上一版目录只读挂载，例如将其挂载到 /previous-dist 后设置 EDUCOURSE_PREVIOUS_DIST=/previous-dist。服务优先读取当前版本，仅对缺失的 /assets/ 文件回退到上一版。请将 EDUCOURSE_DATA_DIR 保持在同一持久卷，以便更新后继续使用有效登录会话。
+
 ## 验证记录
 
 ```powershell

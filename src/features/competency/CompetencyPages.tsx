@@ -167,7 +167,7 @@ export function TaskPage() {
 export function TaskPointPage() {
   const cid = useCid(); const { tpid = '' } = useParams(); const user = useSession((s) => s.user);
   const q = useQuery({ queryKey: ['taskpoint', cid, tpid], queryFn: () => api.competency.taskpoint(cid, tpid) });
-  const capture = useVideoAttendance(cid, user?.role === 'student' && q.data?.type === 'video' && !q.data?.locked);
+  const capture = useVideoAttendance(cid, tpid, user?.role === 'student' && q.data?.type === 'video' && !q.data?.locked);
   const chain = useQuery({ queryKey: ['tp-chain', cid, tpid], queryFn: () => api.competency.chain(cid, tpid) });
   const videoQ = useQuery({ queryKey: ['tp-video', cid, tpid], queryFn: () => api.video.get(cid, tpid), enabled: q.data?.type === 'video' });
   const { run, busy, error } = useAsyncAction();

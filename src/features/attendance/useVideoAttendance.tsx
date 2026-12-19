@@ -3,12 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/api';
 import { cameraErrorMessage, captureFrame, openCamera, stopStream } from '@/lib/camera';
 
-type PlaybackEvent = 'start' | 'playing' | 'resume' | 'end' | 'pause';
-const scenes = {
-  start: '视频开始', playing: '播放中', resume: '暂停再播', end: '视频结束'
-} as const;
+import type { VideoAttendanceEvent } from '@/domain/attendance';
 
-export function useVideoAttendance(cid: string, enabled: boolean) {
+type PlaybackEvent = Exclude<VideoAttendanceEvent, 'interval' | 'random'> | 'pause';
+
+export function useVideoAttendance(cid: string, tpid: string, enabled: boolean) {
   const policy = useQuery({ queryKey: ['attendance-policy', cid], queryFn: () => api.attendance.policy(cid), enabled });
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -27,11 +26,17 @@ export function useVideoAttendance(cid: string, enabled: boolean) {
     pending.current = null;
   }
 
-  useEffect(() => () => {
-    active.current = false;
-    clearTimer();
-    stopStream(stream.current);
-  }, []);
+  useEffect(() => {
+    setReady(false);
+    setPreviewOpen(false);
+    setError('');
+    return () => {
+      active.current = false;
+      clearTimer();
+      stopStream(stream.current);
+      stream.current = null;
+    };
+  }, [cid, tpid]);
 
   useEffect(() => {
     if (video.current && stream.current) video.current.srcObject = stream.current;
@@ -51,14 +56,11 @@ export function useVideoAttendance(cid: string, enabled: boolean) {
     } finally { setBusy(false); }
   }
 
-  async function capture(scene: string) {
+  async function capture(event: VideoAttendanceEvent) {
     let image = '';
     try {
       if (video.current && stream.current && video.current.readyState >= 2) image = captureFrame(video.current);
-      const result = await api.attendance.capture(cid, {
-        scene, trigger: '视频学习', policy: configuration.strategy,
-        image, source: image ? 'camera' : 'manual'
-      });
+      const result = await api.attendance.captureVideo(cid, tpid, event, image);
       if (result.blocked) {
         setReady(false);
         setPreviewOpen(false);
@@ -81,7 +83,7 @@ export function useVideoAttendance(cid: string, enabled: boolean) {
     const seconds = random ? min + Math.random() * Math.max(0, max - min) : configuration.intervalSec;
     pending.current = window.setTimeout(async () => {
       if (!active.current) return;
-      await capture(random ? '播放中随机' : '播放中定时');
+      await capture(random ? 'random' : 'interval');
       schedule();
     }, seconds * 1000);
   }
@@ -96,7 +98,7 @@ export function useVideoAttendance(cid: string, enabled: boolean) {
       active.current = true;
       schedule();
     }
-    if (event !== 'pause') void capture(scenes[event]);
+    if (event !== 'pause') void capture(event);
   }
 
   const controls = captureEnabled ? <div className="notice" style={{ marginBottom: 8 }}>

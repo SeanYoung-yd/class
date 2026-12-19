@@ -17,6 +17,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 export function RoleGate({ roles, children }: { roles?: string[]; children: ReactNode }) {
   const user = useSession((s) => s.user);
   if (!roles || !user) return <>{children}</>;
-  if (!roles.includes(user.role)) return <Forbidden required={roles.map((role) => roleLabel(role)).join(' / ')} />;
+  if (!roles.includes(user.role)) {
+    const teacherOnly = roles.every((role) => role === 'teacher' || role === 'maintenance');
+    return <Forbidden teacherOnly={teacherOnly} required={roles.map((role) => roleLabel(role)).join(' / ')} />;
+  }
   return <>{children}</>;
 }

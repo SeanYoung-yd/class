@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { PageRequestError } from '@/components/PageRequestError';
 import { request } from '@/api/client';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Pagination, FilterBar, Field, Modal, StatCard as Kpi, StatusTag, Progress, cx, useToast, PillTabs } from '@/components/ui';
@@ -120,7 +121,7 @@ export function PaperDetailPage() {
   const q = useQuery({ queryKey: ['paper', cid, pid], queryFn: () => api.assessment.paper(cid, pid) });
   const { run, busy, error } = useAsyncAction();
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/assessment/papers'}>返回组卷</Link>} />;
   const d = q.data;
   const kpi = paperKpi(d);
   return <div>
@@ -234,7 +235,7 @@ export function GradingSheetPage() {
   useEffect(() => { if (q.data) { setScore(q.data.score ?? ''); setComment(q.data.comment ?? ''); if (!selectedQid && q.data.questions?.[0]) setSelectedQid(q.data.questions[0].questionId); } }, [q.data]);
   useEffect(() => { const v = sp.get('q'); if (v) setSelectedQid(v); }, [sp]);
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/assessment/grading'}>返回阅卷列表</Link>} />;
   const d = q.data; const questions: any[] = d.questions ?? [];
   return <div>
     <PageHeader eyebrow="考核评价 · 单份阅卷" title={`${d.studentName} 的答卷`} id={sheetId} sub={`${d.status} · ${d.annotations.length} 条批注 · 题级得分 · 归一化坐标`} actions={<Link className="btn" to={`/c/${cid}/assessment/grading`}>返回阅卷列表</Link>} />

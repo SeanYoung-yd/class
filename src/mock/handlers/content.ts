@@ -4,6 +4,40 @@ import { getDb, patchItem, patchMeta, createItem, deleteItem } from '../db';
 import { ok, courseOf, requireSession, requireTeacher, num, paginate, MockError, courseObject, assertCourse } from './util';
 import { validateClip } from '../rules';
 import { kbCounts } from '../selectors/roster';
+import { requireStudentTask, taskPointGate } from './design';
+import { videoAttendanceScenes } from '@/domain/attendance';
+import type { VideoAttendanceEvent } from '@/domain/attendance';
+
+function attendancePolicy(db: ReturnType<typeof getDb>) {
+  return (db.meta as any).attendancePolicy ?? {
+    sceneEnter: true, videoNodes: true, strategy: 'interval', intervalSec: 600,
+    randomRange: [300, 900], failurePolicy: 'continue_with_exception', source: 'camera', recognition: 'manual'
+  };
+}
+
+function recordCapture(
+  ctx: Parameters<typeof courseOf>[0],
+  course: ReturnType<typeof courseOf>,
+  sid: string,
+  scene: string,
+  trigger: string,
+  policy: string
+) {
+  const { db, cid, session } = course;
+  const rawImage = String(ctx.body?.image ?? '');
+  const image = rawImage.length <= 900_000 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawImage) ? rawImage : '';
+  const uploaded = session.role !== 'student' && ctx.body?.source === 'upload';
+  const source: AttendanceRecord['source'] = !image ? 'manual' : uploaded ? 'upload' : 'camera';
+  const configuration = attendancePolicy(db);
+  const blocked = !image && session.role === 'student' && configuration.failurePolicy === 'block';
+  const record: AttendanceRecord = {
+    id: 'ATT-' + crypto.randomUUID(), courseId: cid, studentId: sid, scene, trigger, policy,
+    result: blocked ? 'failed' : 'unverified', source, at: db.meta.teachingNow, image,
+    note: source === 'camera' ? '本人摄像头抓拍' : source === 'upload' ? '本地上传照片' : '未采集画面，已记录'
+  };
+  createItem('attendance', record, { actor: session.userId, action: '考勤记录', detail: scene });
+  return ok({ record, blocked, policy: configuration });
+}
 
 let contentSequence = 0;
 function uniqueContentId() { return `${Date.now().toString(36)}-${++contentSequence}`; }
@@ -406,8 +440,7 @@ export const contentRoutes: Route[] = [
   { method: 'POST', pattern: '/courses/:cid/media/recordings', handler: (ctx) => { requireTeacher(ctx); return ok({ id: `REC-AUD-${Date.now().toString(36)}`, url: null, durationSec: num(ctx.body?.durationSec, 12), notice: '录音仅本地对象 URL；未上传服务器' }); }},
   // Attendance
   { method: 'GET', pattern: '/courses/:cid/attendance/policy', handler: (ctx) => {
-    const { db } = courseOf(ctx); const p = (db.meta as any).attendancePolicy ?? { sceneEnter: true, videoNodes: true, strategy: 'interval', intervalSec: 600, randomRange: [300, 900], failurePolicy: 'continue_with_exception', source: 'camera', recognition: 'manual' };
-    return ok(p);
+    return ok(attendancePolicy(courseOf(ctx).db));
   }},
   { method: 'PUT', pattern: '/courses/:cid/attendance/policy', handler: (ctx) => {
     requireTeacher(ctx); const { db } = courseOf(ctx); const cur = (db.meta as any).attendancePolicy ?? {};
@@ -418,17 +451,18 @@ export const contentRoutes: Route[] = [
     patchMeta({ attendancePolicy: next }); return ok(next);
   }},
   { method: 'POST', pattern: '/courses/:cid/attendance/enter', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
-    const sid = s.role === 'student' ? s.studentId as string : String(ctx.body?.studentId ?? 'STU-02');
+    const s = requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const sid = String(ctx.body?.studentId ?? 'STU-02');
     courseObject(db.students, sid, cid, '学生不存在');
     const rec: AttendanceRecord = { id: `ATT-${Date.now().toString(36)}`, courseId: cid, studentId: sid, scene: '进入课程', trigger: '课程事件', policy: 'event', result: 'unverified', source: 'manual', at: db.meta.teachingNow, image: '', note: '已记录进入课程，等待采集画面' };
     createItem('attendance', rec, { actor: s.userId, action: '进入课程', detail: '自动记录' });
     return ok({ record: rec, message: '已记录进入课程' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/attendance/records/:rid/image', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
+    const s = requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
     const rec = courseObject(db.attendance, ctx.params.rid, cid, '考勤记录不存在');
-    if (s.role === 'student' && rec.studentId !== s.studentId) throw new MockError(404, 'NOT_FOUND', '考勤记录不存在或无权访问');
     const image = String(ctx.body?.image ?? '');
     if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > 900_000) throw new MockError(422, 'VALIDATION_FAILED', '请选择 JPEG、PNG 或 WebP 小图像');
     const source: AttendanceRecord['source'] = ctx.body?.source === 'upload' ? 'upload' : 'camera';
@@ -436,26 +470,30 @@ export const contentRoutes: Route[] = [
     return ok({ record: next });
   }},
   { method: 'POST', pattern: '/courses/:cid/attendance/capture', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
-    const sid = s.role === 'student' ? s.studentId as string : String(ctx.body?.studentId ?? 'STU-02');
-    courseObject(db.students, sid, cid, '学生不存在');
-    const scene = String(ctx.body?.scene ?? '进入课程');
-    const trigger = String(ctx.body?.trigger ?? '课程事件');
-    const policy = String(ctx.body?.policy ?? 'event');
-    const rawImage = String(ctx.body?.image ?? '');
-    const image = rawImage.length <= 900_000 && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawImage) ? rawImage : '';
-    const source: AttendanceRecord['source'] = image ? ctx.body?.source === 'upload' ? 'upload' : 'camera' : 'manual';
-    const policyObj = (db.meta as any).attendancePolicy ?? { failurePolicy: 'continue_with_exception' };
-    const blocked = !image && s.role === 'student' && policyObj.failurePolicy === 'block';
-    const rec: AttendanceRecord = {
-      id: `ATT-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`, courseId: cid, studentId: sid, scene, trigger, policy,
-      result: blocked ? 'failed' : 'unverified', source,
-      at: db.meta.teachingNow,
-      image,
-      note: source === 'camera' ? '本人摄像头抓拍' : source === 'upload' ? '本地上传照片' : '未采集画面，已记录'
-    };
-    createItem('attendance', rec, { actor: s.userId, action: '考勤记录', detail: scene });
-    return ok({ record: rec, blocked, policy: policyObj });
+    requireTeacher(ctx);
+    const course = courseOf(ctx);
+    const sid = String(ctx.body?.studentId ?? 'STU-02');
+    courseObject(course.db.students, sid, course.cid, '学生不存在');
+    return recordCapture(ctx, course, sid, String(ctx.body?.scene ?? '进入课程'), String(ctx.body?.trigger ?? '课程事件'), String(ctx.body?.policy ?? 'event'));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/taskpoints/:tpid/video-attendance', handler: (ctx) => {
+    const course = courseOf(ctx);
+    const { db, cid, session } = course;
+    if (session.role !== 'student' || !session.studentId) throw new MockError(403, 'FORBIDDEN', '请使用学生账号学习');
+    const task = courseObject(db.taskPoints, ctx.params.tpid, cid, '任务点不存在');
+    requireStudentTask(db, session.studentId, task);
+    if (task.type !== 'video') throw new MockError(404, 'NOT_FOUND', '视频任务点不存在');
+    const configuration = attendancePolicy(db);
+    if (!configuration.videoNodes || taskPointGate(db, session.studentId, task)?.locked) {
+      throw new MockError(403, 'FORBIDDEN', '当前任务点未开放视频考勤');
+    }
+    const event = String(ctx.body?.event ?? '');
+    if (!Object.prototype.hasOwnProperty.call(videoAttendanceScenes, event) ||
+      (event === 'interval' || event === 'random') && event !== configuration.strategy) {
+      throw new MockError(422, 'VALIDATION_FAILED', '视频考勤事件无效');
+    }
+    const scene = videoAttendanceScenes[event as VideoAttendanceEvent];
+    return recordCapture(ctx, course, session.studentId, scene, '视频学习', configuration.strategy);
   }},
   { method: 'GET', pattern: '/courses/:cid/attendance/records', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const s = requireSession(ctx); let items = db.attendance.filter((r) => r.courseId === cid);

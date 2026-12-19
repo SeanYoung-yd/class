@@ -79,7 +79,11 @@ export function studentCanAccess(db: ReturnType<typeof getDb>, sid: string, tp: 
   if (tp.tierSetIds.length && !tp.tierSetIds.includes(tier.tierId ?? '')) return false;
   return task.publishTargets.some((target) => target.type === 'individual' ? target.ids.includes(sid) : target.type === 'class' ? target.ids.includes(student.classId) : workspace(db, tp.courseId).pbl.groups.some((group) => target.ids.includes(group.id) && group.studentIds.includes(sid)));
 }
-function requireStudentTask(db: ReturnType<typeof getDb>, sid: string, tp: TaskPoint) {
+export function taskPointGate(db: ReturnType<typeof getDb>, sid: string, tp: TaskPoint) {
+  const group = db.taskGroups.find((entry) => entry.courseId === tp.courseId && entry.taskPointIds.includes(tp.id));
+  return group ? gateStatusFor(db, sid, group.id) : null;
+}
+export function requireStudentTask(db: ReturnType<typeof getDb>, sid: string, tp: TaskPoint) {
   if (!studentCanAccess(db, sid, tp)) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
 }
 function knowledgeVisible(db: ReturnType<typeof getDb>, kp: KnowledgePoint, sid?: string | null) {
@@ -283,8 +287,7 @@ export const designRoutes: Route[] = [
       const tier = resolveTier(db, db.students.find((s) => s.id === sid)?.overallScore ?? 0);
       if (tp.tierSetIds.length && !tp.tierSetIds.includes(tier.tierId ?? '')) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
     }
-    const incoming = db.taskGroups.find((g) => g.courseId === cid && g.taskPointIds.includes(tp.id));
-    const gate = incoming ? gateStatusFor(db, sid ?? 'STU-01', incoming.id) : null;
+    const gate = taskPointGate(db, sid ?? 'STU-01', tp);
     const locked = session.role === 'student' && gate ? gate.locked : false;
     const realType = ['video','doc','quiz','homework'].includes(tp.type);
     const checkinOpen = tp.type === 'checkin' || tp.type === 'custom' && workspace(db, cid).checkins.includes(tp.id);

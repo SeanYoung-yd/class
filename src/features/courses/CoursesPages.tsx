@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { PageRequestError } from '@/components/PageRequestError';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, StatCard, StateView, Loading, Field, Progress } from '@/components/ui';
 import { fmtDate, useAsyncAction } from '../common';
@@ -42,7 +43,7 @@ export function OverviewPage() {
   const user = useSession((state) => state.user);
   if (user?.role === 'student') return <StudentOverview cid={cid} sid={user.studentId!} />;
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to="/courses">返回课程列表</Link>} />;
   const d = q.data;
   const links: CourseLink[] = d.links;
   const graphLink = links.find((link) => link.path.endsWith('/design/graph'));
@@ -102,7 +103,7 @@ function StudentOverview({ cid, sid }: { cid: string; sid: string }) {
   const notifications = useQuery({ queryKey: ['notifications', cid, sid], queryFn: () => api.notifications.list(cid), refetchInterval: httpMode === 'http' ? 5000 : false });
   const media = useQuery({ queryKey: ['published-media', cid, sid], queryFn: () => api.media.docs(cid) });
   if (course.isLoading || path.isLoading) return <Loading />;
-  if (!course.data || !path.data) return <StateView kind="error" />;
+  if (!course.data || !path.data) return <PageRequestError query={!course.data ? course : path} back={<Link className="btn" to="/courses">返回课程列表</Link>} />;
   const base = `/c/${cid}`;
   const available = path.data.taskPoints.filter((task: any) => !task.elective);
   const { done, total, rate } = path.data.completion;

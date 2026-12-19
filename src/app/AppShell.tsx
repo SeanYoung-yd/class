@@ -6,6 +6,7 @@ import { httpMode } from '@/api/client';
 import { BRAND, resolveNav, workspaces, studentWorkspaces, moduleLabel } from './navigation';
 import { PRODUCT } from '@/data/labels';
 import { useSession } from './session';
+import { currentCourseId } from './courseScope';
 import { subscribe } from '@/mock/events';
 import { reloadDb } from '@/mock/db';
 import { cx } from '@/components/ui';
@@ -15,18 +16,13 @@ import type { MouseEvent } from 'react';
 
 const ROLE_LABEL: Record<string, string> = { teacher: '教师', student: '学生', course_admin: '课程管理员', maintenance: '维护人员' };
 
-function useCid() {
-  const loc = useLocation();
-  return loc.pathname.match(/\/c\/([^/]+)/)?.[1] ?? 'COURSE-CSI-001';
-}
-
 export function AppShell() {
   const loc = useLocation();
   const nav = useNavigate();
   const qc = useQueryClient();
   const user = useSession((s) => s.user);
   const logout = useSession((s) => s.logout);
-  const cid = useCid();
+  const cid = loc.pathname.match(/\/c\/([^/]+)/)?.[1] ?? currentCourseId(user) ?? 'COURSE-CSI-001';
   const resolved = useMemo(() => resolveNav(cid, loc.pathname, user?.role), [cid, loc.pathname, user?.role]);
   const fallback = useMemo(() => fallbackNav(cid, loc.pathname), [cid, loc.pathname]);
   const current = resolved.module ? resolved : fallback;
@@ -51,9 +47,10 @@ export function AppShell() {
   const teachingNow = overview.data?.teachingNow;
 
   useEffect(() => {
-    const w = current.workspace?.key ?? 'design';
+    const defaultGroup = user?.role === 'student' ? 'student' : 'design';
+    const w = current.workspace?.key === 'course' ? defaultGroup : current.workspace?.key ?? defaultGroup;
     setOpenGroups((s) => ({ ...s, [w]: true }));
-  }, [current.workspace?.key]);
+  }, [current.workspace?.key, user?.role]);
 
   useEffect(() => { setMobileNavOpen(false); }, [loc.pathname]);
 

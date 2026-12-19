@@ -1,4 +1,5 @@
 import { request } from './client';
+import type { VideoAttendanceEvent } from '@/domain/attendance';
 import type {
   AnswerSheet, AssetSpec, AttendanceRecord, BenchmarkCourse, ChainMessage, ChainResource, ComplianceEvidence,
   Course, CourseContext, DedupReport, Deliverable, ExhibitionBoard, Graph, Job, KnowledgePoint, Literature,
@@ -135,6 +136,8 @@ export const api = {
     embed: (cid: string, mid: string, taskPointId: string) => post<any>(`${c(cid)}/models/${mid}/embed`, { taskPointId })
   },
   attendance: {
+    captureVideo: (cid: string, tpid: string, event: VideoAttendanceEvent, image: string) =>
+      post<{ record: AttendanceRecord; blocked: boolean }>(c(cid) + '/taskpoints/' + encodeURIComponent(tpid) + '/video-attendance', { event, image }),
     policy: (cid: string) => get<any>(`${c(cid)}/attendance/policy`),
     savePolicy: (cid: string, body: any) => put<any>(`${c(cid)}/attendance/policy`, body),
     capture: (cid: string, body: any) => post<any>(`${c(cid)}/attendance/capture`, body),

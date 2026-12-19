@@ -9,6 +9,9 @@ import { convertLegacyFile } from './extract-legacy.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = resolve(root, 'dist');
+const previousAssets = process.env.EDUCOURSE_PREVIOUS_DIST
+  ? resolve(process.env.EDUCOURSE_PREVIOUS_DIST, 'assets')
+  : null;
 const routerFile = resolve(root, 'dist-server', 'router.js');
 if (!existsSync(routerFile) || !existsSync(resolve(dist, 'index.html'))) {
   process.exitCode = 1;
@@ -40,7 +43,13 @@ async function start() {
   });
 
   const { mockRequest } = await import('../dist-server/router.js');
-  const sessions = new Map();
+  const sessionFile = resolve(dataDir, 'sessions.json');
+  const sessions = new Map(Object.entries(existsSync(sessionFile) ? JSON.parse(readFileSync(sessionFile, 'utf8')) : {}));
+  function persistSessions() {
+    const temporary = sessionFile + '.tmp';
+    writeFileSync(temporary, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 });
+    renameSync(temporary, sessionFile);
+  }
   const types = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -60,9 +69,13 @@ async function start() {
       if (url.pathname.startsWith('/api/')) {
         const path = url.pathname.slice(4);
         const token = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
-        const candidate = token ? sessions.get(token) : undefined;
+        const tokenId = token ? sessionDigest(token) : undefined;
+        const candidate = tokenId ? sessions.get(tokenId) : undefined;
         const session = candidate && Date.parse(candidate.expiresAt) > Date.now() ? candidate : null;
-        if (candidate && !session) sessions.delete(token);
+        if (candidate && !session) {
+          sessions.delete(tokenId);
+          persistSessions();
+        }
         const method = req.method ?? 'GET';
         if (path === '/files/extract' && method === 'POST') {
           if (!session || session.role === 'student') return json(res, 403, error(403, 'FORBIDDEN', '需要教师角色'));
@@ -111,6 +124,7 @@ async function start() {
             return json(res, 403, error(403, 'FORBIDDEN', '需要教师角色'));
           }
           session.role = body?.enabled === true ? 'maintenance' : 'teacher';
+          persistSessions();
           return json(res, 200, { data: { ...session, token } });
         }
         const result = await mockRequest(method, path, body, Object.fromEntries(url.searchParams), session, req.headers['idempotency-key'], ip);
@@ -118,20 +132,31 @@ async function start() {
         if (path === '/auth/login' && result?.data && method === 'POST') {
           for (const [id, user] of sessions) if (Date.parse(user.expiresAt) <= Date.now()) sessions.delete(id);
           const id = randomBytes(32).toString('hex');
-          sessions.set(id, result.data);
+          sessions.set(sessionDigest(id), result.data);
+          persistSessions();
           return json(res, 200, { data: { ...result.data, token: id } });
         }
-        if (path === '/auth/logout' && token && method === 'POST') sessions.delete(token);
+        if (path === '/auth/logout' && tokenId && method === 'POST' && sessions.delete(tokenId)) persistSessions();
         return json(res, 200, result);
       }
       if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, error(405, 'METHOD_NOT_ALLOWED', '请求方式不支持'));
-      const path = resolve(dist, '.' + decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));
+      const resource = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+      const isAsset = resource.startsWith('/assets/');
+      let path = resolve(dist, '.' + resource);
       if (!path.startsWith(dist + sep)) return json(res, 404, error(404, 'NOT_FOUND', '文件不存在'));
-      const info = await stat(path).catch(() => null);
+      if (isAsset && !path.startsWith(resolve(dist, 'assets') + sep)) return json(res, 404, error(404, 'NOT_FOUND', '文件不存在'));
+      let info = await stat(path).catch(() => null);
+      if (!info?.isFile() && isAsset && previousAssets) {
+        const previous = resolve(previousAssets, '.' + resource.slice('/assets'.length));
+        if (previous.startsWith(previousAssets + sep)) {
+          path = previous;
+          info = await stat(path).catch(() => null);
+        }
+      }
       if (!info?.isFile()) return json(res, 404, error(404, 'NOT_FOUND', '文件不存在'));
       const isIndex = path === resolve(dist, 'index.html');
       res.setHeader('Content-Type', types[extname(path)] ?? 'application/octet-stream');
-      res.setHeader('Cache-Control', url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+      res.setHeader('Cache-Control', isAsset ? 'public, max-age=31536000, immutable' : 'no-cache');
       if (isIndex) {
         const content = (await readFile(path, 'utf8')).replace('<head>', '<head><meta name="educourse-api" content="http">');
         res.setHeader('Content-Length', Buffer.byteLength(content));
@@ -168,6 +193,10 @@ async function start() {
     console.log(`智慧课程平台 ${key && cert ? 'https' : 'http'}://${host}:${port}/`);
     console.log(`数据目录 ${dataDir}`);
   });
+}
+
+function sessionDigest(token) {
+  return createHash('sha256').update(token).digest('hex');
 }
 
 function error(status, code, message) {

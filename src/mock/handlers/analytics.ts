@@ -67,6 +67,7 @@ export const analyticsRoutes: Route[] = [
     const { db, cid } = courseOf(ctx); studentSelf(ctx, ctx.params.sid);
     const s = requireSession(ctx);
     if (s.role === 'course_admin') throw new MockError(403, 'FORBIDDEN', '课程管理员不查看学生个人明细');
+    courseObject(db.students, ctx.params.sid, cid, '学生不存在');
     const profile = studentProfile(db, cid, ctx.params.sid);
     const progress = db.progress.filter((p) => p.courseId === cid && p.studentId === profile.student.id)
       .map((p) => ({ ...p, taskPoint: db.taskPoints.find((t) => t.id === p.taskPointId) ?? null }))

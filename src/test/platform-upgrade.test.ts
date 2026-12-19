@@ -24,6 +24,44 @@ beforeEach(() => { resetAll(); });
 afterEach(() => { resetAll(); });
 
 describe('按课程与角色贯通', () => {
+  it('学生菜单仅显示学习入口，考勤管理写入返回 403', async () => {
+    const navigation = (await courseCall('GET', '/nav', undefined, a)).data;
+    expect(navigation.workspaces.map((workspace: { key: string }) => workspace.key)).toEqual(['student']);
+    expect(navigation.workspaces[0].modules.map((module: { key: string }) => module.key)).toEqual([
+      'student-tasks', 'student-grades', 'student-practice', 'student-exams', 'peer', 'recommendations'
+    ]);
+    const count = getDb().attendance.length;
+    for (const [method, route] of [
+      ['PUT', '/attendance/policy'],
+      ['POST', '/attendance/enter'],
+      ['POST', '/attendance/capture'],
+      ['PUT', '/attendance/records/ATT-001/image']
+    ]) {
+      expect((await courseCall(method, route, { studentId: a.studentId }, a)).error.status).toBe(403);
+    }
+    expect(getDb().attendance).toHaveLength(count);
+    const registered = (await courseCall('POST', '/attendance/enter', { studentId: a.studentId })).data;
+    expect(registered.record.studentId).toBe(a.studentId);
+  });
+
+  it('学生视频考勤绑定本人、视频任务及事件', async () => {
+    const path = '/taskpoints/TP-001/video-attendance';
+    const saved = (await courseCall('POST', path, { event: 'start', studentId: b.studentId, scene: '进入课程' }, a)).data;
+    expect(saved.record).toMatchObject({ studentId: a.studentId, scene: '视频开始', trigger: '视频学习' });
+    expect((await courseCall('POST', path, { event: '课程登记' }, a)).error.status).toBe(422);
+    expect((await courseCall('POST', '/taskpoints/TP-999/video-attendance', { event: 'start' }, a)).error.status).toBe(404);
+    expect((await courseCall('POST', path, { event: 'start' })).error.status).toBe(403);
+    await courseCall('PUT', '/attendance/policy', { videoNodes: false });
+    expect((await courseCall('POST', path, { event: 'start' }, a)).error.status).toBe(403);
+  });
+
+  it('不存在的学生档案和越权学生档案均返回 404', async () => {
+    const missing = (await courseCall('GET', '/analytics/students/STU-31')).error;
+    const forbidden = (await courseCall('GET', '/analytics/students/STU-02', undefined, a)).error;
+    expect(missing.status).toBe(404);
+    expect(forbidden.status).toBe(404);
+    expect((await courseCall('GET', '/analytics/students/STU-01', undefined, a)).data.student.id).toBe(a.studentId);
+  });
   it('验证码一次性，两名学生可登录且无管理数据', async () => {
     const challenge = (await call('GET', '/auth/captcha', undefined, null)).data;
     const [first, second] = challenge.prompt.match(/\d+/g).map(Number);

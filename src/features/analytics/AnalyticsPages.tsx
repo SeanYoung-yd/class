@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { PageRequestError } from '@/components/PageRequestError';
 import { useSession } from '@/app/session';
 import { request } from '@/api/client';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, DataTable, FilterBar, Field, MiniBars, Sparkline, StatusTag, cx } from '@/components/ui';
@@ -63,7 +64,7 @@ export function StudentProfilePage() {
   const cid = useCid(); const { sid = 'STU-01' } = useParams();
   const q = useQuery({ queryKey: ['student-profile', cid, sid], queryFn: () => api.analytics.student(cid, sid) });
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" title="无权访问或对象不存在" description="学生仅可查看本人档案；越权不泄露对象是否存在。" actions={<Link className="btn" to={`/c/${cid}/analytics/dashboard`}>返回看板</Link>} />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/overview'}>返回课程首页</Link>} />;
   const d = q.data;
   return <div>
     <PageHeader eyebrow="学习分析 · 学生档案" title={`${d.student.name} 的学习档案`} id={sid} sub={`${d.student.studentNo} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 分层 ${d.tier.label}`} actions={<Link className="btn" to={`/c/${cid}/analytics/dashboard`}>返回看板</Link>} />

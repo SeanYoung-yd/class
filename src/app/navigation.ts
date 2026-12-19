@@ -45,10 +45,7 @@ export function workspaces(cid: string): NavWorkspace[] {
   ];
 }
 export function studentWorkspaces(cid: string): NavWorkspace[] {
-  const all = workspaces(cid);
-  const allowed: Record<string, string[]> = { design: ['graph', 'competency', 'portal'], content: ['models'], teaching: ['attendance', 'practice', 'activities', 'notices'], student: ['student-tasks', 'student-grades', 'student-practice', 'student-exams', 'peer', 'recommendations'] };
-  return all.map((w) => ({ ...w, modules: w.modules.filter((m) => (allowed[w.key] ?? []).includes(m.key)) })).filter((w) => w.modules.length)
-    .sort((a, b) => (a.key === 'student' ? -1 : b.key === 'student' ? 1 : 0));
+  return workspaces(cid).filter((workspace) => workspace.key === 'student');
 }
 export function resolveNav(cid: string, pathname: string, role?: string): { workspace: NavWorkspace | null; module: NavModule | null } {
   const list = role === 'student' ? studentWorkspaces(cid) : workspaces(cid);

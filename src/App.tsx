@@ -1,5 +1,8 @@
+import { useLocation } from 'react-router-dom';
 import { AppRoutes } from '@/app/routes';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
+
 export default function App() {
-  return <ErrorBoundary><AppRoutes /></ErrorBoundary>;
+  const location = useLocation();
+  return <ErrorBoundary routeKey={location.key}><AppRoutes /></ErrorBoundary>;
 }

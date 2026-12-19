@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { PageRequestError } from '@/components/PageRequestError';
 import { PageHeader, Card, Loading, StateView, Field, cx, useToast } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
 import { downloadBlob, generatePdf } from '@/lib/pdf';
@@ -107,7 +108,7 @@ export function LiteratureReaderPage() {
     if (activeParagraph !== undefined) document.getElementById(`literature-paragraph-${activeParagraph}`)?.scrollIntoView({ block: 'center' });
   }, [page, activeParagraph]);
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/research/literature'}>返回文献列表</Link>} />;
   const d = q.data;
   const pageData = d.pages.find((p) => p.pageNo === page);
   const toc = d.pages.filter((p, index) => d.pages.findIndex((other) => title(other) === title(p)) === index && title(p).toLowerCase().includes(tocSearch.toLowerCase()));
