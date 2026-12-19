@@ -5,15 +5,15 @@ import { api } from '@/api/api';
 import { request } from '@/api/client';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, AiBadge, ReviewBadge, Modal, Field, InfoNote, DataTable, ConfirmDialog, cx, useToast } from '@/components/ui';
-import { GraphCanvas, GraphListTable, FORMS } from '@/renderers/GraphCanvas';
+import { GraphCanvas, GraphListTable, FORMS, RELATION_STYLES } from '@/renderers/GraphCanvas';
 import { taskPointTypeLabel, graphFormLabel } from '@/data/labels';
 import { useAsyncAction, useCid, go } from '../common';
+import { KNOWLEDGE_RELATION_LABELS } from '@/domain/knowledgeRelations';
+import { CATEGORY_COLORS, KnowledgeSearch, KnowledgeRelationDialog, microcoursePath } from './KnowledgeSearch';
 import { beautifyFeedback } from './beautify';
 import type { GraphForm, GraphNode, GraphEdge, Graph, Chapter, KnowledgePoint } from '@/types/domain';
 import '../media/courseContent.css';
 
-const CATEGORY_COLORS: Record<string, string> = { 事实性: '#1668DC', 概念性: '#389E0D', 程序性: '#D46B08', 元认知: '#722ED1' };
-const PRESET_TAGS = ['重点', '难点', '考点'];
 const CHAPTERS = (cid: string) => request<(Chapter & { knowledgeCount: number })[]>('GET', `/courses/${cid}/graph-chapters`);
 const LAST_FORM = 'educourse.ui.graph.form';
 
@@ -57,7 +57,7 @@ export function GraphListPage() {
         </dl>
       </article>)}
     </div>}
-    <KnowledgeSearch cid={cid} isStudent={isStudent} />
+    <KnowledgeSearch key={cid} cid={cid} canEdit={user?.role === 'teacher' || user?.role === 'maintenance'} />
     <Modal open={modal === 'ai'} title="AI 生成知识图谱" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('ai')} disabled={busy}>{busy ? '生成中…' : '生成图谱'}</button></>}>
       <div className="stack"><InfoNote>生成内容带“AI 生成/待审核”标识，审核前不发布到学生端。</InfoNote>{chapterOptions}<Field label="图谱名称"><input className="input" value="AI 生成知识图谱" readOnly /></Field></div>
     </Modal>
@@ -81,6 +81,7 @@ export function GraphEditPage() {
   const [beautify, setBeautify] = useState('使用警务蓝配色，突出核心节点'); const [showList, setShowList] = useState(false); const [dirty, setDirty] = useState(false);
   const [editing, setEditing] = useState(false);
   const [colorCategory, setColorCategory] = useState(false);
+  const [relationPoint, setRelationPoint] = useState<KnowledgePoint | null>(null);
   const [edgeKind, setEdgeKind] = useState('关联');
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncMode, setSyncMode] = useState('全量');
@@ -89,7 +90,15 @@ export function GraphEditPage() {
   const [edgeToDelete, setEdgeToDelete] = useState<GraphEdge | null>(null); const [nodeToDelete, setNodeToDelete] = useState<GraphNode | null>(null); const [blockedRefs, setBlockedRefs] = useState<any[]>([]);
   const { run, busy, error } = useAsyncAction();
   const toast = useToast();
-  useEffect(() => { if (q.data) { setNodes(q.data.nodes); setEdges(q.data.edges); setName(q.data.name); setVersion(q.data.version); } }, [q.data]);
+  const graphNodes = q.data?.nodes, graphEdges = q.data?.edges, graphName = q.data?.name, graphVersion = q.data?.version;
+  useEffect(() => {
+    if (graphNodes && graphEdges && graphVersion != null) {
+      setNodes(graphNodes);
+      setEdges(graphEdges);
+      setName(graphName ?? '');
+      setVersion(graphVersion);
+    }
+  }, [graphNodes, graphEdges, graphName, graphVersion]);
   useEffect(() => { localStorage.setItem(LAST_FORM, form); }, [form]);
   const data = useQuery({ queryKey: ['graph-kps', cid], queryFn: () => api.rules.kps(cid, { allCourses: true }) });
   const displayNodes = useMemo(() => {
@@ -98,6 +107,11 @@ export function GraphEditPage() {
     return nodes.map((node) => ({ ...node, style: { ...node.style, fill: CATEGORY_COLORS[categories.get(node.sourceKpId ?? '') ?? ''] ?? node.style?.fill } }));
   }, [nodes, data.data, colorCategory]);
   const selectedNode = useMemo(() => nodes.find((n) => n.id === selected), [nodes, selected]);
+  const selectedPoint = (data.data?.items as KnowledgePoint[] | undefined)?.find((point) => point.id === selectedNode?.sourceKpId);
+  const displayEdges = useMemo(() => {
+    const nodeIds = new Set(nodes.map((node) => node.id));
+    return [...edges, ...(q.data?.knowledgeEdges ?? []).filter((edge) => nodeIds.has(edge.sourceId) && nodeIds.has(edge.targetId))];
+  }, [edges, nodes, q.data?.knowledgeEdges]);
   useEffect(() => { if (selectedNode) { setName(selectedNode.name); setLevel(selectedNode.level); } }, [selectedNode]);
 
   if (q.isLoading) return <Loading />;
@@ -149,9 +163,13 @@ export function GraphEditPage() {
             <p className="caption">{FORMS.find((f) => f.key === form)?.note}{!showList && (isStudent ? ' · 拖拽平移 · 点击节点查看' : ' · 拖拽平移 · 点击选择节点')}</p>
           </div>
           {showList ? <GraphListTable nodes={nodes} onSelect={(id) => { setSelected(id); setShowList(false); }} /> : <>
-            <GraphCanvas nodes={displayNodes} edges={edges} form={form} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} height={560} />
-            <div className="row graph-legend"><span className="caption">图例</span><span className="tag blue">根节点</span><span className="tag">章节/节</span><span className="tag gray">知识点</span><span className="tag gold">跨链关系</span>{colorCategory && Object.entries(CATEGORY_COLORS).map(([category, color]) => <span className="tag" key={category} style={{ color, borderColor: color }}>{category}</span>)}</div>
+            <GraphCanvas nodes={displayNodes} edges={displayEdges} form={form} selectedId={selected} onSelect={setSelected} zoom={zoom} onZoom={setZoom} height={560} />
+            <div className="row graph-legend"><span className="caption">图例</span><span className="tag blue">根节点</span><span className="tag">章节/节</span><span className="tag gray">知识点</span>{Object.entries(KNOWLEDGE_RELATION_LABELS).map(([type, label]) => <span className="tag" key={type} style={{ color: RELATION_STYLES[type].color, borderColor: RELATION_STYLES[type].color }}>{label}{RELATION_STYLES[type].directed && ' →'}</span>)}{colorCategory && Object.entries(CATEGORY_COLORS).map(([category, color]) => <span className="tag" key={category} style={{ color, borderColor: color }}>{category}</span>)}</div>
           </>}
+          {selectedPoint && <div className="between"><b>{selectedPoint.name}</b><div className="btn-row">
+            <Link className="btn btn-sm" to={microcoursePath(selectedPoint)}>查看微课</Link>
+            <button className="btn btn-sm" onClick={() => setRelationPoint(selectedPoint)}>双向关联</button>
+          </div></div>}
         </Card>
         {!isStudent && <Card title="AI 美化" meta="仅识别配色/节点样式/强调核心三类；不修改节点与关系数量">
           <div className="row"><input className="input" style={{ flex: 1, minWidth: 220 }} value={beautify} onChange={(e) => setBeautify(e.target.value)} aria-label="美化指令" /><button className="btn" disabled={busy} onClick={async () => { const r = await run(async () => { const res = await api.graphs.beautify(cid, gid, beautify); if (res.applied) { setNodes(res.graph.nodes); setVersion(res.graph.version); setDirty(true); } return res; }); if (r) { const fb = beautifyFeedback(r); toast.push(fb.type, fb.text); } }}>应用美化</button></div>
@@ -195,96 +213,10 @@ export function GraphEditPage() {
         {preview && <div className="notice">目标课程 {preview.targetCourseName}，共选中 {preview.total} 个节点，新增 {preview.addCount} 个，冲突 {preview.conflictCount} 个。</div>}
       </div>
     </Modal>}
+    {relationPoint && <KnowledgeRelationDialog key={relationPoint.id} point={relationPoint} canEdit={!isStudent} onClose={() => setRelationPoint(null)} />}
     <ConfirmDialog open={!!nodeToDelete} title={`删除节点 ${nodeToDelete?.id ?? ''}`} impact={<div>将删除节点“{nodeToDelete?.name}”。{nodes.some((n) => n.parentId === nodeToDelete?.id) ? `其 ${nodes.filter((n) => n.parentId === nodeToDelete?.id).length} 个子节点将迁移到父节点 ${nodeToDelete?.parentId ?? '根'}。` : '该节点无子节点。'} 保存图谱后生效。</div>} confirmText="确认删除节点" danger onCancel={() => setNodeToDelete(null)} onConfirm={confirmDeleteNode} />
     <ConfirmDialog open={!!edgeToDelete} title="删除关系" impact={<div>将删除关系 <span className="mono">{edgeToDelete?.sourceId} → {edgeToDelete?.targetId}</span>（{edgeToDelete?.label}）。保存图谱后生效。</div>} confirmText="确认删除关系" danger onCancel={() => setEdgeToDelete(null)} onConfirm={confirmDeleteEdge} />
   </div>;
 }
 
-function KnowledgeSearch({ cid, isStudent }: { cid: string; isStudent: boolean }) {
-  const [text, setText] = useState(''); const [tag, setTag] = useState(''); const [category, setCategory] = useState('');
-  const [editing, setEditing] = useState<any>(null); const [tags, setTags] = useState(''); const [cat, setCat] = useState('');
-  const [relations, setRelations] = useState<any>(null);
-  const [relationTarget, setRelationTarget] = useState('');
-  const [relationLabel, setRelationLabel] = useState('关联');
-  const [grouping, setGrouping] = useState(false);
-  const [limit, setLimit] = useState(12);
-  const cross = useQuery({ queryKey: ['cross-course-kps', cid], queryFn: () => api.rules.kps(cid, { allCourses: true }), enabled: !!relations && !isStudent });
-  const q = useQuery({ queryKey: ['kps', cid, text, tag, category], queryFn: () => api.rules.kps(cid, { q: text || undefined, tag: tag || undefined, category: category || undefined }) });
-  const { run, busy } = useAsyncAction();
-  async function openRelations(kp: KnowledgePoint) { const r = await run(() => api.rules.kpRelations(kp.courseId, kp.id)); if (r) { setRelations(r); setRelationTarget(''); } }
-  const visible: KnowledgePoint[] = q.data?.items?.slice(0, limit) ?? [];
-  const groups = grouping ? [...new Set(visible.map((kp) => kp.category))].map((name) => ({ name, items: visible.filter((kp) => kp.category === name) })) : [{ name: '', items: visible }];
-  return <Card title="知识点检索" meta="按名称、标签、分类搜索；知识点可跳转微课并查看双向关联">
-    <div className="filter-bar" style={{ marginBottom: 8 }}>
-      <Field label="名称"><input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="输入知识点名称" /></Field>
-      <Field label="标签"><select className="select" value={tag} onChange={(e) => setTag(e.target.value)}><option value="">全部标签</option>{(q.data?.tags ?? []).map((t: string) => <option key={t}>{t}</option>)}</select></Field>
-      <Field label="分类"><select className="select" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">全部分类</option>{(q.data?.categories ?? []).map((t: string) => <option key={t}>{t}</option>)}</select></Field>
-      <button className="btn" onClick={() => setGrouping((value) => !value)}>{grouping ? '全部卡片' : '分类卡片'}</button><button className="btn" onClick={() => { setText(''); setTag(''); setCategory(''); }}>清除筛选</button>
-    </div>
-    {q.isLoading ? <Loading /> : q.data?.empty ? <StateView kind="empty" title="没有匹配的知识点" description="调整关键词或清除筛选。" actions={<button className="btn" onClick={() => { setText(''); setTag(''); setCategory(''); }}>清除筛选</button>} /> : <div className="stack">{groups.map((group) => <section key={group.name}>{group.name && <h3>{group.name}</h3>}<div className="grid grid-3">{group.items.map((kp) => <div key={kp.id} className="card card-pad" style={{ boxShadow: 'none' }}>
-      <div className="between"><b style={{ fontSize: 13 }}>{kp.name}</b><span className="tag">{kp.category}</span></div>
-      <div className="row" style={{ marginTop: 6 }}>{kp.tags.slice(0, 4).map((t: string) => <span key={t} className="tag gray">{t}</span>)}</div>
-      <div className="btn-row" style={{ marginTop: 8 }}><Link className="link-btn" to={`/c/${cid}/content/media/microcourse?kp=${kp.id}`}>查看微课</Link><button className="link-btn" onClick={() => openRelations(kp)}>双向关联</button>{!isStudent && <button className="link-btn" onClick={() => { setEditing(kp); setTags(kp.tags.join('，')); setCat(kp.category); }}>编辑标签</button>}</div>
-    </div>)}</div></section>)}{visible.length < (q.data?.total ?? 0) && <button className="btn" onClick={() => setLimit((value) => value + 12)}>显示更多</button>}</div>}
-    <Modal open={!!editing} title="编辑知识点标签" onClose={() => setEditing(null)} footer={<><button className="btn" onClick={() => setEditing(null)}>取消</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const r = await run(() => api.rules.updateKp(cid, editing.id, { tags: tags.split(/[，,]/).map((x) => x.trim()).filter(Boolean), category: cat }), '知识点标签已保存'); if (r) { setEditing(null); q.refetch(); } }}>保存</button></>}>
-      <div className="stack"><Field label="标签（逗号分隔）"><input className="input" value={tags} onChange={(e) => setTags(e.target.value)} /></Field><div className="btn-row">{PRESET_TAGS.map((label) => <button key={label} className="btn btn-sm" type="button" onClick={() => setTags((value) => [...new Set([...value.split(/[，,]/).map((item) => item.trim()).filter(Boolean), label])].join('，'))}>{label}</button>)}</div><Field label="分类"><select className="select" value={cat} onChange={(e) => setCat(e.target.value)}>{[...new Set([cat, ...Object.keys(CATEGORY_COLORS)])].map((label) => <option key={label}>{label}</option>)}</select></Field></div>
-    </Modal>
-    <Modal open={!!relations} title="知识点双向关联" onClose={() => setRelations(null)} footer={<button className="btn" onClick={() => setRelations(null)}>关闭</button>}>
-      {relations && <div className="stack"><div><b>{relations.kp.name}</b><div className="caption">{relations.kp.category} · {relations.kp.tags.join('、')}</div></div><DataTable rows={relations.relations ?? []} rowKey={(r: any) => r.id} columns={[{ key: 'direction', title: '方向', render: (r: any) => r.direction === 'out' ? '本知识点 → 关联' : '关联 → 本知识点' }, { key: 'other', title: '关联知识点', render: (r: any) => r.other ? <><Link to={`/c/${r.other.courseId}/content/media/microcourse?kp=${r.other.id}`}>{r.other.name}</Link><button className="link-btn" onClick={() => openRelations(r.other)}>查看关联</button></> : '—' }, { key: 'relation', title: '关系' }]} empty={<div className="caption">暂无跨课关联。</div>} /><h3>关联资源</h3>{(relations.resources ?? []).map((resource: { id: string; name: string; kind: string }) => <div key={resource.id} className="between"><span>{resource.name}</span><span className="tag">{resource.kind}</span></div>)}{!isStudent && <div className="stack"><Field label="关联知识点"><select className="select" value={relationTarget} onChange={(e) => setRelationTarget(e.target.value)}><option value="">选择其他知识点</option>{(cross.data?.items ?? []).filter((item: KnowledgePoint) => item.id !== relations.kp.id).map((item: KnowledgePoint) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><Field label="关系名称"><input className="input" value={relationLabel} onChange={(e) => setRelationLabel(e.target.value)} /></Field><button className="btn btn-primary" disabled={!relationTarget || busy || !relationLabel.trim()} onClick={async () => { const response = await run(() => api.rules.addKpRelation(relations.kp.courseId, relations.kp.id, { toKpId: relationTarget, relation: relationLabel }), '已保存'); if (response) openRelations(relations.kp); }}>保存关联</button></div>}</div>}
-    </Modal>
-  </Card>;
-}
-
-type ProblemItem = { question: string; answer: string; orderNo: number; chapterId?: string; contentGroup?: string; response?: string };
-
-export function ProblemGraphPage() {
-  const cid = useCid();
-  const { gid = 'G-001' } = useParams();
-  const isStudent = useSession((state) => state.user?.role === 'student');
-  const q = useQuery({ queryKey: ['problem', cid, gid], queryFn: () => api.graphs.problem(cid, gid) });
-  const chapterQuery = useQuery({ queryKey: ['graph-chapters', cid], queryFn: () => CHAPTERS(cid) });
-  const knowledge = useQuery({ queryKey: ['problem-kps', cid], queryFn: () => api.rules.kps(cid) });
-  const [core, setCore] = useState('');
-  const [items, setItems] = useState<ProblemItem[]>([]);
-  const [chapterId, setChapterId] = useState('');
-  const [group, setGroup] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [answers, setAnswers] = useState<Record<number, string>>({});
-  const [comparisons, setComparisons] = useState<ProblemItem[]>([]);
-  const { run, busy, error } = useAsyncAction();
-  useEffect(() => {
-    if (!q.data) return;
-    setCore(q.data.coreQuestion);
-    setItems(q.data.children.map((item: ProblemItem, index: number) => ({ ...item, chapterId: item.chapterId ?? chapterQuery.data?.filter((chapter) => chapter.level === 1)[index]?.id ?? '' })));
-  }, [q.data, chapterQuery.data]);
-  const visible = items.filter((item) => (!chapterId || item.chapterId === chapterId) && (!group || item.contentGroup === group));
-  const pointList: KnowledgePoint[] = (knowledge.data?.items ?? []).filter((point: KnowledgePoint) => !chapterId || point.chapterId === chapterId || point.sectionId === chapterId);
-  const groups = [...new Set(items.map((item) => item.contentGroup).filter(Boolean))];
-  const graphNodes: GraphNode[] = [{ id: 'root', name: core, parentId: null, level: 0, sourceKpId: null }, ...visible.map((item) => ({ id: String(item.orderNo), name: item.question, parentId: 'root', level: 1, sourceKpId: null }))];
-  const graphEdges = graphNodes.slice(1).map((node) => ({ id: `link-${node.id}`, sourceId: 'root', targetId: node.id, label: '问题关联', relationType: 'related' }));
-  function update(orderNo: number, patch: Partial<ProblemItem>) {
-    setItems((previous) => previous.map((item) => item.orderNo === orderNo ? { ...item, ...patch } : item));
-  }
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  return <div className="stack">
-    <PageHeader title="问题图谱" sub="按单元探索核心问题与子问题，作答后查看参考答案。" actions={<><Link className="btn" to={`/c/${cid}/design/graph/${gid}`}>返回图谱</Link>{!isStudent && <button className="btn" onClick={() => setEditing((previous) => !previous)}>{editing ? '探索模式' : '编辑问题与内容组'}</button>}</>} />
-    {error && <div className="notice danger" role="alert">{error}</div>}
-    {editing ? <Card title="编辑问题图谱"><div className="stack">
-      <Field label="核心问题"><input className="input" value={core} onChange={(e) => setCore(e.target.value)} /></Field>
-      {items.map((item) => <section key={item.orderNo} className="card card-pad stack">
-        <Field label="子问题"><input className="input" value={item.question} onChange={(e) => update(item.orderNo, { question: e.target.value })} /></Field>
-        <Field label="标准答案"><textarea className="textarea" value={item.answer} onChange={(e) => update(item.orderNo, { answer: e.target.value })} /></Field>
-        <div className="grid grid-2"><Field label="教学单元"><select className="select" value={item.chapterId} onChange={(e) => update(item.orderNo, { chapterId: e.target.value })}><option value="">未分配</option>{chapterQuery.data?.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.name}</option>)}</select></Field><Field label="自定义内容组"><input className="input" value={item.contentGroup ?? ''} onChange={(e) => update(item.orderNo, { contentGroup: e.target.value })} /></Field></div>
-      </section>)}
-      <div className="btn-row"><button className="btn" onClick={() => setItems((previous) => [...previous, { orderNo: Math.max(0, ...previous.map((item) => item.orderNo)) + 1, question: '', answer: '' }])}>新增子问题</button><button className="btn btn-primary" disabled={busy} onClick={async () => { const response = await run(() => api.graphs.saveProblem(cid, gid, { coreQuestion: core, children: items }), '已保存'); if (response) { q.refetch(); setEditing(false); } }}>保存问题图谱</button></div>
-    </div></Card> : <>
-      <Card title="探索范围"><div className="grid grid-2"><Field label="教学单元"><select className="select" value={chapterId} onChange={(e) => { setChapterId(e.target.value); setComparisons([]); }}><option value="">全部单元</option>{chapterQuery.data?.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.name}</option>)}</select></Field><Field label="内容组"><select className="select" value={group} onChange={(e) => { setGroup(e.target.value); setComparisons([]); }}><option value="">全部内容组</option>{groups.map((label) => <option key={label}>{label}</option>)}</select></Field></div></Card>
-      <Card title="问题网络"><GraphCanvas nodes={graphNodes} edges={graphEdges} form="network" height={390} onSelect={(id) => document.getElementById(`answer-${id}`)?.focus()} /></Card>
-      {chapterId && <Card title="本单元知识点"><div className="row">{pointList.map((point) => <Link className="tag blue" key={point.id} to={`/c/${cid}/content/media/microcourse?kp=${point.id}`}>{point.name}</Link>)}</div></Card>}
-      <Card title="回答与对照"><div className="stack">{visible.map((item) => <section key={item.orderNo}><Field label={item.question}><textarea id={`answer-${item.orderNo}`} className="textarea" value={answers[item.orderNo] ?? ''} onChange={(e) => setAnswers((previous) => ({ ...previous, [item.orderNo]: e.target.value }))} /></Field>{comparisons.filter((entry) => entry.orderNo === item.orderNo).map((entry) => <div key={entry.orderNo} className="notice">标准答案：{entry.answer}</div>)}</section>)}
-        <button className="btn btn-primary" disabled={busy || !visible.some((item) => answers[item.orderNo]?.trim())} onClick={async () => { const result = await run(() => request<ProblemItem[]>('POST', `/courses/${cid}/graphs/${gid}/problem/compare`, { answers: Object.fromEntries(visible.map((item) => [item.orderNo, answers[item.orderNo]])) })); if (result) setComparisons(result); }}>提交并查看对照</button>
-      </div></Card>
-    </>}
-  </div>;
-}
+export { ProblemGraphPage } from './ProblemGraphPage';

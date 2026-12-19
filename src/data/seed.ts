@@ -120,11 +120,11 @@ export function createSeed(): DB {
     id: 'PROB-001', courseId: COURSE_ID,
     coreQuestion: '如何构建以证据为核心的刑事侦查证明体系？',
     children: [
-      { question: '现场勘查如何保证证据的合法性与完整性？', answer: '依法保护现场、规范制作勘验笔录、同步录音录像、见证人签名，形成完整证据链。', orderNo: 1 },
-      { question: '侦查措施适用需要满足哪些条件？', answer: '严格依照法定条件、审批权限与期限适用，并接受检察监督。', orderNo: 2 },
-      { question: '讯问中如何避免非法取证？', answer: '保障律师帮助权、全程同步录音录像、禁止诱供逼供，落实非法证据排除规则。', orderNo: 3 },
-      { question: '证据链断裂时如何补强？', answer: '通过客观证据补强、重新鉴定、补充侦查与证人证言印证完成补强。', orderNo: 4 },
-      { question: '案件串并需要哪些证据支撑？', answer: '以痕迹、作案手段、时空关联与电子数据等多元证据支撑并案判断。', orderNo: 5 }
+      { question: '现场勘查如何保证证据的合法性与完整性？', answer: '依法保护现场、规范制作勘验笔录、同步录音录像、见证人签名，形成完整证据链。', orderNo: 1, chapterId: 'SEC-04', contentGroup: '证据完整性' },
+      { question: '侦查措施适用需要满足哪些条件？', answer: '严格依照法定条件、审批权限与期限适用，并接受检察监督。', orderNo: 2, chapterId: 'CH-03', contentGroup: '程序规范' },
+      { question: '讯问中如何避免非法取证？', answer: '保障律师帮助权、全程同步录音录像、禁止诱供逼供，落实非法证据排除规则。', orderNo: 3, chapterId: 'SEC-10', contentGroup: '程序规范' },
+      { question: '证据链断裂时如何补强？', answer: '通过客观证据补强、重新鉴定、补充侦查与证人证言印证完成补强。', orderNo: 4, chapterId: 'SEC-11', contentGroup: '证据完整性' },
+      { question: '案件串并需要哪些证据支撑？', answer: '以痕迹、作案手段、时空关联与电子数据等多元证据支撑并案判断。', orderNo: 5, chapterId: 'SEC-12', contentGroup: '综合研判' }
     ],
     version: 1
   }];
@@ -203,6 +203,12 @@ export function createSeed(): DB {
     { id: 'VID-003', courseId: COURSE_ID, taskPointId: 'TP-004', name: '现场处置教学视频', durationSec: 300, startSec: 0, endSec: 300, currentVersionId: 'VV-003', versions: [{ id: 'VV-003', assetId: 'VID-003', versionNo: 1, name: '现场处置教学视频', durationSec: 300, createdAt: at(-900), isCurrent: true }], file: null, subtitles: null, measured: null, verifyStatus: 'not_run', specValid: false, specValidReason: '等待内容方提供授权视频文件', declared: { width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: false } },
     { id: 'VID-004', courseId: COURSE_ID, taskPointId: '', name: '微课：现场保护要点', durationSec: 480, startSec: 0, endSec: 480, currentVersionId: 'VV-004', versions: [{ id: 'VV-004', assetId: 'VID-004', versionNo: 1, name: '微课：现场保护要点', durationSec: 480, createdAt: at(-600), isCurrent: true }], file: null, subtitles: null, measured: null, verifyStatus: 'not_run', specValid: false, specValidReason: '等待内容方提供授权微课文件', declared: { width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: true } }
   ];
+  videoAssets.push({ ...videoAssets[3],
+    id: 'VID-PROCEDURE-01', courseId: SHELL_ID, name: '证据审查与材料交接教学视频',
+    currentVersionId: 'VV-PROCEDURE-01',
+    versions: [{ id: 'VV-PROCEDURE-01', assetId: 'VID-PROCEDURE-01', versionNo: 1, name: '证据审查与材料交接教学视频', durationSec: 480, createdAt: at(-600), isCurrent: true }],
+  });
+  kps.find((point) => point.id === 'KP-007')?.resourceIds.push('VID-004');
   videoAssets.forEach((asset, index) => {
     videoAssets[index] = withBundledMedia(asset);
     const point = taskPoints.find((item) => item.id === asset.taskPointId);
@@ -472,8 +478,16 @@ export function createSeed(): DB {
     ...['知识图谱','岗位能力图谱','任务与闯关','虚拟展厅','课程知识库','富媒体课程制作','视频任务点','3D 模型与热点','课堂与考勤','AI 实践空间','组卷与阅卷','作业智能查重','文献阅读','知识星链'].map((t, i) => ({ id: `TR-DEMO-${pad(i + 1, 2)}`, tier: 'demo' as const, weight: i < 3 ? 3 : i < 9 ? 6 : 7, title: `● 功能核验：${t}`, clause: '功能条款以采购文件为准', response: '页面已提供；现场操作待验收', status: '待验收' }))
   ];
 
+  const procedureChapters: Chapter[] = [
+    { id: 'CH-PROCEDURE-01', courseId: SHELL_ID, parentId: null, name: '证据收集与审查', level: 1, orderNo: 1 },
+    { id: 'SEC-PROCEDURE-01', courseId: SHELL_ID, parentId: 'CH-PROCEDURE-01', name: '证据审查与材料交接', level: 2, orderNo: 1 },
+  ];
+  const procedurePoints: KnowledgePoint[] = [
+    { id: 'KP-PROCEDURE-01', courseId: SHELL_ID, chapterId: 'CH-PROCEDURE-01', sectionId: 'SEC-PROCEDURE-01', name: '证据审查与材料交接', description: '审查证据来源、提取记录及交接记录之间的一致性，保持材料可追溯。', resourceIds: ['VID-PROCEDURE-01'], tags: ['证据审查', '材料交接'], category: '程序性', level: 3, orderNo: 1, relatedKpIds: [] },
+  ];
+
   return {
-    courses, chapters: [...chapters, ...sections], kps, graphs, problems, jobGroups, jobs, projects, tasks, taskPoints, taskGroups, gates, tiers,
+    courses, chapters: [...chapters, ...sections, ...procedureChapters], kps: [...kps, ...procedurePoints], graphs, problems, jobGroups, jobs, projects, tasks, taskPoints, taskGroups, gates, tiers,
     students, progress, records, scores, resources, videoAssets, assetSpecs, documents, qaPairs, publicItems, decks, attendance, practice, models: [...createTeachingModels(COURSE_ID), ...models], practiceAssets,
     questions, papers, exams, proctorEvents, answerSheets, aiGrades: [], mediaDocs, pptxDecks: [], peerWeights: [{ id: 'PW-001', courseId: COURSE_ID, teacherWeight: 40, studentWeight: 30, participationWeight: 30 }], peerAssignments,
     assignments, dedupReports, warnings, notifications, dimensions, imports: [], literatures, chains, deliverables, researchJobs, boards, benchmarks, compliance, aiGenerations, tenderItems,

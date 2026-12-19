@@ -176,12 +176,14 @@ export function MicrocoursePage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>();
   const [uploadError, setUploadError] = useState('');
-  const q = useQuery({ queryKey: ['microcourses', cid], queryFn: () => api.media.microcourses(cid) });
+  const q = useQuery({ queryKey: ['microcourses', cid, kpId], queryFn: () => api.media.microcourses(cid, kpId ?? undefined) });
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const item = q.data.items[0];
   const teacher = user?.role === 'teacher' || user?.role === 'maintenance';
-  if (!item) return <div><PageHeader eyebrow="内容资源 · 微课" title="微课" sub="微课素材由内容方提供后上传。" /><StateView kind="empty" title="暂无微课" description="上传微课视频后可在这里播放。" /></div>;
+  const relatedName = q.data.knowledgePoint?.name;
+  const returnGraph = <Link className="btn" to={`/c/${cid}/design/graph`}>返回知识图谱</Link>;
+  if (!item) return <div><PageHeader eyebrow="内容资源 · 微课" title={relatedName ?? '微课'} actions={returnGraph} /><StateView kind="empty" title="暂无微课" description={relatedName ? '该知识点尚未关联微课。' : '课程尚未上传微课。'} /></div>;
   async function upload(file: File) {
     setUploadError('');
     try {
@@ -192,7 +194,7 @@ export function MicrocoursePage() {
     finally { setUploadProgress(undefined); }
   }
   return <div>
-    <PageHeader eyebrow="内容资源 · 微课" title={item.name} sub={kpId ? `关联知识点 ${kpId}` : '微课建议时长 5–15 分钟'} actions={teacher ? <><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link><button className="btn btn-primary" onClick={() => setUploadOpen(true)}>上传微课</button></> : <Link className="btn" to={`/c/${cid}/design/graph`}>返回知识图谱</Link>} />
+    <PageHeader eyebrow="内容资源 · 微课" title={item.name} sub={relatedName ? `关联知识点 · ${relatedName}` : '微课建议时长 5–15 分钟'} actions={teacher ? <><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link><button className="btn btn-primary" onClick={() => setUploadOpen(true)}>上传微课</button></> : returnGraph} />
     <MediaPlayer asset={item} title={item.name} />
     <Modal open={uploadOpen} title="上传微课" onClose={() => setUploadOpen(false)}>
       <FileDropzone accept=".mp4,.webm" maxSize={VIDEO_LIMIT} onFile={upload} label="拖入微课视频或点击选择" hint="支持 MP4 或 WebM，单个文件不超过 500MB" progress={uploadProgress} error={uploadError} />

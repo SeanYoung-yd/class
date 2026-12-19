@@ -346,8 +346,13 @@ export const contentRoutes: Route[] = [
     return ok({ asset: next });
   }},
   { method: 'GET', pattern: '/courses/:cid/media/microcourses', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const assets = db.videoAssets.filter((a) => a.courseId === cid && a.declared.isMicrocourse && allowsResource(ctx, a.id));
-    return ok({ items: assets.map((a) => ({ ...a, spec: videoSpec(a) })), target: { range: '5–15 分钟' }, enabled: db.meta.microcourseEnabled });
+    const { db, cid } = courseOf(ctx);
+    const kpId = String(ctx.query.kp ?? '').trim();
+    const point = kpId ? courseObject(db.kps, kpId, cid, '知识点不存在') : null;
+    if (point && !allowsResource(ctx, `kp:${point.id}`)) throw new MockError(404, 'NOT_FOUND', '知识点不存在');
+    const assets = db.videoAssets.filter((asset) => asset.courseId === cid && asset.declared.isMicrocourse &&
+      (!point || point.resourceIds.includes(asset.id)) && allowsResource(ctx, asset.id));
+    return ok({ items: assets.map((asset) => ({ ...asset, spec: videoSpec(asset) })), knowledgePoint: point && { id: point.id, name: point.name }, target: { range: '5–15 分钟' }, enabled: db.meta.microcourseEnabled });
   }},
   { method: 'GET', pattern: '/courses/:cid/media/:id/spec', handler: (ctx) => {
     const { db, cid } = courseOf(ctx);

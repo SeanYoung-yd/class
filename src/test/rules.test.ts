@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSeed, TEACHING_NOW } from '@/data/seed';
+import { createSeed, COURSE_ID, TEACHING_NOW } from '@/data/seed';
 import { evaluateGate, resolveTier, generatePapers, validateClip, validateTiers, validateWeights, peerTotal, overview, recomputeStudentScore, validateExamWindow, dedupSegments, dedupOverall } from '@/mock/rules';
 import { derivePaperPlan } from '@/domain/papers';
 import { validateTierBinding } from '@/domain/tiers';
@@ -10,7 +10,7 @@ import { studentProfile, studentTrend } from '@/mock/selectors/student';
 describe('v2 种子基线', () => {
   it('课程、任务点、题库、学生、文献与展板计数一致', () => {
     const db = createSeed();
-    expect(db.kps).toHaveLength(64);
+    expect(db.kps.filter((point) => point.courseId === COURSE_ID)).toHaveLength(64);
     expect(db.graphs[0].nodes).toHaveLength(82);
     expect(db.graphs[0].edges).toHaveLength(93);
     expect(db.projects).toHaveLength(3);

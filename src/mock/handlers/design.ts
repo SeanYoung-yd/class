@@ -1,9 +1,10 @@
 import type { Route } from '../router';
-import type { Graph, GraphEdge, GraphNode, KnowledgePoint, ProblemGraph, Progress, Score, LearningRecord, TaskPoint, TierRule, Task } from '@/types/domain';
+import type { Graph, GraphEdge, GraphNode, KnowledgePoint, KpRelation, ProblemGraph, Progress, Score, LearningRecord, TaskPoint, TierRule, Task } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts } from '../db';
 import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError, courseObject } from './util';
 import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary, recomputeStudentScore } from '../rules';
 import { validateTierBinding, tierIntersection, visibleTaskPointIds } from '@/domain/tiers';
+import { isKnowledgeRelationType, knowledgeRelationType, KNOWLEDGE_RELATION_LABELS } from '@/domain/knowledgeRelations';
 import { portalView } from '../selectors/portal';
 import { computeCompletion } from '../selectors/student';
 import { tierLabel, taskPointTypeLabel, TASK_POINT_TYPE_LABEL } from '@/data/labels';
@@ -90,6 +91,15 @@ function knowledgeVisible(db: ReturnType<typeof getDb>, kp: KnowledgePoint, sid?
   const classIds = (db.meta.resourceMetadata as Record<string, Record<string, { classIds?: string[] }>> | undefined)?.[kp.courseId]?.[`kp:${kp.id}`]?.classIds;
   return !sid || !classIds?.length || classIds.includes(db.students.find((student) => student.id === sid)?.classId ?? '');
 }
+function knowledgeGraphEdges(db: ReturnType<typeof getDb>, nodes: GraphNode[]): GraphEdge[] {
+  const nodeByKp = new Map(nodes.flatMap((node) => node.sourceKpId ? [[node.sourceKpId, node.id]] : []));
+  return db.kpRelations.flatMap((relation) => {
+    const sourceId = nodeByKp.get(relation.fromKpId);
+    const targetId = nodeByKp.get(relation.toKpId);
+    if (!sourceId || !targetId) return [];
+    return [{ id: relation.id, sourceId, targetId, relationType: knowledgeRelationType(relation), label: relation.relation }];
+  });
+}
 function selectedGraphNodes(graph: Graph, body: any) {
   if (!Array.isArray(body?.nodeIds)) return graph.nodes;
   const ids = new Set(body.nodeIds.map(String));
@@ -138,14 +148,16 @@ export const designRoutes: Route[] = [
     return ok({ graph, summary: graphSummary(graph), linkedResources: db.kps.filter((k) => graph.nodes.some((n) => n.sourceKpId === k.id)).reduce((count, k) => count + k.resourceIds.length, 0) });
   }},
   { method: 'GET', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid && x.courseId === cid);
+    const { db, cid, session } = courseOf(ctx); const g = db.graphs.find((x) => x.id === ctx.params.gid && x.courseId === cid);
     if (!g || ctx.session?.role === 'student' && g.reviewStatus === 'pending') throw new MockError(404, 'NOT_FOUND', '图谱不存在');
     const sid = ctx.session?.studentId;
-    const visibleNodes = g.nodes.filter((node) => !db.kps.some((point) => point.id === node.sourceKpId && !knowledgeVisible(db, point, sid)));
+    const hiddenPointIds = new Set(db.kps.filter((point) => !session.courseIds.includes(point.courseId) || !knowledgeVisible(db, point, sid)).map((point) => point.id));
+    const visibleNodes = g.nodes.filter((node) => !node.sourceKpId || !hiddenPointIds.has(node.sourceKpId));
     const nodeIds = new Set(visibleNodes.map((n) => n.id));
     const visibleGraph = { ...g, nodes: visibleNodes, edges: g.edges.filter((edge) => nodeIds.has(edge.sourceId) && nodeIds.has(edge.targetId)) };
     const references = db.taskPoints.filter((tp) => tp.courseId === cid && tp.generatedFromNodeId && nodeIds.has(tp.generatedFromNodeId)).map((tp) => ({ taskPointId: tp.id, name: tp.name, nodeId: tp.generatedFromNodeId }));
-    return ok({ ...visibleGraph, stats: statsOf(visibleGraph), references: sid ? [] : references, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const knowledgeEdges = knowledgeGraphEdges(db, visibleNodes);
+    return ok({ ...visibleGraph, knowledgeEdges, stats: statsOf({ ...visibleGraph, edges: [...visibleGraph.edges, ...knowledgeEdges] }), references: sid ? [] : references, mode: session.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/graphs/:gid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const g = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');
@@ -178,27 +190,53 @@ export const designRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/graphs/:gid/problem', handler: (ctx) => {
     const { db, cid, session } = courseOf(ctx);
     const graph = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');
-    const p = db.problems.find((item) => item.courseId === cid);
-    const children = p?.children ?? [];
-    return ok({ ...p, coreQuestion: p?.coreQuestion ?? graph.name, children: children.map((item) => ({ ...item, answer: session.role === 'student' ? '' : item.answer })) });
+    if (session.role === 'student' && graph.reviewStatus === 'pending') throw new MockError(404, 'NOT_FOUND', '图谱不存在');
+    const problem = db.problems.find((item) => item.courseId === cid);
+    const children = problem?.children ?? [];
+    return ok({ ...problem, coreQuestion: problem?.coreQuestion ?? graph.name, children: children.map((item) => ({ ...item, answer: session.role === 'student' ? '' : item.answer })) });
   }},
   { method: 'POST', pattern: '/courses/:cid/graphs/:gid/problem/compare', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx);
-    courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');
-    const p = db.problems.find((item) => item.courseId === cid);
-    if (!p) throw new MockError(404, 'NOT_FOUND', '问题图谱不存在');
+    const { db, cid, session } = courseOf(ctx);
+    const graph = courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');
+    if (session.role === 'student' && graph.reviewStatus === 'pending') throw new MockError(404, 'NOT_FOUND', '图谱不存在');
+    const problem = db.problems.find((item) => item.courseId === cid);
+    if (!problem) throw new MockError(404, 'NOT_FOUND', '问题图谱不存在');
     const answers = ctx.body?.answers ?? {};
-    return ok(p.children.filter((item) => String(answers[item.orderNo] ?? '').trim()).map((item) => ({ ...item, response: String(answers[item.orderNo]).trim() })));
+    const connected = ctx.body?.connectedOrderNos;
+    if (connected === undefined) {
+      return ok(problem.children.filter((item) => String(answers[item.orderNo] ?? '').trim()).map((item) => ({ ...item, response: String(answers[item.orderNo]).trim() })));
+    }
+    const chapterId = String(ctx.body?.chapterId ?? '');
+    const group = String(ctx.body?.contentGroup ?? '');
+    const chapterIds = new Set(db.chapters.filter((chapter) => chapter.courseId === cid && (chapter.id === chapterId || chapter.parentId === chapterId)).map((chapter) => chapter.id));
+    const visible = problem.children.filter((item) => (!chapterId || chapterIds.has(item.chapterId ?? '')) && (!group || item.contentGroup === group));
+    if (!Array.isArray(connected) || !connected.length || connected.some((orderNo) => !visible.some((item) => item.orderNo === orderNo))) {
+      throw new MockError(422, 'VALIDATION_FAILED', '请连接当前范围内的至少一个子问题');
+    }
+    const links = new Set<number>(connected);
+    return ok(visible.map((item) => ({
+      ...item,
+      connected: links.has(item.orderNo),
+      response: links.has(item.orderNo) ? String(answers[item.orderNo] ?? '').trim() : '',
+    })));
   }},
   { method: 'PUT', pattern: '/courses/:cid/graphs/:gid/problem', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); courseObject(db.graphs, ctx.params.gid, cid, '图谱不存在');
-    const p = db.problems.find((item) => item.courseId === cid);
+    const problem = db.problems.find((item) => item.courseId === cid);
     const coreQuestion = String(ctx.body?.coreQuestion ?? '').trim();
-    if (!coreQuestion || !Array.isArray(ctx.body?.children) || !ctx.body.children.length || ctx.body.children.length > 30) throw new MockError(422, 'VALIDATION_FAILED', '请填写核心问题和至少一个子问题');
-    const children = ctx.body.children.map((c: any, i: number) => ({ question: String(c.question ?? '').trim(), answer: String(c.answer ?? '').trim(), chapterId: String(c.chapterId ?? ''), contentGroup: String(c.contentGroup ?? '').trim(), orderNo: i + 1 }));
-    if (children.some((item: any) => !item.question || !item.answer)) throw new MockError(422, 'VALIDATION_FAILED', '请填写全部子问题及标准答案');
-    const next: ProblemGraph = { id: p?.id ?? newGraphId('PROB'), courseId: cid, coreQuestion, children, version: (p?.version ?? 0) + 1 };
-    if (p) patchItem('problems', p.id, { ...next });
+    if (!coreQuestion || !Array.isArray(ctx.body?.children) || !ctx.body.children.length || ctx.body.children.length > 30) throw new MockError(422, 'VALIDATION_FAILED', '请填写核心问题和 1 至 30 个子问题');
+    const children: ProblemGraph['children'] = ctx.body.children.map((item: Record<string, unknown> | null, index: number) => ({
+      question: String(item?.question ?? '').trim(),
+      answer: String(item?.answer ?? '').trim(),
+      chapterId: String(item?.chapterId ?? ''),
+      contentGroup: String(item?.contentGroup ?? '').trim(),
+      orderNo: index + 1,
+    }));
+    if (children.some((item) => !item.question || !item.answer)) throw new MockError(422, 'VALIDATION_FAILED', '请填写全部子问题及标准答案');
+    const chapterIds = new Set(db.chapters.filter((chapter) => chapter.courseId === cid).map((chapter) => chapter.id));
+    if (children.some((item) => item.chapterId && !chapterIds.has(item.chapterId))) throw new MockError(422, 'VALIDATION_FAILED', '请选择本课程的章节');
+    const next: ProblemGraph = { id: problem?.id ?? newGraphId('PROB'), courseId: cid, coreQuestion, children, version: (problem?.version ?? 0) + 1 };
+    if (problem) patchItem('problems', problem.id, { ...next });
     else createItem('problems', next);
     return ok(next);
   }},
@@ -353,14 +391,16 @@ export const designRoutes: Route[] = [
     const q = String(ctx.query.q ?? '').trim();
     const tag = String(ctx.query.tag ?? '').trim();
     const category = String(ctx.query.category ?? '').trim();
-    let items = db.kps.filter((k) => k.courseId === cid || (ctx.query.allCourses === true || ctx.query.allCourses === 'true') && ctx.session!.courseIds.includes(k.courseId));
-    items = items.filter((point) => knowledgeVisible(db, point, ctx.session?.studentId));
-    if (q) items = items.filter((k) => k.name.includes(q) || k.description.includes(q) || k.category.includes(q) || k.tags.some((t) => t.includes(q)));
-    if (tag) items = items.filter((k) => k.tags.includes(tag));
-    if (category) items = items.filter((k) => k.category === category);
-    const tags = [...new Set(['重点', '难点', '考点', ...db.kps.filter((k) => k.courseId === cid && knowledgeVisible(db, k, ctx.session?.studentId)).flatMap((k) => k.tags)])];
-    const categories = [...new Set(['事实性', '概念性', '程序性', '元认知', ...db.kps.filter((k) => k.courseId === cid && knowledgeVisible(db, k, ctx.session?.studentId)).map((k) => k.category)])];
-    return ok({ items: items.slice(0, 200), total: items.length, tags, categories, empty: items.length === 0 });
+    const allCourses = ctx.query.allCourses === true || ctx.query.allCourses === 'true';
+    const scope = db.kps.filter((point) => (allCourses ? ctx.session!.courseIds.includes(point.courseId) : point.courseId === cid) && knowledgeVisible(db, point, ctx.session?.studentId));
+    const items = scope.filter((point) =>
+      (!q || point.name.includes(q) || point.description.includes(q) || point.category.includes(q) || point.tags.some((label) => label.includes(q))) &&
+      (!tag || point.tags.includes(tag)) && (!category || point.category === category));
+    const tags = [...new Set(['重点', '难点', '考点', ...scope.flatMap((point) => point.tags)])];
+    const categories = [...new Set(['事实性', '概念性', '程序性', '元认知', ...scope.map((point) => point.category)])];
+    const courses = db.courses.filter((course) => allCourses ? ctx.session!.courseIds.includes(course.id) : course.id === cid).map(({ id, name }) => ({ id, name }));
+    const page = ctx.query.page != null || ctx.query.pageSize != null ? paginate(items, ctx.query) : { items, total: items.length };
+    return ok({ ...page, tags, categories, courses, empty: items.length === 0 });
   }},
   { method: 'PUT', pattern: '/courses/:cid/kps/:kpid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const kp = db.kps.find((k) => k.id === ctx.params.kpid && k.courseId === cid);
@@ -371,19 +411,44 @@ export const designRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/kps/:kpid/relations', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const kp = db.kps.find((k) => k.id === ctx.params.kpid && k.courseId === cid);
     if (!kp || !knowledgeVisible(db, kp, ctx.session?.studentId)) throw new MockError(404, 'NOT_FOUND', '知识点不存在');
-    const related = db.kpRelations.filter((r) => r.fromKpId === kp.id || r.toKpId === kp.id).map((r) => ({ ...r, direction: r.fromKpId === kp.id ? 'out' : 'in', other: db.kps.find((k) => k.id === (r.fromKpId === kp.id ? r.toKpId : r.fromKpId)) }));
+    const related = db.kpRelations.filter((r) => r.fromKpId === kp.id || r.toKpId === kp.id).map((r) => ({ ...r, relationType: knowledgeRelationType(r), direction: r.fromKpId === kp.id ? 'out' : 'in', other: db.kps.find((k) => k.id === (r.fromKpId === kp.id ? r.toKpId : r.fromKpId)) }));
     const term = kp.name.split('·').slice(-1)[0] ?? kp.name;
     const resources = [{ id: kp.id, name: kp.name, kind: '知识词条' }, ...db.publicItems.filter((item) => item.title.includes(term) || item.title.includes(kp.name.split('·')[0])).slice(0, 12).map((item) => ({ id: item.id, name: item.title, kind: item.sourceType })), ...db.literatures.filter((item) => item.courseId === cid && item.pages.some((page) => page.title.includes(term))).map((item) => ({ id: item.id, name: item.title, kind: '论著' }))];
-    return ok({ kp, resources, relations: related.filter((item) => item.other && ctx.session!.courseIds.includes(item.other.courseId) && knowledgeVisible(db, item.other, ctx.session?.studentId)), relatedKps: db.kps.filter((k) => kp.relatedKpIds.includes(k.id) && knowledgeVisible(db, k, ctx.session?.studentId)) });
+    return ok({ kp, resources, relations: related.filter((item) => item.other && ctx.session!.courseIds.includes(item.other.courseId) && knowledgeVisible(db, item.other, ctx.session?.studentId)), relatedKps: db.kps.filter((k) => kp.relatedKpIds.includes(k.id) && ctx.session!.courseIds.includes(k.courseId) && knowledgeVisible(db, k, ctx.session?.studentId)) });
   }},
   { method: 'POST', pattern: '/courses/:cid/kps/:kpid/relations', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const kp = db.kps.find((k) => k.id === ctx.params.kpid && k.courseId === cid);
-    const target = db.kps.find((k) => k.id === String(ctx.body?.toKpId ?? '') && ctx.session!.courseIds.includes(k.courseId));
-    if (!kp || !target || kp.id === target.id) throw new MockError(404, 'NOT_FOUND', '知识点不存在');
-    if (db.kpRelations.some((r) => (r.fromKpId === kp.id && r.toKpId === target.id) || (r.fromKpId === target.id && r.toKpId === kp.id))) return ok({ ok: true, idempotent: true });
-    const relation = { id: `KPR-${Date.now().toString(36)}`, courseId: cid, fromKpId: kp.id, toKpId: target.id, relation: String(ctx.body?.relation ?? '关联') };
-    createItem('kpRelations', relation, { actor: ctx.session?.userId ?? 'unknown', action: '新建知识点关联', detail: `${kp.id}→${target.id}` });
-    return ok(relation);
+    const session = requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const kp = courseObject(db.kps, ctx.params.kpid, cid, '知识点不存在');
+    const target = db.kps.find((point) => point.id === ctx.body?.toKpId && session.courseIds.includes(point.courseId));
+    if (!target) throw new MockError(404, 'NOT_FOUND', '关联知识点不存在');
+    if (kp.id === target.id) throw new MockError(422, 'VALIDATION_FAILED', '请选择另一个知识点');
+    const requestedType: unknown = ctx.body?.relationType;
+    if (requestedType != null && !isKnowledgeRelationType(requestedType)) throw new MockError(422, 'VALIDATION_FAILED', '请选择有效的关系类型');
+    const name = String(ctx.body?.relation ?? '关联').trim();
+    const type = requestedType ?? knowledgeRelationType({ relation: name });
+    const label = type === 'custom' ? name : KNOWLEDGE_RELATION_LABELS[type];
+    if (type === 'custom' && (!label || label.length > 60 || !String(ctx.body?.relation ?? '').trim())) throw new MockError(422, 'VALIDATION_FAILED', '请输入 1 至 60 字的自定义关系名称');
+    const prior = db.kpRelations.find((relation) =>
+      knowledgeRelationType(relation) === type &&
+      (type !== 'custom' || relation.relation === label) &&
+      ((relation.fromKpId === kp.id && relation.toKpId === target.id) ||
+       (type === 'related' && relation.fromKpId === target.id && relation.toKpId === kp.id)));
+    if (prior) return ok({ ...prior, idempotent: true });
+    const relation: KpRelation = { id: newGraphId('KPR'), courseId: cid, fromKpId: kp.id, toKpId: target.id, relation: label, relationType: type };
+    return ok(createItem('kpRelations', relation, { actor: session.userId, action: '新建知识点关联', detail: relation.id }));
+  }},
+  { method: 'DELETE', pattern: '/courses/:cid/kps/:kpid/relations/:rid', handler: (ctx) => {
+    const session = requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const kp = courseObject(db.kps, ctx.params.kpid, cid, '知识点不存在');
+    const relation = db.kpRelations.find((item) => item.id === ctx.params.rid && (item.fromKpId === kp.id || item.toKpId === kp.id));
+    const otherId = relation?.fromKpId === kp.id ? relation?.toKpId : relation?.fromKpId;
+    if (!relation || !db.kps.some((point) => point.id === otherId && session.courseIds.includes(point.courseId))) {
+      throw new MockError(404, 'NOT_FOUND', '知识点关联不存在');
+    }
+    deleteItem('kpRelations', relation.id, { actor: session.userId, action: '删除知识点关联', detail: relation.relation });
+    return ok({ ok: true });
   }},
   // 任务发布、克隆、报名
   { method: 'POST', pattern: '/courses/:cid/tasks/:tid/publish', handler: (ctx) => {

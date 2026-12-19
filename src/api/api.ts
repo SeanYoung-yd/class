@@ -2,7 +2,7 @@ import { request } from './client';
 import type { VideoAttendanceEvent } from '@/domain/attendance';
 import type {
   AnswerSheet, AssetSpec, AttendanceRecord, BenchmarkCourse, ChainMessage, ChainResource, ComplianceEvidence,
-  Course, CourseContext, DedupReport, Deliverable, ExhibitionBoard, Graph, Job, KnowledgePoint, Literature,
+  Course, CourseContext, DedupReport, Deliverable, ExhibitionBoard, Graph, GraphEdge, Job, KnowledgePoint, Literature,
   MetricOverview, Notification, Paper, PeerAssignment, PeerWeight, PracticeScenario, PublicItem, Question,
   SessionUser, StarChain, Student, TaskPoint, TierRule, Warning
 } from '@/types/domain';
@@ -36,7 +36,7 @@ export const api = {
   },
   graphs: {
     list: (cid: string) => get<any[]>(`${c(cid)}/graphs`),
-    get: (cid: string, gid: string) => get<Graph & { stats: any; mode: string; references: { taskPointId: string; name: string; nodeId: string }[] }>(`${c(cid)}/graphs/${gid}`),
+    get: (cid: string, gid: string) => get<Graph & { knowledgeEdges: GraphEdge[]; stats: any; mode: string; references: { taskPointId: string; name: string; nodeId: string }[] }>(`${c(cid)}/graphs/${gid}`),
     generate: (cid: string, body: any) => post<{ graph: Graph; summary: any; notice: string }>(`${c(cid)}/graphs/generate`, body),
     import: (cid: string, body: any) => post<{ graph: Graph; summary: any; imported: number }>(`${c(cid)}/graphs/import`, body),
     fromChapters: (cid: string) => post<{ graph: Graph; summary: any; linkedResources: number }>(`${c(cid)}/graphs/from-chapters`),
@@ -70,6 +70,7 @@ export const api = {
     saveTiers: (cid: string, tiers: any[]) => put<{ tiers: TierRule[] }>(`${c(cid)}/tiers`, { tiers }),
     kps: (cid: string, query?: Q) => get<any>(`${c(cid)}/kps`, query),
     updateKp: (cid: string, kpid: string, body: any) => put<any>(`${c(cid)}/kps/${kpid}`, body),
+    deleteKpRelation: (cid: string, kpid: string, rid: string) => del<{ ok: boolean }>(`${c(cid)}/kps/${kpid}/relations/${rid}`),
     kpRelations: (cid: string, kpid: string) => get<any>(`${c(cid)}/kps/${kpid}/relations`),
     addKpRelation: (cid: string, kpid: string, body: any) => post<any>(`${c(cid)}/kps/${kpid}/relations`, body),
     learningPath: (cid: string, sid: string) => get<any>(`${c(cid)}/learning-path/${sid}`),
@@ -112,7 +113,7 @@ export const api = {
     deck: (cid: string, did: string) => get<any>(`${c(cid)}/decks/${did}`),
     setRange: (cid: string, did: string, startPage: number, endPage: number) => put<any>(`${c(cid)}/decks/${did}/range`, { startPage, endPage }),
     quizResponse: (cid: string, did: string, answer: string) => post<any>(`${c(cid)}/decks/${did}/quiz-responses`, { answer }),
-    microcourses: (cid: string) => get<any>(`${c(cid)}/media/microcourses`),
+    microcourses: (cid: string, kpId?: string) => get<any>(`${c(cid)}/media/microcourses`, { kp: kpId }),
     spec: (cid: string, id: string) => get<any>(`${c(cid)}/media/${id}/spec`),
     docs: (cid: string) => get<any[]>(`${c(cid)}/media-docs`),
     doc: (cid: string, mdid: string) => get<any>(`${c(cid)}/media-docs/${mdid}`),

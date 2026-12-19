@@ -5,7 +5,8 @@ const mediaByAsset: Record<string, string> = {
   'VID-001': 'scene-protection',
   'VID-002': 'scene-interviews',
   'VID-003': 'evidence-review',
-  'VID-004': 'scene-microcourse'
+  'VID-004': 'scene-microcourse',
+  'VID-PROCEDURE-01': 'evidence-review'
 };
 
 export function withBundledMedia(asset: VideoAsset): VideoAsset {

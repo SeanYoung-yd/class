@@ -1,6 +1,17 @@
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { GraphEdge, GraphForm, GraphNode } from '@/types/domain';
 import './GraphCanvas.css';
+
+export const RELATION_STYLES: Record<string, { color: string; dash?: string; directed?: boolean }> = {
+  prerequisite: { color: '#1D61A0', directed: true },
+  successor: { color: '#1B775E', dash: '8 3', directed: true },
+  related: { color: '#98701C', dash: '5 4' },
+  custom: { color: '#8050A3', dash: '2 3' },
+};
+
+function nodeRadius(level: number) {
+  return level === 0 ? 24 : level === 1 ? 18 : level === 2 ? 12 : 6;
+}
 
 const FORMS: { key: GraphForm; name: string; note: string }[] = [
   { key: 'direct', name: '知识导图', note: '按章节向右展开，选择小节查看知识点' },
@@ -119,7 +130,8 @@ function layout(nodes: GraphNode[], form: GraphForm) {
   return pos;
 }
 
-export function GraphCanvas({ nodes, edges, form, selectedId, onSelect, height = 560, zoom = 1, onZoom }: { nodes: GraphNode[]; edges: GraphEdge[]; form: GraphForm; selectedId?: string | null; onSelect?: (id: string) => void; height?: number; zoom?: number; onZoom?: (z: number) => void }) {
+export function GraphCanvas({ nodes, edges, form, selectedId, pressedIds, onSelect, height = 560, zoom = 1, onZoom }: { nodes: GraphNode[]; edges: GraphEdge[]; form: GraphForm; selectedId?: string | null; pressedIds?: readonly string[]; onSelect?: (id: string) => void; height?: number; zoom?: number; onZoom?: (z: number) => void }) {
+  const markerId = useId();
   const [openSection, setOpenSection] = useState<string | null>(null);
   const [localZoom, setLocalZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -130,6 +142,19 @@ export function GraphCanvas({ nodes, edges, form, selectedId, onSelect, height =
   const expanded = selectedLeaf?.parentId ?? openSection;
   const guide = useMemo(() => form === 'direct' ? guideLayout(nodes, expanded) : null, [form, nodes, expanded]);
   const pos = useMemo(() => guide?.pos ?? layout(nodes, form), [guide, nodes, form]);
+  const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const edgeOffsets = useMemo(() => {
+    const pairs = new Map<string, GraphEdge[]>();
+    for (const edge of edges) {
+      const key = JSON.stringify([edge.sourceId, edge.targetId].sort());
+      const group = pairs.get(key) ?? [];
+      group.push(edge);
+      pairs.set(key, group);
+    }
+    return new Map([...pairs.values()].flatMap((group) => group.map((edge, index) => [
+      edge.id, (index - (group.length - 1) / 2) * 18 * (edge.sourceId < edge.targetId ? 1 : -1)
+    ])));
+  }, [edges]);
   const scale = onZoom ? zoom : localZoom;
   const changeZoom = onZoom ?? setLocalZoom;
 
@@ -164,23 +189,51 @@ export function GraphCanvas({ nodes, edges, form, selectedId, onSelect, height =
         const point = pointInCanvas(event);
         setPan({ x: point.x - drag.x, y: point.y - drag.y });
       }} onMouseUp={() => setDrag(null)} onMouseLeave={() => setDrag(null)}>
+      <defs>
+        {Object.entries(RELATION_STYLES).filter(([, style]) => style.directed).map(([type, style]) => (
+          <marker key={type} id={`${markerId}-${type}`} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+            <path d="M1,1 L7,4 L1,7 Z" fill={style.color} />
+          </marker>
+        ))}
+      </defs>
       <g transform={`translate(${pan.x},${pan.y}) scale(${scale})`}>
         {edges.map((edge) => {
           const a = pos.get(edge.sourceId), b = pos.get(edge.targetId);
-          if (!a || !b) return null;
-          const cross = edge.relationType === 'related';
-          const style = { stroke: cross ? '#98701C' : guide && edge.sourceId === expanded ? '#5D85B1' : '#AABDD3', strokeWidth: cross ? 1.3 : 1.4, strokeDasharray: cross ? '5 4' : undefined };
-          if (!guide) return <line key={edge.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...style} />;
-          const source = guide.byId.get(edge.sourceId)!, target = guide.byId.get(edge.targetId)!;
-          const forward = a.x <= b.x ? 1 : -1;
-          const from = a.x + forward * GUIDE_BOXES[Math.min(source.level, 3)] / 2;
-          const to = b.x - forward * GUIDE_BOXES[Math.min(target.level, 3)] / 2;
-          const mid = (from + to) / 2;
-          return <path key={edge.id} d={`M${from},${a.y} C${mid},${a.y} ${mid},${b.y} ${to},${b.y}`} fill="none" {...style} />;
+          const source = nodeById.get(edge.sourceId), target = nodeById.get(edge.targetId);
+          if (!a || !b || !source || !target) return null;
+          const relation = RELATION_STYLES[edge.relationType];
+          const stroke = relation?.color ?? (guide && edge.sourceId === expanded ? '#5D85B1' : '#AABDD3');
+          const x = b.x - a.x, y = b.y - a.y;
+          const distance = Math.hypot(x, y);
+          if (!distance) return null;
+          const ux = x / distance, uy = y / distance;
+          const offset = edgeOffsets.get(edge.id) ?? 0;
+          let from = { x: a.x, y: a.y };
+          let to = { x: b.x, y: b.y };
+          if (guide) {
+            const fromWidth = GUIDE_BOXES[Math.min(source.level, 3)];
+            const toWidth = GUIDE_BOXES[Math.min(target.level, 3)];
+            const side = (width: number) => Math.min(width / 2 / Math.abs(ux), 14 / Math.abs(uy));
+            const start = side(fromWidth), end = side(toWidth) + (relation?.directed ? 2 : 0);
+            from = { x: a.x + ux * start, y: a.y + uy * start };
+            to = { x: b.x - ux * end, y: b.y - uy * end };
+          } else if (relation?.directed) {
+            const inset = Math.min(nodeRadius(target.level) + 3, distance / 2);
+            to = { x: b.x - ux * inset, y: b.y - uy * inset };
+          }
+          const cx = (from.x + to.x) / 2 - uy * offset;
+          const cy = (from.y + to.y) / 2 + ux * offset;
+          const path = guide && !offset && edge.relationType === 'contains'
+            ? `M${from.x},${from.y} C${cx},${from.y} ${cx},${to.y} ${to.x},${to.y}`
+            : `M${from.x},${from.y} Q${cx},${cy} ${to.x},${to.y}`;
+          return <path key={edge.id} d={path} fill="none" stroke={stroke} strokeWidth={relation ? 1.8 : 1.4} strokeDasharray={relation?.dash}
+            markerEnd={relation?.directed ? `url(#${markerId}-${edge.relationType})` : undefined}>
+            <title>{source.name} · {edge.label} · {target.name}</title>
+          </path>;
         })}
         {nodes.map((n) => {
           const p = pos.get(n.id); if (!p) return null;
-          const selected = selectedId === n.id; const r = n.level === 0 ? 24 : n.level === 1 ? 18 : n.level === 2 ? 12 : 6;
+          const selected = selectedId === n.id || !!pressedIds?.includes(n.id); const r = nodeRadius(n.level);
           const fill = (n.style?.fill as string) ?? (n.level === 0 ? '#1B4F8A' : n.level === 1 ? '#2A67A8' : n.level === 2 ? '#6F97C4' : '#B9D2EA');
           const showLabel = n.level <= 2 || selected;
           const leafCount = guide?.children.get(n.id)?.filter((child) => child.level >= 3).length ?? 0;
@@ -190,7 +243,7 @@ export function GraphCanvas({ nodes, edges, form, selectedId, onSelect, height =
           const name = n.level >= 3 && prefix && n.name.startsWith(prefix) ? n.name.slice(prefix.length) : n.name;
           const limit = n.level >= 3 ? 16 : 9;
           const label = name.length > limit ? `${name.slice(0, limit)}…` : name;
-          return <g key={n.id} className={`graph-node${selected ? ' is-selected' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => selectNode(n)} role="button" tabIndex={0} aria-label={n.name} aria-expanded={leafCount ? expanded === n.id : undefined} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(n); } }}>
+          return <g key={n.id} className={`graph-node${selected ? ' is-selected' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => selectNode(n)} role="button" tabIndex={0} aria-label={n.name} aria-pressed={pressedIds ? pressedIds.includes(n.id) : undefined} aria-expanded={leafCount ? expanded === n.id : undefined} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(n); } }}>
             <title>{n.name}{leafCount ? ` · ${leafCount} 个知识点` : ''}</title>
             {guide ? <>
               <rect className={`guide-node guide-node-${Math.min(n.level, 3)}`} x={-width / 2} y={-14} width={width} height={28} rx={7} />

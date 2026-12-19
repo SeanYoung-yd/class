@@ -21,11 +21,12 @@ export interface KnowledgePoint {
   level: number; orderNo: number; resourceIds: string[];
   tags: string[]; category: string; relatedKpIds: string[];
 }
-export interface KpRelation { id: string; courseId: string; fromKpId: string; toKpId: string; relation: string; }
+export type KnowledgeRelationType = 'prerequisite' | 'successor' | 'related' | 'custom';
+export interface KpRelation { id: string; courseId: string; fromKpId: string; toKpId: string; relation: string; relationType?: KnowledgeRelationType; }
 export interface GraphNode { id: string; name: string; level: number; parentId: string | null; sourceKpId: string | null; x?: number; y?: number; style?: Record<string, unknown>; }
 export interface GraphEdge { id: string; sourceId: string; targetId: string; relationType: string; label: string; }
 export interface Graph { id: string; courseId: string; name: string; source: 'ai' | 'import' | 'chapters' | 'sync'; sourceKpId?: string | null; nodes: GraphNode[]; edges: GraphEdge[]; form: GraphForm; version: number; updatedAt: string; aiGenerated?: boolean; reviewStatus?: ReviewStatus; }
-export interface ProblemNode { question: string; answer: string; orderNo: number; }
+export interface ProblemNode { question: string; answer: string; orderNo: number; chapterId?: string; contentGroup?: string; }
 export interface ProblemGraph { id: string; courseId: string; coreQuestion: string; children: ProblemNode[]; version: number; }
 export interface Project { id: string; courseId: string; jobGroupId: string; jobId: string; name: string; projectKey: string; description: string; orderNo: number; }
 export type PublishTargetType = 'class' | 'group' | 'individual';
