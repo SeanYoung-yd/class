@@ -161,7 +161,7 @@ export function LiveClassroom({ cid, teacher }: { cid: string; teacher: boolean 
         {publishId ? <button className="btn btn-danger" disabled={busy} onClick={stop}>结束直播</button>
           : room.data ? <button className="btn btn-primary" disabled={busy || room.data.host || connected} onClick={() => join(room.data!.id)}>{connected ? '观看中' : viewerId ? '重新连接' : '观看直播'}</button>
           : teacher ? <form className="stack" onSubmit={publish}>
-            <Field label="直播标题"><input className="input" maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+            <Field label="直播标题" hint="可选。留空时显示为「课程直播」。"><input className="input" maxLength={100} placeholder="例如：第 2 周答疑 · 现场勘验" value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
             <button type="submit" className="btn btn-primary" disabled={busy}>开始直播</button>
           </form> : <p className="caption">当前没有直播</p>}
       </div>}

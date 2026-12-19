@@ -13,6 +13,13 @@ import '../media/courseContent.css';
 const activityLabels = {
   resource: '资料推送', checkin: '签到', question: '问答', rapid: '抢答', vote: '投票'
 } as const;
+const activityPlaceholders: Record<ClassroomActivity['kind'], { title: string; body: string }> = {
+  resource: { title: '例如：现场勘验课前阅读', body: '说明资料的用途，以及学生需要阅读或完成的内容。' },
+  checkin: { title: '例如：第 2 周课堂签到', body: '例如：请在上课后 5 分钟内完成签到。' },
+  question: { title: '例如：现场保护课堂问答', body: '例如：到达现场后，为什么要先划定警戒范围？' },
+  rapid: { title: '例如：现场勘验知识抢答', body: '填写抢答题目和作答要求。' },
+  vote: { title: '例如：下节课案例主题投票', body: '说明投票议题，帮助学生选择。' }
+};
 type ActivityView = ClassroomActivity & { responses: ClassroomResponse[] };
 interface ClassroomView {
   activities: ActivityView[];
@@ -69,10 +76,10 @@ export function ClassroomPage() {
               const selectedKind = (Object.keys(activityLabels) as ClassroomActivity['kind'][]).find((key) => activityLabels[key] === event.target.value);
               if (selectedKind) setKind(selectedKind);
             }}>{Object.values(activityLabels).map((label) => <option key={label}>{label}</option>)}</select></Field>
-            <Field label="标题"><input className="input" required maxLength={100} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
-            <Field label="活动内容"><textarea className="textarea" maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} /></Field>
-            {kind === 'resource' && <Field label="资料链接"><input className="input" type="url" value={resourceUrl} onChange={(event) => setResourceUrl(event.target.value)} /></Field>}
-            {kind === 'vote' && <Field label="投票选项" hint="每行一个，至少两个选项"><textarea className="textarea" required value={options} onChange={(event) => setOptions(event.target.value)} /></Field>}
+            <Field label="标题"><input className="input" required maxLength={100} placeholder={activityPlaceholders[kind].title} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+            <Field label="活动内容"><textarea className="textarea" maxLength={2000} placeholder={activityPlaceholders[kind].body} value={body} onChange={(event) => setBody(event.target.value)} /></Field>
+            {kind === 'resource' && <Field label="资料链接" hint="可选。请填写以 https:// 或 http:// 开头的完整网址。"><input className="input" type="url" placeholder="https://example.com/course-notes" value={resourceUrl} onChange={(event) => setResourceUrl(event.target.value)} /></Field>}
+            {kind === 'vote' && <Field label="投票选项" hint="每行一个，至少填写两个不同的选项。"><textarea className="textarea" required placeholder={'现场勘验\n证据审查'} value={options} onChange={(event) => setOptions(event.target.value)} /></Field>}
             <button type="submit" className="btn btn-primary" disabled={busy}>发布活动</button>
           </form>
         </Card>}
@@ -97,7 +104,7 @@ export function ClassroomPage() {
                 {activity.kind === 'vote' && <Field label="请选择"><select className="select" value={answer} onChange={(event) => setAnswers((values) => ({ ...values, [activity.id]: event.target.value }))}>
                   <option value="">选择投票选项</option>{activity.options.map((option) => <option key={option}>{option}</option>)}
                 </select></Field>}
-                {(activity.kind === 'question' || activity.kind === 'rapid') && <Field label="我的答案"><textarea className="textarea" maxLength={2000} value={answer} onChange={(event) => setAnswers((values) => ({ ...values, [activity.id]: event.target.value }))} /></Field>}
+                {(activity.kind === 'question' || activity.kind === 'rapid') && <Field label="我的答案"><textarea className="textarea" maxLength={2000} placeholder="在这里填写你的答案。" value={answer} onChange={(event) => setAnswers((values) => ({ ...values, [activity.id]: event.target.value }))} /></Field>}
                 <button className="btn btn-primary" disabled={busy} onClick={() => run(() => request('POST', `${base}/activities/${activity.id}/respond`, { answer }), '已提交')}>
                   {activity.kind === 'checkin' ? '签到' : activity.kind === 'resource' ? '确认已读' : '提交'}
                 </button>
@@ -118,7 +125,7 @@ export function ClassroomPage() {
           const saved = await run(() => request('POST', `${base}/messages`, { body: message }));
           if (saved) setMessage('');
         }}>
-          <Field label="消息"><textarea className="textarea" maxLength={2000} value={message} onChange={(event) => setMessage(event.target.value)} /></Field>
+          <Field label="消息"><textarea className="textarea" maxLength={2000} placeholder="输入要发给课程交流群的消息。" value={message} onChange={(event) => setMessage(event.target.value)} /></Field>
           <button className="btn btn-primary" disabled={busy || !message.trim()}>发送</button>
         </form>
       </Card>
