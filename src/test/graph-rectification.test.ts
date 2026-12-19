@@ -11,7 +11,8 @@ const teacher: SessionUser = {
   courseIds: bothCourses, studentId: null, expiresAt: new Date(Date.now() + 3600_000).toISOString(),
 };
 const student: SessionUser = { ...teacher, userId: 'STU-01', account: 'STU-01', role: 'student', studentId: 'STU-01' };
-const call = (method: string, path: string, body?: unknown, query = {}, session = teacher) => mockRequest(method, path, body, query, session);
+const call = (method: string, path: string, body?: unknown, query = {}, session = teacher) =>
+  mockRequest(method, path, body, query, session) as Promise<{ data?: unknown; error?: { status: number } }>;
 
 beforeEach(resetAll);
 afterEach(resetAll);
