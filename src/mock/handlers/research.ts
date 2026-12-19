@@ -3,7 +3,7 @@ import type { ChainMessage, ChainResource, Deliverable, Job, Literature, StarCha
 import { getDb, patchItem, createItem, deleteItem } from '../db';
 import { ok, courseOf, requireTeacher, requireSession, num, paginate, MockError, courseObject, type Ctx } from './util';
 
-import { extractDigest, literaturePassages, relevantPassages, safeUrl } from '@/features/research/literatureTools';
+import { chapterMarkdown, chapterQuizzes, extractDigest, foundTerms, literaturePassages, relevantPassages, safeUrl } from '@/features/research/literatureTools';
 
 const joinModes = [{ key: 'file', name: '本地文件' }, { key: 'url', name: '网页全文' }, { key: 'academic', name: '学术检索' }, { key: 'tool', name: 'Zotero 导入' }];
 const deliverableTypes = ['报告', '幻灯片', '教案'];
@@ -22,7 +22,7 @@ export const researchRoutes: Route[] = [
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
     const q = String(ctx.body?.question ?? '').trim(); if (!q) throw new MockError(422, 'VALIDATION_FAILED', '请输入问题');
     const matches = relevantPassages(q, literaturePassages(l));
-    return ok({ question: q, answer: matches.length ? matches.map((match) => match.text).join('\n') : '当前文献没有检索到与问题匹配的段落，请调整关键词。', citations: matches.map((match) => ({ page: match.page, quote: match.text.slice(0, 180) })), table: null, aiGenerated: false, source: 'cached', reviewStatus: 'pending', noEvidence: matches.length === 0 });
+    return ok({ question: q, answer: matches.length ? matches.map((match) => match.text).join('\n') : '当前文献没有检索到与问题匹配的段落，请调整关键词。', citations: matches.map((match) => ({ page: match.page, paragraph: match.paragraph, quote: match.text.slice(0, 180) })), table: null, aiGenerated: false, source: 'cached', reviewStatus: 'pending', noEvidence: matches.length === 0 });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pdf-info', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
@@ -31,18 +31,21 @@ export const researchRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/wordcloud', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
-    let terms = l.wordCloud; if (ctx.query.type) terms = terms.filter((t) => t.type === ctx.query.type);
+    const terms = foundTerms(l).filter((term) => !ctx.query.type || term.type === ctx.query.type);
     return ok({ terms, types: [{ key: 'person', name: '人物' }, { key: 'org', name: '机构' }, { key: 'place', name: '地名' }], source: '自动抽取' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/summary', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
-    return ok({ summaries: l.summaries, mindmap: l.mindmap, markdown: l.mindmap, aiGenerated: true, source: 'cached' });
+    const chapters = extractDigest(l);
+    const markdown = chapterMarkdown(l.title, chapters);
+    return ok({ summaries: chapters.map((chapter) => ({ ...chapter, pages: [chapter.page] })), mindmap: markdown, markdown, aiGenerated: false, source: '自动抽取' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/concepts', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在'); return ok({ mindmap: l.mindmap, nodes: l.wordCloud.map((w) => ({ id: w.term, label: w.term, type: w.type, pages: w.pages })) }); }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/quizzes', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
-    let items = l.generatedQuizzes; if (ctx.query.chapter) items = items.filter((q) => q.chapter === ctx.query.chapter); if (ctx.query.type) items = items.filter((q) => q.type === ctx.query.type);
-    return ok({ items, chapters: [...new Set(l.generatedQuizzes.map((q) => q.chapter))], types: ['单选','多选','判断'] });
+    const generated = chapterQuizzes(l);
+    const items = generated.filter((item) => (!ctx.query.chapter || item.chapter === ctx.query.chapter) && (!ctx.query.type || item.type === ctx.query.type));
+    return ok({ items, chapters: [...new Set(generated.map((item) => item.chapter))], types: ['简答题'] });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pages/:pageNo', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
