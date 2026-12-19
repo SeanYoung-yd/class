@@ -133,11 +133,10 @@
 .signin-branches li > span { color: #c7d8ed; font-size: .75rem; }
 
 .signin-main {
+  position: relative;
   display: grid;
-  grid-template-rows: 1fr auto;
-  justify-items: center;
-  align-items: center;
-  padding: 2rem clamp(1.5rem, 5vw, 5rem) 1rem;
+  place-items: center;
+  padding: 3.5rem clamp(1.5rem, 5vw, 5rem);
 }
 
 .signin-form {
@@ -165,6 +164,8 @@
   gap: .6rem;
   align-items: end;
 }
+
+.signin-captcha .field { min-width: 0; }
 
 .signin-captcha .captcha-code {
   min-width: 7rem;
@@ -209,7 +210,8 @@
 }
 
 .signin-footer {
-  margin-top: 1.25rem;
+  position: absolute;
+  inset: auto 1.5rem 1rem;
   color: var(--color-secondary);
   font-size: .75rem;
   text-align: center;
@@ -230,5 +232,11 @@
   .signin-brand h1 { margin-top: .6rem; }
   .signin-brand p { margin-top: .35rem; }
   .signin-preview { display: none; }
-  .signin-main { align-items: start; padding-top: 1.3rem; }
+  .signin-main {
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    padding-block: 1.3rem 1rem;
+  }
+
+  .signin-footer { position: static; align-self: end; margin-top: 1.25rem; }
 }

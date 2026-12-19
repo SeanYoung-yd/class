@@ -234,7 +234,6 @@ table.data tbody tr:nth-child(even) td { background: #fff; }
 .chart-meta { font-size: 10.5px; color: var(--color-secondary); }
 
 /* Misc visualization */
-.canvas-wrap { position: relative; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; background: #F8FAFD; }
 .three-host { position: relative; width: 100%; background: #0d1b2a; border-radius: 8px; overflow: hidden; touch-action: none; }
 .three-host canvas { display: block; width: 100%; height: 100%; }
 .scene-card { border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; background: #0d1b2a; }
@@ -294,8 +293,6 @@ table.data tbody tr:nth-child(even) td { background: #fff; }
 .mobile-bottom a.active { color: var(--color-primary); font-weight: 600; }
 .mobile-sheet { position: fixed; left: 12px; right: 12px; bottom: 70px; z-index: 40; background: #fff; border: 1px solid var(--color-border); border-radius: 10px; padding: 16px; box-shadow: var(--shadow-md); }
 
-.canvas-toolbar { position: absolute; z-index: 4; top: 10px; left: 10px; display: flex; gap: 4px; flex-wrap: wrap; background: rgba(255,255,255,.94); border: 1px solid var(--color-border); border-radius: 7px; padding: 4px; box-shadow: var(--shadow-sm); }
-.canvas-note { position: absolute; z-index: 4; right: 10px; top: 10px; background: rgba(255,255,255,.94); border: 1px dashed #C9A227; color: #6E5410; font-size: 10.5px; border-radius: 5px; padding: 3px 7px; }
 canvas { display: block; max-width: 100%; }
 .hotspot-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
 .hotspot-item { border: 1px solid var(--color-border); border-radius: 6px; padding: 8px 10px; background: #fff; font-size: 12px; text-align: left; }
