@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/api';
@@ -11,6 +11,7 @@ import { reloadDb } from '@/mock/db';
 import { cx } from '@/components/ui';
 import { formatTeachingTime } from '@/domain/clock';
 import type { NavModule, NavWorkspace } from './navigation';
+import type { MouseEvent } from 'react';
 
 const ROLE_LABEL: Record<string, string> = { teacher: '教师', student: '学生', course_admin: '课程管理员', maintenance: '维护人员' };
 
@@ -34,6 +35,14 @@ export function AppShell() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
+  const navToggle = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
+  const drawerClose = useRef<HTMLButtonElement>(null);
+  const mainContent = useRef<HTMLElement>(null);
+  const closeDrawer = useCallback(() => {
+    setMobileNavOpen(false);
+    navToggle.current?.focus({ preventScroll: true });
+  }, []);
 
   const courses = useQuery({ queryKey: ['courses'], queryFn: api.courses.list, enabled: !!user });
   const overview = useQuery({ queryKey: ['course-overview', cid], queryFn: () => api.courses.overview(cid), enabled: !!user, refetchInterval: httpMode === 'http' ? 5000 : false });
@@ -49,12 +58,45 @@ export function AppShell() {
   useEffect(() => { setMobileNavOpen(false); }, [loc.pathname]);
 
   useEffect(() => {
+    if (!mobileNavOpen) return;
+    drawerClose.current?.focus({ preventScroll: true });
+    const compact = window.matchMedia('(max-width: 1023px)');
+    function handleResize(event: MediaQueryListEvent) {
+      if (!event.matches) {
+        setMobileNavOpen(false);
+        mainContent.current?.focus({ preventScroll: true });
+      }
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeDrawer();
+      }
+      if (event.key !== 'Tab') return;
+      const controls = drawer.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)');
+      if (!controls?.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      const focused = document.activeElement;
+      if (!drawer.current?.contains(focused) || focused === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
+    compact.addEventListener('change', handleResize);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      compact.removeEventListener('change', handleResize);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [mobileNavOpen, closeDrawer]);
+
+  useEffect(() => {
     setPanelOpen(false);
     const label = moduleLabel(loc.pathname);
     const moduleName = current.module?.name ?? (label !== '课程' ? label : '课程');
     document.title = `${moduleName} · ${BRAND}`;
-    const main = document.getElementById('main-content');
-    if (main) main.focus({ preventScroll: true });
+    mainContent.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   }, [loc.pathname, current.module?.name, current.workspace?.name]);
 
@@ -72,6 +114,12 @@ export function AppShell() {
   const activePath = loc.pathname;
   const previewMode = user?.role === 'teacher' && activePath.includes('/student/');
 
+  function handleNavLink(event: MouseEvent<HTMLAnchorElement>) {
+    if (mobileNavOpen && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      setMobileNavOpen(false);
+      mainContent.current?.focus({ preventScroll: true });
+    }
+  }
 
   function switchCourse(nextCid: string) {
     if (nextCid === cid) return;
@@ -91,40 +139,45 @@ export function AppShell() {
 
   return (
     <div className={cx('app-shell', collapsed && 'collapsed')}>
-      <a className="skip-link" href="#main-content">跳到主内容</a>
-      <aside className={cx('sidebar', mobileNavOpen && 'mobile-open')} aria-label="工作区导航">
-        <Link className="brand" to="/courses" aria-label={`${PRODUCT.name}首页`}>
+      <a className="skip-link" href="#main-content" onClick={(event) => { event.preventDefault(); mainContent.current?.focus(); }}>跳到主内容</a>
+      <aside ref={drawer} id="course-navigation" className={cx('sidebar', mobileNavOpen && 'mobile-open')} aria-label="工作区导航" role={mobileNavOpen ? 'dialog' : undefined} aria-modal={mobileNavOpen || undefined}>
+        <Link className="brand" to="/courses" aria-label={`${PRODUCT.name}首页`} onClick={handleNavLink}>
           <div className="brand-mark">EC</div>
           <div><div className="brand-name">{PRODUCT.name}</div><div className="brand-sub">{PRODUCT.mark}</div></div>
         </Link>
+        {mobileNavOpen && <button type="button" ref={drawerClose} className="sidebar-close" aria-label="关闭导航菜单" onClick={closeDrawer}>×</button>}
         <div className="sidebar-scroll">
           <nav aria-label="工作区与模块">
             {wsList.map((w) => {
               const isActive = current.workspace?.key === w.key;
               const open = openGroups[w.key] ?? isActive;
+              const compact = collapsed && !mobileNavOpen;
               return (
                 <div key={w.key} className="nav-group">
-                  <button className={cx('nav-group-btn', isActive && 'active')} aria-expanded={open} onClick={() => setOpenGroups((s) => ({ ...s, [w.key]: !open }))}>
+                  <button className={cx('nav-group-btn', isActive && 'active')} aria-expanded={!compact && open} onClick={() => {
+                    if (compact) setCollapsed(false);
+                    setOpenGroups((s) => ({ ...s, [w.key]: compact || !open }));
+                  }}>
                     <span className="nav-group-label"><span className="nav-dot" /><span className="nav-text">{w.name}</span></span>
                     <span className="nav-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
                   </button>
                   {open && <div className="nav-modules">
-                    {w.modules.map((m) => <NavLink key={m.key} to={m.path} className={({ isActive: a }) => cx('nav-module', (a || activePath.startsWith(m.path + '/')) && 'active')} end={false}>
+                    {w.modules.map((m) => <NavLink key={m.key} to={m.path} className={({ isActive: a }) => cx('nav-module', (a || activePath.startsWith(m.path + '/')) && 'active')} end={false} onClick={handleNavLink}>
                       <span>{m.name}</span>
                     </NavLink>)}
                   </div>}
                 </div>
               );
             })}
-            {user?.role !== 'student' && <NavLink className={({ isActive }) => cx('nav-module settings-link', isActive && 'active')} to="/settings">平台设置</NavLink>}
+            {user?.role !== 'student' && <NavLink className={({ isActive }) => cx('nav-module settings-link', isActive && 'active')} to="/settings" onClick={handleNavLink}>平台设置</NavLink>}
           </nav>
         </div>
       </aside>
-      {mobileNavOpen && <button className="sidebar-mask" aria-label="关闭导航菜单" onClick={() => setMobileNavOpen(false)} />}
+      {mobileNavOpen && <button className="sidebar-mask" aria-hidden="true" tabIndex={-1} onClick={closeDrawer} />}
 
       <header className="topbar">
         <div className="topbar-left">
-          <button className="mobile-menu-btn" aria-label="打开导航菜单" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((v) => !v)}>☰</button>
+          <button ref={navToggle} className="mobile-menu-btn" aria-label="打开导航菜单" aria-controls="course-navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(true)}>☰</button>
           <button className="collapse-btn" aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed((v) => !v)}>{collapsed ? '»' : '«'}</button>
           <select className="course-switch" aria-label="切换课程" value={cid} onChange={(e) => switchCourse(e.target.value)}>
             {(courses.data ?? [overview.data?.course]).filter(Boolean).map((course: { id: string; name: string }) => <option key={course.id} value={course.id}>{course.name}</option>)}
@@ -153,7 +206,7 @@ export function AppShell() {
 
       <div className={cx('workarea', (!current.module || !panelOpen) && 'no-right')}>
         <div className="main-col">
-          <main className="main-scroll" id="main-content" tabIndex={-1}>
+          <main ref={mainContent} className="main-scroll" id="main-content" tabIndex={-1}>
             <div className="main-inner"><Outlet context={{ cid, courseName, counts }} /></div>
           </main>
           <footer className="context-footer">

@@ -35,8 +35,7 @@ export function GraphListPage() {
     <PageHeader eyebrow="课程设计 · 知识图谱" title="知识图谱" sub="8 种形态共用一套图数据；支持 AI 生成、导入、章节转化；节点可生成任务点并反查来源。" actions={isStudent || isShell ? <span className="tag">只读</span> : <><button className="btn" onClick={() => setModal('import')}>导入</button><button className="btn" onClick={() => setModal('chapters')}>从章节生成图谱</button><button className="btn btn-primary" onClick={() => setModal('ai')}>新建 AI 图谱</button></>} />
     {notice && <div className="notice success" style={{ marginBottom: 12 }}>{notice}</div>}
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
-    <KnowledgeSearch cid={cid} isStudent={isStudent} />
-    {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" /> : <div className="grid grid-2">{q.data?.map((g: any) => <article key={g.id} className="card card-pad">
+    {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" /> : <div className="grid grid-2" style={{ marginBottom: q.data?.length ? 16 : undefined }}>{q.data?.map((g: any) => <article key={g.id} className="card card-pad">
       <div className="between"><span className="tag blue">{g.source === 'ai' ? 'AI 生成' : g.source === 'import' ? '导入' : g.source === 'chapters' ? '章节转化' : '同步'}</span><span className="caption">{g.updatedAt?.slice(0, 10)}</span></div>
       <h2 style={{ marginTop: 8 }}>{g.name}</h2>
       <div className="mono caption" style={{ marginTop: 2 }}>{g.id}</div>
@@ -46,6 +45,7 @@ export function GraphListPage() {
       <div className="btn-row" style={{ marginTop: 14 }}><Link className="btn btn-primary" to={`/c/${cid}/design/graph/${g.id}`}>打开图谱</Link><Link className="btn" to={`/c/${cid}/design/graph/${g.id}/problem`}>问题图谱</Link></div>
       {g.aiGenerated && <div className="row" style={{ marginTop: 8 }}><AiBadge source="cached" /><ReviewBadge status={g.reviewStatus ?? 'pending'} /></div>}
     </article>)}</div>}
+    <KnowledgeSearch cid={cid} isStudent={isStudent} />
     <Modal open={modal === 'ai'} title="AI 生成知识图谱" onClose={() => setModal(null)} footer={<><button className="btn" onClick={() => setModal(null)}>取消</button><button className="btn btn-primary" onClick={() => generate('ai')} disabled={busy}>{busy ? '生成中…' : '生成图谱'}</button></>}>
       <div className="stack"><InfoNote>生成内容带“AI 生成/待审核”标识，审核前不发布到学生端。</InfoNote>{chapterOptions}<Field label="图谱名称"><input className="input" value="AI 生成知识图谱" readOnly /></Field></div>
     </Modal>

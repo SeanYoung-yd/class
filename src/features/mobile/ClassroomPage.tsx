@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '@/api/api';
@@ -34,6 +34,7 @@ export function ClassroomPage() {
   const [resourceUrl, setResourceUrl] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [message, setMessage] = useState('');
+  const liveSection = useRef<HTMLElement>(null);
 
   async function publish(event: React.FormEvent) {
     event.preventDefault();
@@ -50,6 +51,10 @@ export function ClassroomPage() {
 
   return <>
     <PageHeader title="课堂活动" actions={<>
+      {result && <button type="button" className="btn btn-primary" onClick={() => {
+        liveSection.current?.scrollIntoView({ block: 'start' });
+        liveSection.current?.focus({ preventScroll: true });
+      }}>课程直播</button>}
       <Link className="btn" to={`/m/c/${cid}/graph`}>移动学习</Link>
       <Link className="btn" to={`/c/${cid}/notifications`}>通知中心</Link>
       <Link className="btn" to={teacher ? `/c/${cid}/assessment/exams/EXAM-001/monitor` : `/c/${cid}/student/exams`}>{teacher ? '发布考试' : '参加考试'}</Link>
@@ -99,7 +104,8 @@ export function ClassroomPage() {
           </Card>;
         })}
       </div>
-      <div className="stack"><LiveClassroom cid={cid} teacher={teacher} />
+      <div className="stack">
+      <section ref={liveSection} tabIndex={-1} aria-label="课程直播"><LiveClassroom cid={cid} teacher={teacher} /></section>
       <Card title="课程交流群" meta={httpMode === 'http' ? '同一平台内的师生可收发消息' : '同一浏览器的教师与学生窗口可同步消息'}>
         <div className="classroom-messages stack" aria-live="polite">
           {result.messages.length === 0 && <p className="caption">暂无消息</p>}

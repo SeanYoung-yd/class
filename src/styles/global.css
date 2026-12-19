@@ -41,9 +41,10 @@ button { cursor: pointer; }
 .nav-module.active { background: rgba(42,103,168,.55); color: #fff; border-left-color: var(--color-accent); }
 .nav-module .nav-tag { font-size: 9px; padding: 1px 5px; border-radius: 999px; border: 1px solid rgba(255,255,255,.28); color: #C9D9EC; }
 .sidebar-foot { padding: 10px 14px; border-top: 1px solid rgba(255,255,255,.12); font-size: 10.5px; color: #8DA7C3; line-height: 1.5; }
-.app-shell.collapsed .brand-name, .app-shell.collapsed .brand-sub, .app-shell.collapsed .nav-group-label span.nav-text, .app-shell.collapsed .nav-caret, .app-shell.collapsed .nav-modules, .app-shell.collapsed .sidebar-foot { display: none; }
-.app-shell.collapsed .nav-group-btn { justify-content: center; }
-.app-shell.collapsed .nav-group-label { gap: 0; }
+@media (width > 1023px) {
+  .app-shell.collapsed :is(.brand-name, .brand-sub, .nav-dot, .nav-caret, .nav-modules, .sidebar-foot) { display: none; }
+  .app-shell.collapsed :is(.nav-group-btn, .settings-link) { justify-content: center; padding-inline: 0; font-size: 11px; }
+}
 
 .topbar { grid-column: 2; display: flex; align-items: center; gap: 14px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); padding: 0 22px; z-index: 15; }
 .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
@@ -427,15 +428,19 @@ canvas { display: block; max-width: 100%; }
   .reader-tools { display: none; }
 }
 @media (max-width: 1023px) {
-  :root { --sidebar-w: 64px; }
-  .brand-name, .brand-sub, .nav-group-label .nav-text, .nav-caret, .nav-modules, .sidebar-foot { display: none; }
-  .nav-group-btn { justify-content: center; }
   .grid-4, .grid-5 { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .grid-3 { grid-template-columns: repeat(2, minmax(0,1fr)); }
-}
-@media (max-width: 1023px) {
   .main-inner { max-width: 100%; }
   table.data { font-size: 12px; }
+  .app-shell, .app-shell.collapsed { grid-template-columns: 1fr; }
+  .mobile-menu-btn { display: grid; flex-shrink: 0; }
+  .collapse-btn { display: none; }
+  .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: min(84vw, 300px); visibility: hidden; z-index: 60; grid-row: auto; box-shadow: var(--shadow-md); }
+  .sidebar.mobile-open { visibility: visible; }
+  .sidebar-close { position: absolute; top: 10px; right: 12px; width: 36px; height: 36px; border: 0; border-radius: var(--radius-sm); background: transparent; color: #fff; font-size: 22px; line-height: 1; }
+  .sidebar-close:hover { background: rgba(255,255,255,.12); }
+  .sidebar-mask { display: block; position: fixed; inset: 0; background: rgba(15, 46, 82, .42); border: 0; z-index: 55; }
+  .topbar, .workarea { grid-column: 1; }
 }
 @media (max-width: 767px) {
   .clock-badge { display: none; }
@@ -452,18 +457,7 @@ canvas { display: block; max-width: 100%; }
   table.data td { height: auto; min-height: 40px; display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed #EDF1F5; padding: 8px 0; text-align: right; }
   table.data td:last-child { border-bottom: 0; }
   table.data td::before { content: attr(data-label); color: var(--color-secondary); text-align: left; font-size: 12px; flex: 0 0 40%; }
-  .app-shell, .app-shell.collapsed { grid-template-columns: 1fr; grid-template-rows: var(--topbar-h) minmax(0,1fr); }
-  .mobile-menu-btn { display: grid; }
-  .collapse-btn { display: none; }
-  .sidebar { display: flex; position: fixed; left: 0; top: 0; bottom: 0; width: min(84vw, 300px); height: 100dvh; transform: translateX(-100%); visibility: hidden; pointer-events: none; transition: none; z-index: 60; grid-row: auto; box-shadow: var(--shadow-md); }
-  .sidebar.mobile-open { transform: translateX(0); visibility: visible; pointer-events: auto; }
-  .sidebar.mobile-open .brand-name, .sidebar.mobile-open .brand-sub, .sidebar.mobile-open .nav-group-label .nav-text, .sidebar.mobile-open .nav-caret, .sidebar.mobile-open .sidebar-foot { display: block; }
-  .sidebar.mobile-open .nav-modules { display: grid; }
-  .sidebar.mobile-open .nav-group-btn { justify-content: space-between; }
-  .sidebar.mobile-open .sidebar-foot { display: block; }
-  .sidebar-mask { display: block; position: fixed; inset: 0; background: rgba(15, 46, 82, .42); border: 0; z-index: 55; }
-  .topbar { grid-column: 1; padding: 0 12px; gap: 8px; }
-  .workarea { grid-column: 1; }
+  .topbar { padding: 0 12px; gap: 8px; }
   .main-scroll { padding: 14px 12px 0; }
   .card-body { padding: 16px; }
   .page-header h1 { font-size: 22px; }

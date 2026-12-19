@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
 import { uploadVideoFile, VIDEO_LIMIT } from '../video/uploadVideo';
@@ -213,27 +213,82 @@ function InlineQuiz({ block }: { block: RichBlock }) {
 let blockSeq = 0;
 function newBlockId() { blockSeq += 1; const uuid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now().toString(36)}-${blockSeq}`; return `BLK-${uuid}`; }
 
+type MediaDraft = { name: string; blocks: RichBlock[] };
+const historyDrafts = new Map<string, MediaDraft>();
+
 export function MediaEditorPage() {
-  const cid = useCid(); const { did = 'new' } = useParams(); const nav = useNavigate(); const isNew = did === 'new';
+  const cid = useCid();
+  const { did = 'new' } = useParams();
+  const location = useLocation();
   const [params] = useSearchParams();
-  const student = useSession((state) => state.user?.role === 'student');
-  const [fileError, setFileError] = useState('');
-  const [writing, setWriting] = useState(false);
-  const deckOptions = useQuery({ queryKey: ['decks', cid], queryFn: () => api.media.decks(cid) });
+  const user = useSession((state) => state.user);
+  const isNew = did === 'new';
   const q = useQuery({ queryKey: ['media-doc', cid, did], queryFn: () => api.media.doc(cid, did), enabled: !isNew });
-  const { run, busy, error } = useAsyncAction();
-  const [name, setName] = useState(''); const [blocks, setBlocks] = useState<RichBlock[]>([]); const [previewOnly, setPreviewOnly] = useState(false);
-  useEffect(() => {
-    if (q.data) { setName(q.data.name); setBlocks(q.data.blocks ?? []); }
-    else if (isNew) { setName('新建富媒体内容'); setBlocks(params.get('recording') ? [{ id: 'BLK-N1', type: 'audio' }] : [{ id: 'BLK-N1', type: 'heading', text: '课程内容' }]); }
-  }, [q.data, isNew, params]);
   if (!isNew && q.isLoading) return <Loading />;
   if (!isNew && (q.isError || !q.data)) return <StateView kind="error" description={q.error instanceof Error ? q.error.message : undefined} />;
-  if (student) return <div><PageHeader title={q.data?.name ?? '课程内容'} actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>返回学习任务</Link>} /><Card><MediaBlockView blocks={q.data?.blocks ?? []} cid={cid} /></Card></div>;
+  if (user?.role === 'student') return <div><PageHeader title={q.data?.name ?? '课程内容'} actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>返回学习任务</Link>} /><Card><MediaBlockView blocks={q.data?.blocks ?? []} cid={cid} /></Card></div>;
+  const recording = isNew && params.has('recording');
+  const initial: MediaDraft = q.data ? { name: q.data.name, blocks: q.data.blocks ?? [] } : {
+    name: '新建富媒体内容',
+    blocks: [recording ? { id: 'BLK-N1', type: 'audio' } : { id: 'BLK-N1', type: 'heading', text: '课程内容' }],
+  };
+  const draftKey = `${user?.userId}:${location.key}:${location.pathname}${location.search}`;
+  return <MediaEditor key={draftKey} cid={cid} did={did} draftKey={draftKey} initial={initial} status={q.data?.status} />;
+}
+
+function MediaEditor({ cid, did, draftKey, initial, status }: {
+  cid: string; did: string; draftKey: string; initial: MediaDraft; status?: 'draft' | 'published';
+}) {
+  const nav = useNavigate();
+  const isNew = did === 'new';
+  const [restored] = useState(() => historyDrafts.get(draftKey));
+  const [baseline, setBaseline] = useState(initial);
+  const [name, setName] = useState(restored?.name ?? initial.name);
+  const [blocks, setBlocks] = useState(restored?.blocks ?? initial.blocks);
+  const [previewOnly, setPreviewOnly] = useState(false);
+  const [fileError, setFileError] = useState('');
+  const [writing, setWriting] = useState(false);
+  const [recordedBlockId, setRecordedBlockId] = useState<string>();
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const deckOptions = useQuery({ queryKey: ['decks', cid], queryFn: () => api.media.decks(cid) });
+  const { run, busy, error } = useAsyncAction();
+  const dirty = name !== baseline.name || (blocks !== baseline.blocks && JSON.stringify(blocks) !== JSON.stringify(baseline.blocks));
+
+  useEffect(() => {
+    if (dirty) historyDrafts.set(draftKey, { name, blocks });
+    else historyDrafts.delete(draftKey);
+  }, [blocks, dirty, draftKey, name]);
+
+  useEffect(() => {
+    if (!dirty && !writing) return;
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    function warnBeforeLink(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+      if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+      const url = new URL(link.href);
+      if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || !url.hash.startsWith('#/') || url.hash === window.location.hash) return;
+      if (!window.confirm('当前内容尚未保存。离开后将丢弃本次修改，确定离开吗？')) {
+        event.preventDefault();
+        return;
+      }
+      historyDrafts.delete(draftKey);
+    }
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    document.addEventListener('click', warnBeforeLink, true);
+    return () => {
+      window.removeEventListener('beforeunload', warnBeforeUnload);
+      document.removeEventListener('click', warnBeforeLink, true);
+    };
+  }, [dirty, draftKey, writing]);
+
   function addBlock(type: RichBlockType) { const id = newBlockId(); const base: RichBlock = type === 'heading' ? { id, type, text: '新标题' } : type === 'text' ? { id, type, text: '新正文' } : type === 'image' ? { id, type, url: '', caption: '图片说明' } : type === 'video' ? { id, type, url: '', caption: '视频说明' } : type === 'audio' || type === 'ebook' ? { id, type, url: '' } : { id, type, text: '新测验题', options: ['选项 A', '选项 B'], answer: '选项 A' }; setBlocks((b) => [...b, base]); }
   function patchBlock(id: string, patch: Partial<RichBlock>) { setBlocks((b) => b.map((x) => x.id === id ? { ...x, ...patch } : x)); }
   function moveBlock(id: string, dir: number) { setBlocks((b) => { const i = b.findIndex((x) => x.id === id); const j = i + dir; if (i < 0 || j < 0 || j >= b.length) return b; const next = [...b]; [next[i], next[j]] = [next[j], next[i]]; return next; }); }
-  async function readFile(id: string, file?: File) {
+  async function readFile(id: string, file?: File, fromRecorder = false) {
     if (!file) return;
     setFileError('');
     if (file.size > 100 * 1024 * 1024) { setFileError('文件超过 100MB，请压缩后重试'); return; }
@@ -242,17 +297,52 @@ export function MediaEditorPage() {
       const stored = await putMedia(newBlockId(), file);
       if (!stored.persisted) { setFileError('本地存储空间不足，请清理浏览器数据后重试'); return; }
       patchBlock(id, { url: `local-media:${stored.storageKey}`, caption: file.name });
+      if (fromRecorder) setRecordedBlockId(id);
     } finally { setWriting(false); }
   }
-  const valid = name.trim().length > 0 && blocks.length > 0 && blocks.every((b) => b.type === 'image' || b.type === 'video' || b.type === 'audio' || b.type === 'ebook' ? !!b.url : b.type === 'quiz' ? (b.options?.length ?? 0) >= 2 && !!b.answer : !!b.text?.trim());
+  const incompleteBlock = blocks.find((block) => {
+    if (block.type === 'image' || block.type === 'video' || block.type === 'audio' || block.type === 'ebook') return !block.url;
+    if (block.type === 'quiz') return (block.options?.length ?? 0) < 2 || !block.answer;
+    return !block.text?.trim();
+  });
+  let incomplete = '';
+  if (!name.trim()) incomplete = '请填写内容名称。';
+  else if (!blocks.length) incomplete = '请至少添加一个内容块。';
+  else if (incompleteBlock?.type === 'audio') incomplete = '请先录制、上传或填写音频地址。';
+  else if (incompleteBlock) incomplete = `请补全「${BLOCK_LABEL[incompleteBlock.type]}」块。`;
+  const saveLabel = isNew ? '创建内容' : '保存内容';
+  let saveStatus = isNew ? '创建后可继续编辑。' : '当前内容已保存。';
+  if (writing) saveStatus = '正在添加媒体…';
+  else if (incomplete) saveStatus = incomplete;
+  else if (dirty) saveStatus = restored ? '已恢复本次会话中尚未保存的修改。' : '当前修改尚未保存。';
   async function save(status?: 'draft' | 'published') {
-    if (!valid) return;
-    if (isNew) { const doc = await run(() => api.media.createDoc(cid, { name, blocks }), '内容已创建'); if (doc) nav(`/c/${cid}/content/media/docs/${doc.id}`); }
-    else { const doc = await run(() => api.media.saveDoc(cid, did, { name, blocks, status }), '已保存'); if (doc) q.refetch(); }
+    if (incomplete || writing || busy) return;
+    const content = { name, blocks };
+    const doc = isNew
+      ? await run(() => api.media.createDoc(cid, content), '内容已创建')
+      : await run(() => api.media.saveDoc(cid, did, { ...content, status }), '已保存');
+    if (!doc) return;
+    historyDrafts.delete(draftKey);
+    if (isNew) {
+      nav(`/c/${cid}/content/media/docs/${doc.id}`);
+      return;
+    }
+    const saved = { name: doc.name, blocks: doc.blocks };
+    setName((current) => current === content.name ? saved.name : current);
+    setBlocks((current) => current === content.blocks ? saved.blocks : current);
+    setBaseline(saved);
+    setRecordedBlockId(undefined);
   }
   return <div>
     <PageHeader eyebrow="内容资源 · 富媒体编辑器" title={isNew ? '新建富媒体内容' : name} id={isNew ? undefined : did} sub="插入课程内容，调整顺序并预览学习页面。" actions={<><button className="btn" onClick={() => setPreviewOnly((v) => !v)}>{previewOnly ? '返回编辑' : '预览模式'}</button><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link></>} />
     {(error || fileError) && <div className="notice danger" style={{ marginBottom: 12 }}>{error || fileError}</div>}
+    <div className="media-editor-actions">
+      <p id="media-save-status" className="caption" role="status">{saveStatus}</p>
+      <div className="btn-row">
+        <button ref={saveButton} className="btn btn-primary" disabled={busy || writing || !!incomplete} aria-describedby="media-save-status" onClick={() => void save()}>{busy ? '保存中…' : saveLabel}</button>
+        {!isNew && <button className="btn" disabled={busy || writing || !!incomplete} onClick={() => void save(status === 'published' ? 'draft' : 'published')}>{status === 'published' ? '取消发布' : '发布给学生'}</button>}
+      </div>
+    </div>
     <div className={cx('grid', !previewOnly && 'course-content-split')}>
       <div className="stack">
         {!previewOnly && <Card title="内容信息"><Field label="内容名称"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field><div className="row" style={{ marginTop: 10, flexWrap: 'wrap' }}>{(['heading', 'text', 'image', 'video', 'audio', 'ebook', 'quiz'] as RichBlockType[]).map((t) => <button key={t} className="btn btn-sm" onClick={() => addBlock(t)}>+ {BLOCK_LABEL[t]}块</button>)}</div></Card>}
@@ -261,13 +351,21 @@ export function MediaEditorPage() {
           <div className="stack">{blocks.map((b, i) => <div key={b.id} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
             <div className="between"><b>{i + 1}. {BLOCK_LABEL[b.type]}</b><div className="btn-row"><button className="btn btn-sm" disabled={i === 0} onClick={() => moveBlock(b.id, -1)}>上移</button><button className="btn btn-sm" disabled={i === blocks.length - 1} onClick={() => moveBlock(b.id, 1)}>下移</button><button className="btn btn-sm btn-danger" onClick={() => { if (confirm('删除该内容块？保存后该块将从课程内容移除。')) setBlocks((x) => x.filter((y) => y.id !== b.id)); }}>删除</button></div></div>
             {(b.type === 'heading' || b.type === 'text') && <Field label={BLOCK_LABEL[b.type]}><textarea className="textarea" style={{ minHeight: b.type === 'heading' ? 48 : 90 }} value={b.text ?? ''} onChange={(e) => patchBlock(b.id, { text: e.target.value })} /></Field>}
-            {(b.type === 'image' || b.type === 'video' || b.type === 'audio') && <div className="stack" style={{ marginTop: 8 }}><Field label="本地文件"><input className="input" type="file" accept={b.type === 'image' ? 'image/*' : b.type === 'video' ? 'video/*' : 'audio/*'} onChange={(e) => readFile(b.id, e.target.files?.[0])} /></Field>{b.type === 'audio' && <Recorder onRecord={(file) => readFile(b.id, file)} />}<Field label="外部媒体地址"><input className="input" value={b.url?.startsWith('local-media:') ? '' : b.url ?? ''} onChange={(e) => patchBlock(b.id, { url: e.target.value })} placeholder={b.type === 'image' ? 'data:image/... 或 https://...' : 'https://...'} /></Field><Field label="说明"><input className="input" value={b.caption ?? ''} onChange={(e) => patchBlock(b.id, { caption: e.target.value })} /></Field></div>}
+            {(b.type === 'image' || b.type === 'video' || b.type === 'audio') && <div className="stack" style={{ marginTop: 8 }}>
+              {b.type === 'audio' && <Recorder onRecord={(file) => readFile(b.id, file, true)} />}
+              {b.id === recordedBlockId && <div className="notice success" role="status">
+                录音已添加。请点击「{saveLabel}」保存。
+                {!incomplete && <button className="link-btn" type="button" onClick={() => saveButton.current?.focus()}>前往保存</button>}
+              </div>}
+              <Field label="本地文件"><input className="input" type="file" accept={b.type === 'image' ? 'image/*' : b.type === 'video' ? 'video/*' : 'audio/*'} onChange={(e) => readFile(b.id, e.target.files?.[0])} /></Field>
+              <Field label="外部媒体地址"><input className="input" value={b.url?.startsWith('local-media:') ? '' : b.url ?? ''} onChange={(e) => patchBlock(b.id, { url: e.target.value })} placeholder={b.type === 'image' ? 'data:image/... 或 https://...' : 'https://...'} /></Field>
+              <Field label="说明"><input className="input" value={b.caption ?? ''} onChange={(e) => patchBlock(b.id, { caption: e.target.value })} /></Field>
+            </div>}
             {b.type === 'ebook' && <Field label="选择课程电子书"><select className="select" value={b.url ?? ''} onChange={(e) => { const selected = deckOptions.data?.find((d) => `course-deck:${d.id}` === e.target.value); patchBlock(b.id, { url: e.target.value, caption: selected?.name }); }}><option value="">请选择</option>{deckOptions.data?.map((d) => <option key={d.id} value={`course-deck:${d.id}`}>{d.name}</option>)}</select></Field>}
             {b.type === 'quiz' && <div className="stack" style={{ marginTop: 8 }}><Field label="题干"><input className="input" value={b.text ?? ''} onChange={(e) => patchBlock(b.id, { text: e.target.value })} /></Field><Field label="选项（逗号分隔）"><input className="input" value={(b.options ?? []).join(',')} onChange={(e) => { const options = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); patchBlock(b.id, { options, answer: options.includes(b.answer ?? '') ? b.answer : options[0] ?? '' }); }} /></Field><Field label="参考答案"><select className="select" value={b.answer ?? ''} onChange={(e) => patchBlock(b.id, { answer: e.target.value })}>{(b.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}</select></Field></div>}
           </div>)}</div>
           {!blocks.length && <StateView kind="empty" title="还没有内容块" description="使用上方按钮插入标题/正文/图片/视频/录音/测验块。" />}
         </Card>}
-        <div className="form-actions"><div><b>保存内容</b><div className="caption">保存后重进可还原块顺序与内容。</div></div><div className="btn-row"><Link className="btn" to={`/c/${cid}/content/media`}>取消</Link><button className="btn btn-primary" disabled={busy || writing || !valid} onClick={() => void save()}>{busy ? '保存中…' : isNew ? '创建内容' : '保存内容'}</button>{!isNew && <button className="btn" disabled={busy || writing || !valid} onClick={() => void save(q.data?.status === 'published' ? 'draft' : 'published')}>{q.data?.status === 'published' ? '取消发布' : '发布给学生'}</button>}</div></div>
       </div>
       {!previewOnly && <div className="stack"><Card title="实时预览"><MediaBlockView blocks={blocks} cid={cid} /></Card></div>}
     </div>

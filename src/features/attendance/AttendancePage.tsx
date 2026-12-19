@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
 import { useSession } from '@/app/session';
-import { PageHeader, Card, Loading, StateView, InfoNote, Field, Toggle, DataTable, StatCard, FilterBar, Modal, cx, useToast, FileDropzone } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, InfoNote, Field, Toggle, DataTable, StatCard, FilterBar, Modal, useToast, FileDropzone } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { cameraErrorMessage, captureFrame, openCamera, stopStream } from '@/lib/camera';
 import { ATTENDANCE_STRATEGY_LABEL, FAILURE_POLICY_LABEL, attendanceStrategyLabel, failurePolicyLabel, keyOfLabel, sourceLabel } from '@/data/labels';
@@ -23,7 +23,7 @@ export function AttendancePage() {
   const [camera, setCamera] = useState<{ record: any; reason?: string } | null>(null);
   const [cameraError, setCameraError] = useState('');
   const [previewReady, setPreviewReady] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const enterButton = useRef<HTMLButtonElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mounted = useRef(true);
@@ -71,7 +71,7 @@ export function AttendancePage() {
     if (!camera?.record) return;
     if (file.size > 500 * 1024) { push('error', '照片不能超过 500KB'); return; }
     const reader = new FileReader();
-    reader.onload = async () => { await run(() => api.attendance.saveImage(cid, camera.record.id, { image: String(reader.result), source: 'upload' }), '照片已保存到考勤记录'); setUploadOpen(false); closeCamera(); recordsQ.refetch(); };
+    reader.onload = async () => { await run(() => api.attendance.saveImage(cid, camera.record.id, { image: String(reader.result), source: 'upload' }), '照片已保存到考勤记录'); closeCamera(); recordsQ.refetch(); };
     reader.readAsDataURL(file);
   }
   function closeCamera() {
@@ -98,7 +98,7 @@ export function AttendancePage() {
     <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1fr) 360px', alignItems: 'start' }}>
       <div className="stack">
         <Card title="课程考勤">
-          <div className="row"><button className="btn btn-primary" disabled={busy} onClick={enterCourse}>进入课程</button>{SCENES.slice(1).map((s) => <button key={s} className="btn" disabled={busy} onClick={() => capture(s)}>{s}</button>)}</div>
+          <div className="row"><button ref={enterButton} className="btn btn-primary" disabled={busy} onClick={enterCourse}>进入课程</button>{SCENES.slice(1).map((s) => <button key={s} className="btn" disabled={busy} onClick={() => capture(s)}>{s}</button>)}</div>
           <div className="notice" style={{ marginTop: 10 }}>摄像头抓拍仅用于本课程考勤，图片保存在本地，不上传外部服务。</div>
         </Card>
         <Card title="考勤记录" meta={`${recordsQ.data?.total ?? 0} 条 · 学生仅看本人`}>
@@ -132,12 +132,12 @@ export function AttendancePage() {
         <Card title="隐私说明"><InfoNote>摄像头只在进入课程时调用，画面仅用于本课程考勤；拒绝授权时可上传照片或跳过，不影响进入课程。</InfoNote></Card>
       </div>
     </div>
-    <Modal open={!!camera} title="进入课程 · 采集画面" onClose={closeCamera} wide footer={<><button className="btn" onClick={closeCamera}>跳过采集</button><button className="btn" onClick={() => setUploadOpen(true)}>上传照片</button><button className="btn btn-primary" disabled={busy || !previewReady || !!cameraError} onClick={captureNow}>拍摄并保存</button></>}>
+    <Modal open={!!camera} title="进入课程 · 采集画面" onClose={closeCamera} returnFocusRef={enterButton} wide footer={<><button className="btn" onClick={closeCamera}>跳过采集</button><button className="btn btn-primary" disabled={busy || !previewReady || !!cameraError} onClick={captureNow}>拍摄并保存</button></>}>
       <div className="stack">
         <div className="camera-stage"><video onCanPlay={() => setPreviewReady(true)} ref={attachPreview} muted playsInline aria-label="摄像头预览" /><div className="camera-ring" aria-hidden="true" /></div>
         {cameraError && <div className="notice warn" role="alert">{cameraError}</div>}
         <InfoNote>画面仅保存在本地考勤记录中；拍摄前请确认本人在画面内。</InfoNote>
-        <FileDropzone accept="image/png,image/jpeg" maxSize={500 * 1024} label="无法使用摄像头？上传一张本人照片" onFile={uploadPhoto} hint="支持 PNG/JPEG，不超过 500KB" />
+        <FileDropzone accept="image/png,image/jpeg" maxSize={500 * 1024} label="选择照片" onFile={uploadPhoto} hint="也可拖入本人照片。支持 PNG/JPEG，不超过 500KB。" />
       </div>
     </Modal>
     <Modal open={!!image} title={`考勤画面 · ${image?.id ?? ''}`} onClose={() => setImage(null)} wide footer={<button className="btn" onClick={() => setImage(null)}>关闭</button>}>

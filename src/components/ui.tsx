@@ -1,4 +1,4 @@
-import React, { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { cloneElement, createContext, isValidElement, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { learningStatusLabel, materialLabel, publishLabel, reviewLabel, statusTone } from '@/data/labels';
 
@@ -123,23 +123,57 @@ export function Field({ label, error, children, hint }: { label: string; error?:
   return <div className="field"><label htmlFor={isControl ? autoId : undefined}>{label}</label>{control}{hint && !error && <div className="caption">{hint}</div>}{error && <div className="field-error" role="alert" id={errId}>{error}</div>}</div>;
 }
 
-export function Modal({ open, title, onClose, children, footer, wide }: { open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+const openDialogs: HTMLDivElement[] = [];
+
+function dialogControls(dialog: HTMLDivElement) {
+  return Array.from(dialog.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [tabindex]'))
+    .filter((element) => element.tabIndex >= 0 && !element.matches(':disabled') &&
+      element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible');
+}
+
+export function Modal({ open, title, onClose, children, footer, wide, returnFocusRef }: { open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; returnFocusRef?: React.RefObject<HTMLElement> }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); if (e.key === 'Tab' && ref.current) {
-      const nodes = ref.current.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-      if (!nodes.length) return;
-      const first = nodes[0], last = nodes[nodes.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }};
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!open || !dialog) return;
+    const trigger = returnFocusRef?.current ?? document.activeElement;
+    openDialogs.push(dialog);
+    (dialogControls(dialog)[0] ?? dialog).focus({ preventScroll: true });
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || openDialogs.at(-1) !== dialog) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRef.current();
+      }
+      if (event.key !== 'Tab') return;
+      const controls = dialogControls(dialog);
+      const position = controls.findIndex((element) => element === document.activeElement);
+      if (position === -1 || (event.shiftKey ? position === 0 : position === controls.length - 1)) {
+        event.preventDefault();
+        (controls[event.shiftKey ? controls.length - 1 : 0] ?? dialog).focus();
+      }
+    };
+
     document.addEventListener('keydown', onKey);
-    setTimeout(() => ref.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus(), 30);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      const wasTop = openDialogs.at(-1) === dialog;
+      openDialogs.splice(openDialogs.lastIndexOf(dialog), 1);
+      if (!wasTop) return;
+      const remaining = openDialogs.at(-1);
+      if (trigger instanceof HTMLElement && trigger.isConnected && (!remaining || remaining.contains(trigger))) {
+        trigger.focus({ preventScroll: true });
+      } else if (remaining) {
+        (dialogControls(remaining)[0] ?? remaining).focus({ preventScroll: true });
+      }
+    };
+  }, [open, returnFocusRef]);
   if (!open) return null;
-  return <div className="modal-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className={cx('modal', wide && 'wide')} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : '对话框'} ref={ref}><div className="modal-head"><h2 style={{ fontSize: 16 }}>{title}</h2><button className="close-btn" aria-label="关闭对话框" onClick={onClose}>×</button></div><div className="modal-body">{children}</div>{footer && <div className="modal-foot">{footer}</div>}</div></div>;
+  return <div className="modal-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className={cx('modal', wide && 'wide')} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={ref}><div className="modal-head"><h2 id={titleId} style={{ fontSize: 16 }}>{title}</h2><button className="close-btn" aria-label="关闭对话框" onClick={onClose}>×</button></div><div className="modal-body">{children}</div>{footer && <div className="modal-foot">{footer}</div>}</div></div>;
 }
 export function ConfirmDialog({ open, title, impact, confirmText = '确认执行', danger, onCancel, onConfirm, busy }: { open: boolean; title: string; impact: ReactNode; confirmText?: string; danger?: boolean; onCancel: () => void; onConfirm: () => void; busy?: boolean }) {
   return <Modal open={open} title={title} onClose={onCancel} footer={<><button className="btn" onClick={onCancel}>取消</button><button className={cx('btn', danger ? 'btn-danger' : 'btn-primary')} onClick={onConfirm} disabled={busy}>{busy ? '处理中…' : confirmText}</button></>}><div className="notice warn" style={{ marginBottom: 12 }}>此操作会影响课程数据，请确认影响范围。</div><div>{impact}</div></Modal>;
@@ -223,10 +257,10 @@ export function FileDropzone({ accept, maxSize, label, hint, onFile, progress, e
     setFileError('');
     onFile(file);
   }
-  return <div className={cx('drop-zone', drag && 'drag')} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }} onClick={() => inputRef.current?.click()} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click(); }} role="button" tabIndex={0} aria-label={label ?? '上传文件'}>
+  return <div className={cx('drop-zone', drag && 'drag')} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }} onClick={() => inputRef.current?.click()} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); inputRef.current?.click(); } }} role="button" tabIndex={0} aria-label={label ?? '上传文件'}>
     <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>{label ?? '拖拽文件到此处，或点击选择'}</div>
     <div className="caption" style={{ marginTop: 4 }}>{hint ?? `支持 ${accept}；单个文件不超过 ${Math.round(maxSize / 1024 / 1024)}MB`}</div>
-    <input ref={inputRef} type="file" accept={accept} className="sr-only" onClick={(event) => event.stopPropagation()} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+    <input ref={inputRef} type="file" accept={accept} className="sr-only" aria-hidden="true" tabIndex={-1} onClick={(event) => event.stopPropagation()} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
     {progress != null && <div className="progress" style={{ marginTop: 8 }} role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>}
     {(fileError || error) && <div className="field-error" role="alert" style={{ marginTop: 6 }}>{fileError || error}</div>}
   </div>;
