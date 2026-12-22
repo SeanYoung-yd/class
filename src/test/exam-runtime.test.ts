@@ -16,6 +16,13 @@ beforeEach(() => resetAll());
 afterEach(() => { vi.restoreAllMocks(); resetAll(); });
 
 describe('多场考试与学生作答', () => {
+  it('只向教师提供服务端识别的有效 IPv4 作为新建考试的来源建议', async () => {
+    expect((await call('GET', '', undefined, teacher, '::ffff:192.0.2.8')).data.suggestedSourceIp).toBe('192.0.2.8');
+    expect((await call('GET', '', undefined, teacher, '::1')).data.suggestedSourceIp).toBe('127.0.0.1');
+    expect((await call('GET', '', undefined, teacher, '2001:db8::8')).data.suggestedSourceIp).toBeNull();
+    expect((await call('GET', '', undefined, student, '192.0.2.9')).data).not.toHaveProperty('suggestedSourceIp');
+  });
+
   it('保存草稿并单独发布，每场独立保存考试码、试卷和开考情况', async () => {
     const first = (await call('POST', '', { name: '随堂测试一', paperId: 'PAPER-A', ipAllowlist: ['127.0.0.1'] })).data;
     const second = (await call('POST', '', { name: '随堂测试二', paperId: 'PAPER-B', published: true })).data;

@@ -31,6 +31,7 @@ export function ExamManagementPage() {
   if (paperDetail.data?.questionCount && !available.some((paper) => paper.id === selectedPaperId)) available.unshift(paperDetail.data);
   const selectedPaper = available.find((paper) => paper.id === selectedPaperId);
   const now = exams.data.teachingNow ?? TEACHING_NOW;
+  const suggestedSourceIp = exams.data.suggestedSourceIp;
   return <div>
     <PageHeader eyebrow="考核评价" title="考试管理" actions={<Link className="btn" to={`/c/${cid}/assessment/papers`}>组卷与试卷</Link>} />
     <div className="workspace-split">
@@ -46,7 +47,8 @@ export function ExamManagementPage() {
       <Card title="新建考试" meta="时间使用教学日历与北京时间">
         {selectedPaperId && !selectedPaper ? <StateView kind="error" title="所选试卷暂不可用" actions={<Link className="btn" to={`${listPath}${entry ? `?${entry}` : ''}`}>重新选择试卷</Link>} />
           : available.length ? <ExamForm key={`${cid}/${selectedPaperId}`} papers={available} busy={busy} error={error}
-          initial={{ name: '', paperId: selectedPaper?.id ?? available[0].id, startAt: now, endAt: new Date(Date.parse(now) + 120 * 60_000).toISOString(), durationMin: 90, ipAllowlist: [], published: false }}
+          initial={{ name: '', paperId: selectedPaper?.id ?? available[0].id, startAt: now, endAt: new Date(Date.parse(now) + 120 * 60_000).toISOString(), durationMin: 90, ipAllowlist: suggestedSourceIp ? [suggestedSourceIp] : [], published: false }}
+          sourceIpSuggested={!!suggestedSourceIp}
           onSave={async (settings) => {
             const exam = await mutate(JSON.stringify([cid, settings]), (id) => api.assessment.createExam(cid, settings, id), settings.published ? '考试已发布' : '考试草稿已保存');
             if (exam) navigate(monitorPath(exam.id));
@@ -142,9 +144,9 @@ export function ExamMonitorPage() {
   </div>;
 }
 
-function ExamForm({ initial, papers, busy, error, onSave, timingLocked, editing }: {
+function ExamForm({ initial, papers, busy, error, onSave, timingLocked, editing, sourceIpSuggested }: {
   initial: ExamSettings; papers: Paper[]; busy: boolean; error: string | null;
-  onSave: (settings: ExamSettings) => Promise<unknown>; timingLocked?: boolean; editing?: boolean;
+  onSave: (settings: ExamSettings) => Promise<unknown>; timingLocked?: boolean; editing?: boolean; sourceIpSuggested?: boolean;
 }) {
   const [initialSchedule] = useState(() => ({ startAt: initial.startAt, endAt: initial.endAt,
     start: formatTeachingTime(initial.startAt).replace(' ', 'T'), end: formatTeachingTime(initial.endAt).replace(' ', 'T') }));
@@ -179,7 +181,7 @@ function ExamForm({ initial, papers, busy, error, onSave, timingLocked, editing 
     <Field label="开始时间"><input className="input" type="datetime-local" value={timingLocked ? initialStart : start} disabled={busy || timingLocked} onChange={(event) => setStart(event.target.value)} /></Field>
     <Field label="结束时间"><input className="input" type="datetime-local" value={timingLocked ? initialEnd : end} disabled={busy || timingLocked} onChange={(event) => setEnd(event.target.value)} /></Field>
     <Field label="答题时长（分钟）"><input className="input" type="number" min={1} max={480} value={timingLocked ? initial.durationMin : duration} disabled={busy || timingLocked} onChange={(event) => setDuration(event.target.value)} /></Field>
-    <Field label="允许的来源 IP" hint="填写 IPv4 或 CIDR，每项一行。留空允许所有来源。"><textarea className="textarea" rows={2} value={timingLocked ? initial.ipAllowlist.join('\n') : ips} disabled={busy || timingLocked} onChange={(event) => setIps(event.target.value)} /></Field>
+    <Field label="允许的来源 IP" hint={sourceIpSuggested ? '已填入当前来源 IP。请按考场网络修改，可填写 IPv4 或 CIDR，每项一行。留空允许所有来源。' : '填写 IPv4 或 CIDR，每项一行。留空允许所有来源。'}><textarea className="textarea" rows={2} value={timingLocked ? initial.ipAllowlist.join('\n') : ips} disabled={busy || timingLocked} onChange={(event) => setIps(event.target.value)} /></Field>
     {error && <div role="alert" className="notice danger">{error}</div>}
     <div className="btn-row">
       {!initial.published && <button className="btn" disabled={busy || invalid} onClick={() => save(false)}>保存草稿</button>}

@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
-import { uploadVideoFile, VIDEO_LIMIT } from '../video/uploadVideo';
+import { VIDEO_LIMIT } from '../video/uploadVideo';
+import { useVideoUpload } from '../video/useVideoUpload';
 import { useSession } from '@/app/session';
 import { parentPage } from '@/app/navigation';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, Modal, cx, useToast, FileDropzone } from '@/components/ui';
@@ -211,8 +212,7 @@ export function MicrocoursePage() {
   const user = useSession((state) => state.user);
   const { push } = useToast();
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number>();
-  const [uploadError, setUploadError] = useState('');
+  const { start: startUpload, requestClose, progress: uploadProgress, error: uploadError, saving, clearError } = useVideoUpload();
   const q = useQuery({ queryKey: ['microcourses', cid, kpId], queryFn: () => api.media.microcourses(cid, kpId ?? undefined) });
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
@@ -221,20 +221,18 @@ export function MicrocoursePage() {
   const relatedName = q.data.knowledgePoint?.name;
   const back = <Link className="btn" to={parentPage(pathname, user?.role === 'student', search)!}>{kpId ? '返回知识图谱' : user?.role === 'student' ? '返回学习任务' : '返回富媒体'}</Link>;
   if (!item) return <div><PageHeader eyebrow="内容资源 · 微课" title={relatedName ?? '微课'} actions={back} /><StateView kind="empty" title="暂无微课" description={relatedName ? '该知识点尚未关联微课。' : '课程尚未上传微课。'} /></div>;
-  async function upload(file: File) {
-    setUploadError('');
-    try {
-      const uploaded = await uploadVideoFile(item.id, file, setUploadProgress);
+  function upload(file: File) {
+    void startUpload(item.id, file, async (uploaded) => {
       await request('POST', `/courses/${cid}/media/microcourses/${item.id}/replace`, uploaded);
       setUploadOpen(false); q.refetch(); push('success', '微课视频已保存');
-    } catch (error) { setUploadError(error instanceof Error ? error.message : '视频文件无法读取'); }
-    finally { setUploadProgress(undefined); }
+    });
   }
+  const closeUpload = () => requestClose(() => setUploadOpen(false));
   return <div>
-    <PageHeader eyebrow="内容资源 · 微课" title={item.name} sub={relatedName ? `关联知识点 · ${relatedName}` : '微课建议时长 5–15 分钟'} actions={<>{back}{teacher && <button className="btn btn-primary" onClick={() => setUploadOpen(true)}>上传微课</button>}</>} />
+    <PageHeader eyebrow="内容资源 · 微课" title={item.name} sub={relatedName ? `关联知识点 · ${relatedName}` : '微课建议时长 5–15 分钟'} actions={<>{back}{teacher && <button className="btn btn-primary" onClick={() => { clearError(); setUploadOpen(true); }}>上传微课</button>}</>} />
     <MediaPlayer asset={item} title={item.name} />
-    <Modal open={uploadOpen} title="上传微课" onClose={() => setUploadOpen(false)}>
-      <FileDropzone accept=".mp4,.webm" maxSize={VIDEO_LIMIT} onFile={upload} label="拖入微课视频或点击选择" hint="支持 MP4 或 WebM，单个文件不超过 500MB" progress={uploadProgress} error={uploadError} />
+    <Modal open={uploadOpen} title="上传微课" onClose={closeUpload} closeDisabled={saving} footer={<button className="btn" disabled={saving} onClick={closeUpload}>取消</button>}>
+      <FileDropzone accept=".mp4,.webm" maxSize={VIDEO_LIMIT} onFile={upload} label="拖入微课视频或点击选择" hint="支持 MP4 或 WebM，单个文件不超过 500MB" progress={uploadProgress?.percent} progressText={uploadProgress?.text} error={uploadError} disabled={!!uploadProgress} />
     </Modal>
   </div>;
 }

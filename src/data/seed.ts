@@ -8,6 +8,7 @@ import type {
 } from '@/types/domain';
 import { PUBLIC_LIBRARY } from '@/data/public-library';
 import { HANDOUT_PAGES, HANDOUT_PDF_NAME, HANDOUT_TITLE } from '@/data/handout';
+import { englishDemoParagraphs, englishDemoTranslation } from './literatureTranslations';
 
 export const DEMO_SEED = 20261209;
 export const SCHEMA_VERSION = 2;
@@ -394,20 +395,10 @@ export function createSeed(): DB {
   ];
   const dimensions = [{ id: 'DIM-001', courseId: COURSE_ID, name: '视频完成率', expression: 'video_completion', enabled: true, value: '78.5%' }, { id: 'DIM-002', courseId: COURSE_ID, name: '作业平均分', expression: 'homework_avg', enabled: true, value: '81.2' }];
 
-  const zhParagraphs = [
-    '刑事侦查学是研究侦查活动规律、侦查措施与证据运用的应用性学科。课程以证据为核心，贯通现场勘查、侦查措施、讯问与证据审查等环节。',
-    '现场保护是侦查工作的起点。先期到达现场的民警应当立即划定保护范围，设置警戒，禁止无关人员进入，并记录现场的原始状态。',
-    '现场访问应当及时、个别进行，重点了解案件发现经过、现场变动情况、可疑人员与物品，并依法制作访问笔录。',
-    '现场勘验应当依照法定程序进行，运用照相、录像、绘图、提取等方法固定痕迹物证，保证证据的客观性与保管链完整。',
-    '侦查实验用于验证案件中的特定事实。实验应当在与原事件相似条件下进行，制定安全预案，禁止有伤风化或者危险的行为。',
-    '技术侦查措施应当严格依照法定条件和审批权限适用，电子数据提取应当保证完整性、真实性与可追溯性。',
-    '讯问犯罪嫌疑人应当保障其合法权利，全程同步录音录像，禁止以威胁、引诱、欺骗等非法方法获取口供。',
-    '证据审查应当围绕合法性、真实性与关联性展开，对非法证据依法排除，对证据链薄弱环节进行补强。',
-    '案件串并应当综合痕迹物证、作案手段、时空关联与电子数据等多维信息，避免仅凭单一特征作出判断。',
-    '课程实训以真实案例为蓝本，通过模拟现场、角色扮演与复盘研讨，训练学生的程序意识、证据意识与处置能力。'
-  ];
   const EN_TITLES = ['Introduction to Criminal Investigation','Evidence-Based Investigation','Scene Protection and First Response','Witness Interviewing','Crime Scene Examination','Trace Evidence Collection','Biological Evidence and Chain of Custody','Digital Evidence Integrity','Investigative Experiments','Technical Surveillance Oversight','Interrogation Preparation','Lawful Interviewing','Evidence Legality Review','Authenticity and Relevance','Evidence Chain Construction','Case Linking and Collaboration'];
-  const makePages = (count: number, lang: 'zh' | 'en'): LiteraturePage[] => Array.from({ length: count }, (_, i) => ({ pageNo: i + 1, title: lang === 'zh' ? `第 ${i + 1} 页 · ${['绪论','现场保护','现场访问','现场勘验','侦查措施','讯问规范','证据审查'][i % 7]}` : `${i + 1}. ${EN_TITLES[i % EN_TITLES.length]}`, paragraphs: lang === 'zh' ? [zhParagraphs[i % zhParagraphs.length], zhParagraphs[(i + 3) % zhParagraphs.length]] : ['Criminal investigation is an applied discipline that studies the patterns of investigative activity, investigative measures and the use of evidence.', 'Scene protection is the starting point of investigation. Officers should immediately define the protected area, set up cordons and record the original condition of the scene.', 'Evidence review should focus on legality, authenticity and relevance, and weak links in the evidence chain should be strengthened.'] }));
+  const englishPages: LiteraturePage[] = EN_TITLES.map((title, index) => ({
+    pageNo: index + 1, title: `${index + 1}. ${title}`, paragraphs: [...englishDemoParagraphs],
+  }));
   const wordCloud = [
     { term: '侦查员', type: 'person' as const, count: 18, pages: [1,2,5,8], context: '侦查员应当依法开展现场处置。' },
     { term: '见证人', type: 'person' as const, count: 12, pages: [3,6,9], context: '勘验检查应当有见证人签名。' },
@@ -420,7 +411,7 @@ export function createSeed(): DB {
   const literatureBase = (id: string, title: string, authors: string, language: 'zh' | 'en', pageCount: number, category: string): Literature => ({
     id, courseId: COURSE_ID, title, authors, language, pageCount, category, status: 'parsed',
     documentKind: language === 'zh' ? 'handout' : 'paper', pdfFileName: language === 'zh' ? HANDOUT_PDF_NAME : 'Criminal_Investigation_Practical_Guide.pdf',
-    pages: language === 'zh' ? HANDOUT_PAGES : makePages(pageCount, language),
+    pages: language === 'zh' ? HANDOUT_PAGES : englishPages,
     defaultQuestions: ['本文的核心研究问题是什么？','现场保护与证据固定的关系是什么？','文章提出了哪些程序规范建议？','研究方法与样本有哪些局限？'],
     wordCloud, summaries: [
       { chapter: '第一章 绪论', text: '本章界定刑事侦查学的研究对象，提出以证据为核心的侦查观。', pages: [1,2,3] },
@@ -430,11 +421,7 @@ export function createSeed(): DB {
     ],
     mindmap: '# 刑事侦查学\n## 现场勘查\n### 现场保护\n### 现场访问\n### 现场勘验\n## 侦查措施\n### 调查访问\n### 侦查实验\n## 证据审查\n### 合法性\n### 真实性\n### 关联性',
     generatedQuizzes: Array.from({ length: 6 }, (_, i) => ({ id: `LQ-${id}-${i + 1}`, chapter: ['第一章','第二章','第三章','第四章'][i % 4], type: i % 3 === 0 ? '单选' : i % 3 === 1 ? '多选' : '判断', stem: ['现场保护的首要任务是什么？','现场访问应当遵循哪些原则？','侦查实验应当满足什么条件？','讯问录音录像的要求是什么？','证据审查包括哪些维度？','案件串并可以依据哪些信息？'][i], options: ['依法固定并记录','直接清理现场','仅口头报告','等待媒体到场'], answer: i % 3 === 2 ? '正确' : 'A', page: [2,4,7,9,12,14][i] })),
-    translation: language === 'en' ? [
-      { source: 'Scene protection is the starting point of investigation.', target: '现场保护是侦查工作的起点。', page: 2 },
-      { source: 'Evidence review should focus on legality, authenticity and relevance.', target: '证据审查应当围绕合法性、真实性与关联性展开。', page: 6 },
-      { source: 'Interrogation should be recorded synchronously throughout the process.', target: '讯问应当全程同步录音录像。', page: 9 }
-    ] : [],
+    translation: language === 'en' ? englishDemoTranslation(englishPages) : [],
     aiGenerated: true, reviewStatus: 'approved'
   });
   const literatures = [

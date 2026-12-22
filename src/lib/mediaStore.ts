@@ -10,38 +10,105 @@ function serviceToken() {
     ? getSession()?.token : undefined;
 }
 
+export async function getMediaPlaybackPath(signal: AbortSignal) {
+  const token = serviceToken();
+  if (!token) return undefined;
+  const response = await fetch('/api/files/playback', {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` }, signal
+  });
+  if (!response.ok) throw new Error('无法连接视频素材，请重新加载或登录后重试');
+  const { data } = await response.json();
+  if (!/^\/api\/files\/playback\/[a-f0-9]{32}$/.test(data?.pathname ?? '')) throw new Error('视频播放地址无效');
+  return data.pathname as string;
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') { reject(new Error('当前浏览器不支持本地文件存储')); return; }
     const req = indexedDB.open(DB_NAME, 1);
+    let blocked = false;
     req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE); };
-    req.onsuccess = () => resolve(req.result);
+    req.onblocked = () => { blocked = true; reject(new Error('本地文件存储正被其他标签页使用')); };
+    req.onsuccess = () => { if (blocked) req.result.close(); else resolve(req.result); };
     req.onerror = () => reject(req.error ?? new Error('本地文件存储不可用'));
   });
 }
 
-export async function putMedia(key: string, blob: Blob): Promise<{ storageKey: string; persisted: boolean }> {
+export async function putMedia(key: string, blob: Blob, onUpload?: (percent: number) => void, signal?: AbortSignal): Promise<{ storageKey: string; persisted: boolean }> {
+  signal?.throwIfAborted();
   const token = serviceToken();
   if (token) {
-    const response = await fetch(`/api/files/media?key=${encodeURIComponent(key)}`, {
-      method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': blob.type || 'application/octet-stream' }, body: blob
-    }).catch(() => null);
-    if (!response?.ok) return { storageKey: key, persisted: false };
+    const path = `/api/files/media?key=${encodeURIComponent(key)}`;
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': blob.type || 'application/octet-stream' };
+    if (onUpload) {
+      await uploadMediaWithProgress(path, blob, headers, onUpload, signal);
+    } else {
+      const response = await fetch(path, { method: 'PUT', headers, body: blob }).catch(() => null);
+      if (!response?.ok) return { storageKey: key, persisted: false };
+    }
     memory.set(key, blob);
     return { storageKey: key, persisted: true };
   }
-  memory.set(key, blob);
+  if (!signal) memory.set(key, blob);
   if (unavailable) return { storageKey: key, persisted: false };
   try {
     const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(blob, key);
-      tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    try {
+      signal?.throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readwrite');
+        const abort = () => { try { tx.abort(); } catch {} };
+        const clear = () => signal?.removeEventListener('abort', abort);
+        tx.oncomplete = () => { clear(); resolve(); };
+        tx.onabort = () => { clear(); reject(signal?.aborted ? signal.reason : tx.error); };
+        tx.objectStore(STORE).put(blob, key);
+        signal?.addEventListener('abort', abort, { once: true });
+      });
+    } finally {
+      db.close();
+    }
+    signal?.throwIfAborted();
+    memory.set(key, blob);
     return { storageKey: key, persisted: true };
-  } catch { unavailable = true; return { storageKey: key, persisted: false }; }
+  } catch {
+    signal?.throwIfAborted();
+    unavailable = true;
+    return { storageKey: key, persisted: false };
+  }
+}
+
+function uploadMediaWithProgress(path: string, blob: Blob, headers: Record<string, string>, onUpload: (percent: number) => void, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal?.throwIfAborted();
+    const request = new XMLHttpRequest();
+    let timer: ReturnType<typeof setTimeout>;
+    function watchProgress() {
+      clearTimeout(timer);
+      timer = setTimeout(() => request.abort(), 60000);
+    }
+    request.upload.onprogress = (event) => {
+      watchProgress();
+      onUpload(Math.min(99, Math.floor(event.loaded / (event.lengthComputable ? event.total : blob.size) * 100)));
+    };
+    request.upload.onload = () => { watchProgress(); onUpload(100); };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) resolve();
+      else reject(new Error(request.response?.error?.message ?? `视频上传失败（${request.status}），请重试`));
+    };
+    request.onerror = () => reject(new Error('视频上传连接中断，请检查网络后重试'));
+    const abort = () => request.abort();
+    request.onabort = () => reject(signal?.aborted ? signal.reason : new Error('视频上传超过 60 秒没有进展，请重试'));
+    request.onloadend = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    };
+    request.open('PUT', path);
+    request.responseType = 'json';
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    request.send(blob);
+    signal?.addEventListener('abort', abort, { once: true });
+    watchProgress();
+  });
 }
 
 export async function getMedia(key: string): Promise<Blob | null> {
@@ -61,18 +128,27 @@ export async function getMedia(key: string): Promise<Blob | null> {
       return blob;
     }
   }
+  return getLocalMedia(key);
+}
+
+export async function getLocalMedia(key: string): Promise<Blob | null> {
+  if (memory.has(key)) return memory.get(key)!;
   if (unavailable) return null;
   try {
     const db = await openDb();
-    const blob = await new Promise<Blob | null>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readonly');
-      const req = tx.objectStore(STORE).get(key);
-      req.onsuccess = () => resolve((req.result as Blob) ?? null);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    if (blob) memory.set(key, blob);
-    return blob;
+    try {
+      const blob = await new Promise<Blob | null>((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readonly');
+        const req = tx.objectStore(STORE).get(key);
+        req.onsuccess = () => resolve((req.result as Blob) ?? null);
+        req.onerror = () => reject(req.error);
+        tx.onabort = () => reject(tx.error);
+      });
+      if (blob) memory.set(key, blob);
+      return blob;
+    } finally {
+      db.close();
+    }
   } catch { unavailable = true; return null; }
 }
 

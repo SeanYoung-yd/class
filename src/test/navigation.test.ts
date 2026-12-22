@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { parentPage } from '@/app/navigation';
+import { parentPage, resolveNav } from '@/app/navigation';
 
 const course = '/c/COURSE-CSI-001';
 const mobile = '/m/c/COURSE-CSI-001';
 const classroom = course + '/teaching/activities';
+
+describe('content navigation', () => {
+  it.each([
+    ['/content/media', 'media'],
+    ['/content/media/microcourse', 'media'],
+    ['/content/media/video/TP-001', 'video'],
+    ['/content/media/video/TP-002', 'video'],
+  ])('selects the matching module for %s', (path, key) => {
+    expect(resolveNav('COURSE-CSI-001', course + path, 'teacher').module?.key).toBe(key);
+  });
+});
 
 describe('course return navigation', () => {
   it.each([

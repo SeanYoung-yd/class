@@ -161,6 +161,7 @@ function LiteratureReader({ cid, d, listPath, student }: { cid: string; d: Liter
   }, [position, paragraph]);
 
   const pageData = d.pages.find((p) => p.pageNo === page);
+  const pageTranslation = d.translation.filter((segment) => segment.page === page);
   const toc = d.pages.filter((p) => chapterTitle(p).toLowerCase().includes(tocSearch.trim().toLowerCase()));
   const searchResults = search.trim() ? passages.filter((passage) => passage.text.toLowerCase().includes(search.trim().toLowerCase())) : [];
   const summaries = extractDigest(d).filter((item) => !summaryChapter || item.page === Number(summaryChapter));
@@ -295,7 +296,9 @@ function LiteratureReader({ cid, d, listPath, student }: { cid: string; d: Liter
             <Field label="全文检索"><input className="input" name="documentSearch" placeholder="输入原文中的词语" value={search} onChange={(e) => setSearch(e.target.value)} /></Field>
             {search.trim() && (searchResults.length ? searchResults.map((item) => <button key={item.page + '-' + item.paragraph} className="toc-item" onClick={() => jump(item.page!, search.trim(), item.paragraph)}>第 {item.page} 页 · {item.text.slice(0, 85)}</button>) : <div className="notice">未找到匹配段落。</div>)}
           </div>}
-          {tool === 'trans' && <div className="translation-grid">{d.translation.map(({ source: original, target: translated }, i) => <Fragment key={i}><div>{original}</div><div>{translated}</div></Fragment>)}</div>}
+          {tool === 'trans' && (pageTranslation.length
+            ? <div className="translation-grid">{pageTranslation.map(({ source: original, target: translated }, i) => <Fragment key={i}><div lang={d.language}>{original}</div><div lang="zh-CN">{translated}</div></Fragment>)}</div>
+            : <p className="caption">本页没有可用的对照译文。</p>)}
         </Card>
       </aside>}
       <section className="reader-body" id="literature-reading" aria-label="文献原文">

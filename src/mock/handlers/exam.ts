@@ -233,8 +233,12 @@ function permitsIp(ip: string, range: string) {
   return width === 0 || (lhs >>> (32 - width)) === (rhs >>> (32 - width));
 }
 
+function examSourceIp(ctx: Ctx) {
+  return (ctx.clientIp ?? '127.0.0.1').replace(/^::ffff:/, '').replace(/^::1$/, '127.0.0.1');
+}
+
 function checkIp(exam: Exam, ctx: Ctx, preview = false) {
-  const ip = preview ? String(ctx.body?.ip ?? '127.0.0.1') : (ctx.clientIp ?? '127.0.0.1').replace(/^::ffff:/, '').replace(/^::1$/, '127.0.0.1');
+  const ip = preview ? String(ctx.body?.ip ?? '127.0.0.1') : examSourceIp(ctx);
   if (exam.ipAllowlist.length && !exam.ipAllowlist.some((range) => permitsIp(ip, range))) {
     throw new MockError(403, 'FORBIDDEN', `当前 IP ${ip} 不在允许范围`);
   }
@@ -303,10 +307,11 @@ export const examRoutes: Route[] = [
       return ok({ items: exams.filter((exam) => exam.status !== '未发布' && Boolean(exam.accessCode)).map((exam) => studentExam(db, exam, student.id)), teachingNow: getTeachingNow(db) });
     }
     requireTeacher(ctx);
+    const sourceIp = examSourceIp(ctx);
     return ok({ items: exams.map((exam) => {
       const teachingNow = examNow(db, exam);
       return { ...publicExam(exam, teachingNow), teachingNow };
-    }), teachingNow: getTeachingNow(db) });
+    }), teachingNow: getTeachingNow(db), suggestedSourceIp: ipv4(sourceIp) !== null ? sourceIp : null });
   }},
   { method: 'POST', pattern: EXAMS, handler: (ctx) => {
     const session = requireTeacher(ctx);

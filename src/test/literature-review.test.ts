@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { HANDOUT_PAGES } from '@/data/handout';
-import { reloadDb, resetAll, resetLearningData } from '@/mock/db';
+import { patchItem, reloadDb, resetAll, resetLearningData } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 import type { SessionUser } from '@/types/domain';
 
@@ -12,6 +12,32 @@ const student: SessionUser = { ...session, name: '学生', userId: 'STU-01', acc
 const library = '/courses/' + cid + '/research/literatures';
 
 afterEach(() => resetAll());
+
+describe('英文演示文献的对照译文', () => {
+  it('按页提供完整固定译文，并兼容保存过旧译文的演示文献', async () => {
+    const resource = library + '/LIT-002';
+    const read = (suffix = '') => mockRequest('GET', resource + suffix, undefined, {}, session) as Promise<any>;
+    patchItem('literatures', 'LIT-002', {
+      publishedToStudents: true,
+      translation: [{ page: 9, source: 'Old excerpt', target: '旧摘录' }],
+    });
+    reloadDb();
+    const { data: literature } = await read();
+    const { data: { segments } } = await read('/translation');
+    expect(literature.publishedToStudents).toBe(true);
+    expect(literature.translation).toEqual(segments);
+    expect(literature.pages).toHaveLength(16);
+    for (const { pageNo, paragraphs } of literature.pages) {
+      const current = literature.translation.filter((segment: { page: number }) => segment.page === pageNo);
+      expect(current.map((segment: { source: string }) => segment.source)).toEqual(paragraphs);
+      expect(current.map((segment: { target: string }) => segment.target)).toEqual([
+        '刑事侦查学是一门应用学科，研究侦查活动的规律、侦查措施以及证据的运用。',
+        '现场保护是侦查工作的起点。侦查人员应立即划定保护范围、设置警戒线，并记录现场的原始状态。',
+        '证据审查应当围绕合法性、真实性和关联性展开，并对证据链中的薄弱环节予以补强。',
+      ]);
+    }
+  });
+});
 
 describe('课程讲义阅读工具', () => {
   it('文献署名、讲义正文和导出内容使用通用课程信息', async () => {

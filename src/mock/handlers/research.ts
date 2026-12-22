@@ -133,7 +133,7 @@ export const researchRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/translation', handler: (ctx) => {
     const { literature: l } = readLiterature(ctx);
-    return ok({ segments: l.translation, language: l.language, note: '逐段对照；翻译服务不可用时保留原文' });
+    return ok({ segments: l.translation, language: l.language, note: l.translation.length ? '内置译文，逐段对照原文' : '本篇没有可用的对照译文' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/chains', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid, session } = courseOf(ctx);

@@ -10,7 +10,8 @@ import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, Da
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { paperKpi } from './paperKpi';
 import { useExamMutation } from './useExamMutation';
-import { ANSWER_SHEET_IMAGE_ACCEPT, ANSWER_SHEET_IMAGE_HINT, ANSWER_SHEET_IMAGE_LIMIT } from '@/domain/grading';
+import { ANSWER_SHEET_IMAGE_ACCEPT } from '@/domain/grading';
+import { ANSWER_SHEET_UPLOAD_HINT, prepareAnswerSheetImage } from './answerSheetImage';
 import { isPaperRatePercent, MAX_PAPER_RATE_PERCENT, PAPER_RATE_INPUT_MESSAGE } from '@/domain/papers';
 import type { AiGradeResult, AnswerSheet, PaperItem, Question, RubricPoint } from '@/types/domain';
 import { QUESTION_TYPE_LABEL, businessValueLabel, questionTypeKey, questionTypeLabel } from '@/data/labels';
@@ -311,19 +312,7 @@ export function GradingSheetPage() {
   const d = q.data; const questions: any[] = d.questions ?? [];
   const selectedQid = questions.find((question) => question.questionId === preferredQid)?.questionId ?? questions[0]?.questionId;
   async function uploadImage(file: File) {
-    const saved = await run(async () => {
-      if (file.size > ANSWER_SHEET_IMAGE_LIMIT || !ANSWER_SHEET_IMAGE_ACCEPT.split(',').includes(file.type)) throw new Error(ANSWER_SHEET_IMAGE_HINT);
-      const image = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('无法读取答卷图片'));
-        reader.onerror = () => reject(new Error('无法读取答卷图片'));
-        reader.readAsDataURL(file);
-      });
-      const preview = new Image();
-      preview.src = image;
-      await preview.decode().catch(() => { throw new Error('无法打开答卷图片，请检查文件后重试'); });
-      return api.grading.saveImage(cid, sheetId, image);
-    }, '答卷图片已保存');
+    const saved = await run(async () => api.grading.saveImage(cid, sheetId, await prepareAnswerSheetImage(file)), '答卷图片已保存');
     if (saved) { setClick(null); await q.refetch(); }
   }
   return <div>
@@ -343,7 +332,7 @@ export function GradingSheetPage() {
           <div className="caption" style={{ marginTop: 8 }}>当前批注：<b>{selectedQid ? `第 ${questions.findIndex((q: any) => q.questionId === selectedQid) + 1} 题` : '未选择'}</b>；批注坐标绑定到该题并在按题视图回显。</div>
         </Card>
         <Card title="答卷图片与批注" meta={d.image ? '点击图片标出批注位置' : undefined}>
-          <Field label="上传答卷图片" hint={ANSWER_SHEET_IMAGE_HINT}><input className="input" type="file" accept={ANSWER_SHEET_IMAGE_ACCEPT} disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadImage(file); }} /></Field>
+          <Field label="上传答卷图片" hint={ANSWER_SHEET_UPLOAD_HINT}><input className="input" type="file" accept={ANSWER_SHEET_IMAGE_ACCEPT} disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadImage(file); }} /></Field>
           {d.image && <div className="annotation-stage" style={{ marginTop: 8 }} onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); const x = Math.min(1 - ann.w, Math.max(0, (e.clientX - rect.left) / rect.width)); const y = Math.min(1 - ann.h, Math.max(0, (e.clientY - rect.top) / rect.height)); setClick({ x, y }); setAnn((a) => ({ ...a, x, y })); }}>
             <img src={d.image} alt={`${d.studentName} 答卷图像`} style={{ width: '100%', display: 'block' }} />
             {d.annotations.map((a: any) => <div key={a.id} className="annotation-box" style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%`, borderColor: a.color }} title={a.note}><span style={{ background: a.color }}>{a.note}</span></div>)}

@@ -5,7 +5,8 @@ import { api } from '@/api/api';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, Modal, DataTable, InlineError, useToast, FileDropzone } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { MediaPlayer, fmt } from '@/renderers/MediaPlayer';
-import { uploadVideoFile, VIDEO_LIMIT } from './uploadVideo';
+import { VIDEO_LIMIT } from './uploadVideo';
+import { useVideoUpload } from './useVideoUpload';
 import { learningEventLabel } from '@/data/labels';
 import '../media/courseContent.css';
 
@@ -20,7 +21,8 @@ export function VideoPage() {
   const [endInput, setEndInput] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ start: number; end: number }>();
   const [sliderPointer, setSliderPointer] = useState<number | null>(null);
-  const [replaceOpen, setReplaceOpen] = useState(false); const [newName, setNewName] = useState(''); const [progress, setProgress] = useState<number | undefined>(undefined); const [uploadError, setUploadError] = useState('');
+  const [replaceOpen, setReplaceOpen] = useState(false); const [newName, setNewName] = useState('');
+  const { start: startUpload, requestClose, progress, error: uploadError, saving, clearError } = useVideoUpload();
   const [invariants, setInvariants] = useState<any>(null);
   const asset = q.data?.asset;
   const duration = asset?.durationSec ?? 0;
@@ -81,16 +83,14 @@ export function VideoPage() {
     setEndInput(null);
   }
 
-  async function upload(file: File) {
-    setUploadError('');
-    try {
-      const uploaded = await uploadVideoFile(asset.id, file, setProgress);
+  function upload(file: File) {
+    void startUpload(asset.id, file, async (uploaded) => {
       const r = await api.video.replace(cid, tpid, { ...uploaded, name: newName || file.name });
       setInvariants(r.invariants); setReplaceOpen(false); q.refetch();
       push('success', '视频已上传，历史学习记录与成绩保持不变');
-    } catch (error) { setUploadError(error instanceof Error ? error.message : '无法读取视频，请检查文件后重试'); }
-    finally { setProgress(undefined); }
+    });
   }
+  const closeUpload = () => requestClose(() => setReplaceOpen(false));
   return <div>
     <PageHeader eyebrow="内容资源 · 视频任务点" title="视频任务点" sub={`${asset.name} · 片段 ${fmt(asset.startSec)}–${fmt(asset.endSec)} · 有效时长 ${formatSeconds(asset.endSec - asset.startSec)} 秒`} actions={<><span className={asset.file ? 'tag blue' : 'tag gray'}>{asset.file ? '已上传' : '素材待上传'}</span><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
@@ -139,7 +139,7 @@ export function VideoPage() {
           <div className="rp-stat"><span>实测时长</span><b>{asset.measured ? fmt(asset.measured.durationSec) : '—'}</b></div>
           <div className="rp-stat"><span>分辨率</span><b>{asset.measured ? `${asset.measured.width}×${asset.measured.height}` : '—'}</b></div>
           <div className="rp-stat"><span>平均码率</span><b>{asset.measured ? `${asset.measured.bitrateKbps} kbps` : '—'}</b></div>
-          <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} onClick={() => { setNewName(''); setUploadError(''); setProgress(undefined); setReplaceOpen(true); }}>上传或替换视频</button>
+          <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} onClick={() => { setNewName(''); clearError(); setReplaceOpen(true); }}>上传或替换视频</button>
           <div className="stack" style={{ gap: 4, marginTop: 10 }}>{asset.versions.map((v: any) => <div key={v.id} className="between" style={{ borderBottom: '1px solid #EDF1F5', padding: '4px 0' }}><span className="caption">v{v.versionNo} · {v.name}</span><span className="caption">{v.isCurrent ? '当前' : fmt(v.durationSec)}</span></div>)}</div>
         </Card>
         <Card title="规格核对" meta="以文件实测为准">
@@ -150,10 +150,10 @@ export function VideoPage() {
         </Card>
       </div>
     </div>
-    <Modal open={replaceOpen} title="上传视频" onClose={() => setReplaceOpen(false)} footer={<><button className="btn" onClick={() => setReplaceOpen(false)}>取消</button><span className="caption">选择文件后自动上传</span></>}>
+    <Modal open={replaceOpen} title="上传视频" onClose={closeUpload} closeDisabled={saving} footer={<><button className="btn" disabled={saving} onClick={closeUpload}>取消</button>{!progress && <span className="caption">选择文件后自动上传</span>}</>}>
       <div className="stack">
-        <Field label="版本名称（可选）"><input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="默认使用文件名" /></Field>
-        <FileDropzone accept="video/mp4,video/webm" maxSize={VIDEO_LIMIT} label="拖拽视频到此处，或点击选择" hint="支持 MP4/WebM，单个不超过 500MB" onFile={upload} progress={progress} error={uploadError} />
+        <Field label="版本名称（可选）"><input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="默认使用文件名" disabled={!!progress} /></Field>
+        <FileDropzone accept=".mp4,.webm,video/mp4,video/webm" maxSize={VIDEO_LIMIT} label="拖拽视频到此处，或点击选择" hint="支持 MP4/WebM，单个不超过 500MB" onFile={upload} progress={progress?.percent} progressText={progress?.text} error={uploadError} disabled={!!progress} />
         <InfoNote>上传会新增视频版本并切换为当前版本；历史学习记录与成绩不会重算。</InfoNote>
       </div>
     </Modal>

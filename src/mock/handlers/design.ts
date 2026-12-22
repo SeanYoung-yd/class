@@ -63,7 +63,13 @@ function gateStatusFor(db: ReturnType<typeof getDb>, sid: string, groupId: strin
   const group = db.taskGroups.find((g) => g.id === groupId);
   if (!group) return { groupId, locked: false, reason: 'NO_GROUP', completed: 0, total: 0, rate: null };
   const incoming = db.gates.find((g) => g.toGroupId === groupId && g.enabled);
-  if (!incoming) return { groupId, locked: false, reason: 'NO_GATE', completed: 0, total: group.taskPointIds.length, rate: null };
+  if (!incoming) {
+    const required = group.taskPointIds
+      .map((id) => db.taskPoints.find((point) => point.id === id))
+      .filter((point): point is NonNullable<typeof point> => !!point && !point.elective);
+    const completed = required.filter((point) => progressOf(db, sid, point.id)?.status === 'completed').length;
+    return { groupId, locked: false, reason: 'NO_GATE', completed, total: required.length, rate: required.length ? completed / required.length : 1, remaining: required.length - completed };
+  }
   const r = evaluateGate(db, sid, groupId);
   return { groupId, ...r };
 }

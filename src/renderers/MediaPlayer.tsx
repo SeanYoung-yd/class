@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { VideoAsset } from '@/types/domain';
-import { getMedia } from '@/lib/mediaStore';
+import { getLocalMedia, getMediaPlaybackPath } from '@/lib/mediaStore';
 
 export interface MeasuredMeta { durationSec: number; width: number; height: number; bitrateKbps: number }
 export type PlaybackEvent = 'start' | 'playing' | 'resume' | 'end' | 'pause';
@@ -10,17 +10,22 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
   onTime?: (t: number) => void; onMeta?: (m: MeasuredMeta) => void;
   onPlaybackEvent?: (event: PlaybackEvent) => void;
 }) {
-  const [media, setMedia] = useState<{ video: string; captions?: string }>();
+  const [media, setMedia] = useState<{ video: string; captions?: string; streamed: boolean }>();
   const [measured, setMeasured] = useState<MeasuredMeta | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [localFallback, setLocalFallback] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const phase = useRef<'ready' | 'playing' | 'paused' | 'ended'>('ready');
   const start = startSec ?? asset.startSec;
   const end = endSec ?? asset.endSec;
+  const storageKey = asset.file?.storageKey || asset.id;
+  const useLocal = localFallback === storageKey;
 
   useEffect(() => {
     let alive = true;
+    const controller = new AbortController();
     const objectUrls: string[] = [];
     function urlFor(file: Blob) {
       const objectUrl = URL.createObjectURL(file);
@@ -28,22 +33,50 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
       return objectUrl;
     }
     function publicUrl(path: string) { return `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`; }
+    function publicPath(key?: string) {
+      const path = key?.slice('public-media:'.length);
+      return key?.startsWith('public-media:') && path && /^course-media\/[a-z.-]+$/i.test(path) ? path : undefined;
+    }
     async function read() {
-      setLoading(true); setError(''); setMeasured(asset.measured);
-      const assetKey = asset.file?.storageKey;
-      const bundled = asset.bundledUrl && (!assetKey || assetKey.startsWith('public-media:'));
+      setLoading(true); setMedia(undefined); setError(''); setMeasured(asset.measured);
+      const bundled = publicPath(storageKey) ?? (!asset.file?.storageKey ? asset.bundledUrl : undefined);
       const subtitleKey = asset.subtitles?.storageKey;
-      const blob = bundled ? null : await getMedia(assetKey || asset.id);
-      const subtitleBlob = subtitleKey && !subtitleKey.startsWith('public-media:') ? await getMedia(subtitleKey) : null;
-      if (!alive) return;
-      const video = bundled ? publicUrl(asset.bundledUrl!) : blob ? urlFor(blob) : '';
-      const captions = subtitleKey?.startsWith('public-media:') ? publicUrl(subtitleKey.slice('public-media:'.length)) : subtitleBlob ? urlFor(subtitleBlob) : undefined;
-      setMedia(video ? { video, captions } : undefined);
-      setLoading(false);
+      const bundledCaptions = publicPath(subtitleKey);
+      const timeout = window.setTimeout(() => controller.abort(), 10000);
+      let playbackPath: string | undefined;
+      let failed = useLocal;
+      try {
+        if (!useLocal && (!bundled || (subtitleKey && !bundledCaptions))) {
+          try { playbackPath = await getMediaPlaybackPath(controller.signal); }
+          catch { failed = true; }
+        }
+        if (!alive) return;
+        const playbackUrl = (key: string) => `${playbackPath}?key=${encodeURIComponent(key)}`;
+        const blob = !bundled && !playbackPath ? await getLocalMedia(storageKey) : null;
+        if (!alive) return;
+        const video = bundled ? publicUrl(bundled) : playbackPath ? playbackUrl(storageKey) : blob ? urlFor(blob) : '';
+        if (!video) {
+          if (failed && asset.file?.storageKey) setError('无法读取视频素材，请重试或联系教师检查视频文件');
+          return;
+        }
+        const captions = bundledCaptions ? publicUrl(bundledCaptions) : playbackPath && subtitleKey ? playbackUrl(subtitleKey) : undefined;
+        const source = { video, captions, streamed: !bundled && !!playbackPath };
+        setMedia(source);
+        setLoading(false);
+        if (!captions && subtitleKey) {
+          const localCaptions = await getLocalMedia(subtitleKey);
+          if (alive && localCaptions) setMedia({ ...source, captions: urlFor(localCaptions) });
+        }
+      } catch {
+        if (alive) setError('无法读取视频素材，请重试');
+      } finally {
+        window.clearTimeout(timeout);
+        if (alive) setLoading(false);
+      }
     }
     void read();
-    return () => { alive = false; objectUrls.forEach((url) => URL.revokeObjectURL(url)); };
-  }, [asset.id, asset.file?.storageKey, asset.bundledUrl, asset.currentVersionId, asset.subtitles?.storageKey]);
+    return () => { alive = false; controller.abort(); objectUrls.forEach((url) => URL.revokeObjectURL(url)); };
+  }, [storageKey, asset.file?.storageKey, asset.bundledUrl, asset.currentVersionId, asset.subtitles?.storageKey, useLocal, attempt]);
   useEffect(() => {
     phase.current = 'ready';
     const video = videoRef.current;
@@ -52,7 +85,13 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
     if (start < video.duration && video.currentTime !== start) video.currentTime = start;
   }, [media?.video, start, end]);
 
+  function retry() {
+    setLocalFallback(undefined);
+    setAttempt((current) => current + 1);
+  }
+  const feedback = error && <div className="notice danger" role="alert">{error} <button className="link-btn" type="button" onClick={retry}>重新加载</button></div>;
   if (loading) return <div className="state-view" aria-busy="true"><div className="skeleton sk-line" style={{ width: '42%', margin: '0 auto' }} /><div className="caption" style={{ marginTop: 8 }}>正在读取素材</div></div>;
+  if (!media && feedback) return feedback;
   if (!media) return <div className="material-empty"><b>素材待上传</b><p className="caption">{title ?? asset.name}</p></div>;
 
   function finish(video: HTMLVideoElement) {
@@ -67,7 +106,7 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
       ref={videoRef}
       key={media.video}
       controls
-      preload="metadata"
+      preload="auto"
       playsInline
       src={media.video}
       aria-label={title ?? asset.name}
@@ -92,9 +131,13 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
       onPause={() => { if (phase.current === 'playing') { phase.current = 'paused'; onPlaybackEvent?.('pause'); } }}
       onEnded={(e) => finish(e.currentTarget)}
       onTimeUpdate={(e) => { const video = e.currentTarget; if (video.currentTime >= end && phase.current === 'playing') finish(video); onTime?.(video.currentTime); }}
-      onError={() => setError('视频无法播放，文件可能损坏或编码不受支持')}
+      onError={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (media.streamed) setLocalFallback(storageKey);
+        else setError('视频无法播放，文件可能损坏或编码不受支持');
+      }}
     >{media.captions && <track src={media.captions} kind="subtitles" label="中文字幕" srcLang="zh" default />}</video>
-    {error && <div className="notice danger" role="alert">{error}</div>}
+    {feedback}
     <div className="media-meta">
       <span>时长 <b>{measured ? fmt(measured.durationSec) : '—'}</b></span>
       <span>分辨率 <b>{measured ? `${measured.width}×${measured.height}` : '—'}</b></span>

@@ -1,6 +1,6 @@
 import { PRODUCT } from '@/data/labels';
 
-export interface NavModule { key: string; name: string; path: string; nonDemo?: boolean }
+export interface NavModule { key: string; name: string; path: string; matchPath?: string; nonDemo?: boolean }
 export interface NavWorkspace { key: string; name: string; modules: NavModule[]; independent?: boolean }
 
 export function workspaces(cid: string): NavWorkspace[] {
@@ -15,7 +15,7 @@ export function workspaces(cid: string): NavWorkspace[] {
     { key: 'content', name: '内容资源', modules: [
       { key: 'kb', name: '课程知识库', path: `/c/${cid}/content/kb` },
       { key: 'media', name: '富媒体课程制作', path: `/c/${cid}/content/media` },
-      { key: 'video', name: '视频任务点', path: `/c/${cid}/content/media/video/TP-001` },
+      { key: 'video', name: '视频任务点', path: `/c/${cid}/content/media/video/TP-001`, matchPath: `/c/${cid}/content/media/video` },
       { key: 'models', name: '3D 模型与热点', path: `/c/${cid}/content/models` }
     ]},
     { key: 'teaching', name: '教学运行', modules: [
@@ -54,9 +54,12 @@ export function studentWorkspaces(cid: string): NavWorkspace[] {
 export function resolveNav(cid: string, pathname: string, role?: string): { workspace: NavWorkspace | null; module: NavModule | null } {
   const list = role === 'student' ? studentWorkspaces(cid) : workspaces(cid);
   let best: { workspace: NavWorkspace; module: NavModule } | null = null;
+  let bestLength = 0;
   for (const w of list) for (const m of w.modules) {
-    if (pathname === m.path || pathname.startsWith(m.path + '/')) {
-      if (!best || m.path.length > best.module.path.length) best = { workspace: w, module: m };
+    const prefix = m.matchPath ?? m.path;
+    if ((pathname === prefix || pathname.startsWith(prefix + '/')) && prefix.length > bestLength) {
+      best = { workspace: w, module: m };
+      bestLength = prefix.length;
     }
   }
   return best ?? { workspace: null, module: null };

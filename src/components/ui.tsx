@@ -141,11 +141,11 @@ function dialogControls(dialog: HTMLDivElement) {
       element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible');
 }
 
-export function Modal({ open, title, onClose, children, footer, wide, returnFocusRef }: { open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; returnFocusRef?: React.RefObject<HTMLElement> }) {
+export function Modal({ open, title, onClose, children, footer, wide, returnFocusRef, closeDisabled }: { open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; returnFocusRef?: React.RefObject<HTMLElement>; closeDisabled?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const closeRef = useRef(onClose);
-  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useLayoutEffect(() => { closeRef.current = () => { if (!closeDisabled) onClose(); }; }, [onClose, closeDisabled]);
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!open || !dialog) return;
@@ -183,7 +183,7 @@ export function Modal({ open, title, onClose, children, footer, wide, returnFocu
     };
   }, [open, returnFocusRef]);
   if (!open) return null;
-  return <div className="modal-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div className={cx('modal', wide && 'wide')} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={ref}><div className="modal-head"><h2 id={titleId} style={{ fontSize: 16 }}>{title}</h2><button className="close-btn" aria-label="关闭对话框" onClick={onClose}>×</button></div><div className="modal-body">{children}</div>{footer && <div className="modal-foot">{footer}</div>}</div></div>;
+  return <div className="modal-mask" onMouseDown={(e) => { if (e.target === e.currentTarget) closeRef.current(); }}><div className={cx('modal', wide && 'wide')} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={ref}><div className="modal-head"><h2 id={titleId} style={{ fontSize: 16 }}>{title}</h2><button className="close-btn" aria-label="关闭对话框" onClick={onClose} disabled={closeDisabled}>×</button></div><div className="modal-body">{children}</div>{footer && <div className="modal-foot">{footer}</div>}</div></div>;
 }
 export function ConfirmDialog({ open, title, impact, confirmText = '确认执行', danger, onCancel, onConfirm, busy }: { open: boolean; title: string; impact: ReactNode; confirmText?: string; danger?: boolean; onCancel: () => void; onConfirm: () => void; busy?: boolean }) {
   return <Modal open={open} title={title} onClose={onCancel} footer={<><button className="btn" onClick={onCancel}>取消</button><button className={cx('btn', danger ? 'btn-danger' : 'btn-primary')} onClick={onConfirm} disabled={busy}>{busy ? '处理中…' : confirmText}</button></>}><div className="notice warn" style={{ marginBottom: 12 }}>此操作会影响课程数据，请确认影响范围。</div><div>{impact}</div></Modal>;
@@ -244,12 +244,15 @@ export function Sparkline({ values, width = 240, height = 54 }: { values: number
   return <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="成绩趋势" style={{ width: '100%', height: 'auto' }}><line x1="4" y1={height - 4} x2={width - 4} y2={height - 4} stroke="#D9DEE6" /><polyline points={pts} fill="none" stroke="#1F4E8C" strokeWidth="2" /></svg>;
 }
 
-export function FileDropzone({ accept, maxSize, label, hint, onFile, progress, error }: { accept: string; maxSize: number; label?: string; hint?: string; onFile: (file: File) => void; progress?: number; error?: string }) {
+export function FileDropzone({ accept, maxSize, label, hint, onFile, progress, progressText, error, disabled }: {
+  accept: string; maxSize: number; label?: string; hint?: string; onFile: (file: File) => void;
+  progress?: number; progressText?: string; error?: string; disabled?: boolean;
+}) {
   const [drag, setDrag] = useState(false);
   const [fileError, setFileError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   function pick(file?: File | null) {
-    if (!file) return;
+    if (!file || disabled) return;
     if (file.size > maxSize) {
       setFileError(`文件超过 ${Math.round(maxSize / 1024 / 1024)} MB，请选择较小的文件`);
       return;
@@ -267,11 +270,12 @@ export function FileDropzone({ accept, maxSize, label, hint, onFile, progress, e
     setFileError('');
     onFile(file);
   }
-  return <div className={cx('drop-zone', drag && 'drag')} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }} onClick={() => inputRef.current?.click()} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); inputRef.current?.click(); } }} role="button" tabIndex={0} aria-label={label ?? '上传文件'}>
+  return <div className={cx('drop-zone', drag && 'drag')} onDragOver={(e) => { e.preventDefault(); if (!disabled) setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]); }} onClick={() => inputRef.current?.click()} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); inputRef.current?.click(); } }} role="button" tabIndex={0} aria-disabled={disabled || undefined} aria-label={label ?? '上传文件'}>
     <div style={{ fontWeight: 600, color: 'var(--color-text)' }}>{label ?? '拖拽文件到此处，或点击选择'}</div>
     <div className="caption" style={{ marginTop: 4 }}>{hint ?? `支持 ${accept}；单个文件不超过 ${Math.round(maxSize / 1024 / 1024)}MB`}</div>
-    <input ref={inputRef} type="file" accept={accept} className="sr-only" aria-hidden="true" tabIndex={-1} onClick={(event) => event.stopPropagation()} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+    <input ref={inputRef} type="file" accept={accept} className="sr-only" aria-hidden="true" tabIndex={-1} disabled={disabled} onClick={(event) => event.stopPropagation()} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
     {progress != null && <div className="progress" style={{ marginTop: 8 }} role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>}
+    {progressText && <div className="caption" style={{ marginTop: 8 }}>{progressText}</div>}
     {(fileError || error) && <div className="field-error" role="alert" style={{ marginTop: 6 }}>{fileError || error}</div>}
   </div>;
 }

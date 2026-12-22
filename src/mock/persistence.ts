@@ -1,6 +1,7 @@
 import type { DB, TaskPoint } from '@/types/domain';
 import { createSeed, SCHEMA_VERSION, SEED_VERSION } from '@/data/seed';
 import { withBundledMedia } from '@/data/course-media';
+import { englishDemoTranslation } from '@/data/literatureTranslations';
 
 export const STORAGE_KEY = 'educourse.demo.v1';
 export const BACKUP_KEY = 'educourse.demo.backup';
@@ -87,6 +88,10 @@ export function applyOverrides(db: DB, store: DemoStore): DB {
     const idx = arr.findIndex((x: any) => x.id === id || x.code === id);
     if (idx >= 0) arr[idx] = item as any;
     else arr.push(item as any);
+  }
+  const savedDemoLiterature = db.literatures.find(({ id, language }) => id === 'LIT-002' && language === 'en');
+  if (savedDemoLiterature && store.overrides.entities['literatures/LIT-002']) {
+    savedDemoLiterature.translation = englishDemoTranslation(savedDemoLiterature.pages);
   }
   db.videoAssets = db.videoAssets.map((storedAsset) => {
     const asset = storedAsset.id === 'VID-002' && storedAsset.taskPointId === 'TP-003'

@@ -13,6 +13,10 @@ export function TasksPage() {
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
+  const firstGroup = d.groups[0];
+  const electiveTasks = d.groups.flatMap((group: any) => group.taskPoints
+    .filter((task: any) => task.elective)
+    .map((task: any) => ({ ...task, groupId: group.id })));
   return <div>
     <PageHeader eyebrow="课程设计 · 任务与闯关" title="任务与闯关" sub="3 个门禁组 · 每组 4 个门禁任务点 · 选学不计入分母 · 完成后解锁下一组。" actions={<><select className="select" style={{ width: 160 }} value={studentId} onChange={(e) => setStudentId(e.target.value)} aria-label="查看学生进度"><option value="STU-01">预览 STU-01 陈雨</option><option value="STU-02">预览 STU-02 李明</option></select><Link className="btn" to={`/c/${cid}/design/tasks/tiers`}>高阶分层</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
@@ -36,16 +40,23 @@ export function TasksPage() {
         <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn btn-sm" to={`/c/${cid}/design/tasks/groups/${g.id}`}>配置门禁</Link><Link className="btn btn-sm" to={`/c/${cid}/student/tasks`}>学生路径</Link></div>
       </Card>)}
     </div>
-    <div style={{ marginTop: 14 }}><Card title="选学开关" meta="切换后完成率分母即时变化">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div><b>TP-005 现场访问示范视频</b><div className="caption">当前状态：{d.groups.flatMap((g: any) => g.taskPoints).find((t: any) => t.id === 'TP-005')?.elective ? '选学（不计入分母）' : '必做（计入分母）'}。切换即时影响 TG-01 分母，保存后学生端 ≤2s 生效。</div></div>
-        <button className="btn btn-primary" disabled={busy} onClick={async () => { const cur = d.groups.flatMap((g: any) => g.taskPoints).find((t: any) => t.id === 'TP-005')?.elective ?? false; await run(() => api.competency.elective(cid, 'TP-005', !cur), !cur ? '已切换为选学，分母同步调整' : '已恢复必做，分母同步调整'); q.refetch(); }}>{busy ? '处理中…' : '切换 TP-005 选学状态'}</button>
+    <div style={{ marginTop: 14 }}><Card title="选学开关" meta="每个选学任务点单独切换，完成率分母即时变化">
+      <div className="grid grid-3">
+        {electiveTasks.length ? electiveTasks.map((task: any) => <div className="card card-pad" style={{ boxShadow: 'none' }} key={task.id}>
+          <div className="between" style={{ gap: 12, alignItems: 'flex-start' }}><div><b>{task.id} {task.name}</b><div className="caption" style={{ marginTop: 6 }}>所属门禁组：{task.groupId}</div><div className="caption">当前状态：选学（不计入分母）</div></div><button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { await run(() => api.competency.elective(cid, task.id, false), '已恢复必做，分母同步调整'); q.refetch(); }}>{busy ? '处理中…' : `恢复为必做`}</button></div>
+        </div>) : <p className="caption">当前没有选学任务点。</p>}
       </div>
-      <div className="grid grid-4" style={{ marginTop: 12 }}>
-        <div className="stat-card"><div className="stat-label">TG-01 必做</div><div className="stat-value">{d.summary.active === 11 ? 3 : 4}</div><div className="stat-note">不含选学</div></div>
-        <div className="stat-card"><div className="stat-label">TP-001/002 已完成</div><div className="stat-value">2</div><div className="stat-note">当前学生 {studentId}</div></div>
-        <div className="stat-card"><div className="stat-label">完成率</div><div className="stat-value">{d.summary.active === 11 ? '66.7' : '50.0'}<small>%</small></div><div className="stat-note">2/3 或 2/4</div></div>
-        <div className="stat-card"><div className="stat-label">TG-02</div><div className="stat-value">{d.groups[1]?.status.locked ? '锁定' : '解锁'}</div><div className="stat-note">达到 4/4 后自动解锁</div></div>
+      <div className="grid grid-3" style={{ marginTop: 12 }}>
+        {d.groups.map((group: any) => {
+          const total = group.totalCount ?? group.status.total ?? 0;
+          const completed = group.completedCount ?? group.status.completed ?? 0;
+          const rate = total ? completed / total * 100 : 100;
+          return <div className="stat-card" key={group.id}>
+            <div className="stat-label">{group.id} 必做</div>
+            <div className="stat-value">{completed}/{total}</div>
+            <div className="stat-note">完成率 {rate.toFixed(1)}% · {group.status.locked ? '锁定' : '已解锁'}</div>
+          </div>;
+        })}
       </div>
     </Card></div>
     <div style={{ marginTop: 12 }}><InfoNote>完成动作必须由学生账号在任务点页执行；教师预览不产生记录。前置任务点全部完成后，下一门禁组自动解锁。</InfoNote></div>

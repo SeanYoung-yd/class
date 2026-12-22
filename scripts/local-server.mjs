@@ -1,9 +1,10 @@
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { convertLegacyFile } from './extract-legacy.mjs';
 
@@ -82,7 +83,11 @@ async function start() {
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname.startsWith('/api/')) {
         const path = url.pathname.slice(4);
-        const token = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+        const method = req.method ?? 'GET';
+        const playback = /^\/files\/playback\/[a-f0-9]{32}$/.test(path);
+        const token = playback
+          ? req.headers.cookie?.match(/(?:^|;\s*)educourse_playback=([a-f0-9]{64})(?:;|$)/)?.[1]
+          : req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
         const tokenId = token ? sessionDigest(token) : undefined;
         const candidate = tokenId ? sessions.get(tokenId) : undefined;
         const session = candidate && Date.parse(candidate.expiresAt) > Date.now() ? candidate : null;
@@ -90,7 +95,16 @@ async function start() {
           sessions.delete(tokenId);
           persistSessions();
         }
-        const method = req.method ?? 'GET';
+        if (path === '/files/playback' && method === 'POST') {
+          if (!session) return json(res, 401, error(401, 'AUTH_REQUIRED', '请先登录'));
+          const pathname = '/api' + playbackPath(token);
+          const maxAge = Math.ceil((Date.parse(session.expiresAt) - Date.now()) / 1000);
+          res.setHeader('Set-Cookie', `educourse_playback=${token}; Path=${pathname}; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${req.socket.encrypted ? '; Secure' : ''}`);
+          return json(res, 200, { data: { pathname } });
+        }
+        if (playback && (!session || path !== playbackPath(token))) {
+          return json(res, 401, error(401, 'AUTH_REQUIRED', '请先登录'));
+        }
         if (path === '/files/extract' && method === 'POST') {
           if (!session || session.role === 'student') return json(res, 403, error(403, 'FORBIDDEN', '需要教师角色'));
           const format = url.searchParams.get('format');
@@ -105,7 +119,7 @@ async function start() {
             return json(res, 422, error(422, 'VALIDATION_FAILED', failure.message));
           }
         }
-        if (path === '/files/media') {
+        if (path === '/files/media' || playback) {
           if (!session) return json(res, 401, error(401, 'AUTH_REQUIRED', '请先登录'));
           const key = url.searchParams.get('key') ?? '';
           if (!/^[A-Za-z0-9_./:-]{1,260}$/.test(key)) return json(res, 422, error(422, 'VALIDATION_FAILED', '素材编号无效'));
@@ -125,22 +139,20 @@ async function start() {
             }
           }
           const file = resolve(mediaDir, createHash('sha256').update(key).digest('hex'));
-          if (method === 'PUT' && (session.role === 'teacher' || session.role === 'maintenance')) {
+          if (!playback && method === 'PUT' && (session.role === 'teacher' || session.role === 'maintenance')) {
             const mime = String(req.headers['content-type'] ?? 'application/octet-stream');
             const isPortalMedia = key.startsWith('portal/');
             const portalTypes = key.endsWith('/cover') ? ['image/png'] : ['video/mp4', 'video/webm'];
             if (isPortalMedia && !portalTypes.includes(mime)) return json(res, 422, error(422, 'VALIDATION_FAILED', '课程素材格式不正确'));
-            const bytes = await readBody(req, (isPortalMedia ? 20 : 100) * 1024 * 1024);
-            if (isPortalMedia && !bytes.length) return json(res, 422, error(422, 'VALIDATION_FAILED', '课程素材为空'));
-            const size = Buffer.alloc(4);
-            const contentType = Buffer.from(mime.slice(0, 300));
-            size.writeUInt32BE(contentType.length);
-            const temporary = file + randomBytes(6).toString('hex') + '.tmp';
-            await writeFile(temporary, Buffer.concat([size, contentType, bytes]), { mode: 0o600 });
-            renameSync(temporary, file);
+            const isVideo = mime === 'video/mp4' || mime === 'video/webm';
+            const maxBytes = (isPortalMedia ? 20 : isVideo ? 500 : 100) * 1024 * 1024;
+            await saveMedia(req, file, mime, maxBytes, isPortalMedia || isVideo);
             return json(res, 201, { data: { storageKey: key } });
           }
-          if (method === 'GET' && (!key.startsWith('chain/') || session.role !== 'student')) {
+          if (playback && (method === 'GET' || method === 'HEAD') && (!key.startsWith('chain/') || session.role !== 'student')) {
+            return await servePlayback(req, res, file);
+          }
+          if (!playback && method === 'GET' && (!key.startsWith('chain/') || session.role !== 'student')) {
             const stored = await readFile(file).catch(() => null);
             if (!stored) return json(res, 404, error(404, 'NOT_FOUND', '素材文件不存在'));
             const size = stored.readUInt32BE(0);
@@ -202,26 +214,7 @@ async function start() {
         res.setHeader('Content-Length', Buffer.byteLength(content));
         return res.end(req.method === 'HEAD' ? undefined : content);
       }
-      res.setHeader('Accept-Ranges', 'bytes');
-      const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
-      let from = 0;
-      let to = info.size - 1;
-      if (range) {
-        from = range[1] ? Number(range[1]) : Math.max(0, info.size - Number(range[2]));
-        to = range[1] && range[2] ? Math.min(to, Number(range[2])) : to;
-        if (from > to || from < 0 || !Number.isSafeInteger(from)) {
-          res.setHeader('Content-Range', `bytes */${info.size}`);
-          res.statusCode = 416;
-          return res.end();
-        }
-        res.statusCode = 206;
-        res.setHeader('Content-Range', `bytes ${from}-${to}/${info.size}`);
-      }
-      res.setHeader('Content-Length', Math.max(0, to - from + 1));
-      if (req.method === 'HEAD' || !info.size) return res.end();
-      const bodyStream = createReadStream(path, { start: from, end: to });
-      res.on('close', () => bodyStream.destroy());
-      return bodyStream.on('error', () => res.destroy()).pipe(res);
+      return sendByteRange(req, res, info.size, (start, end) => createReadStream(path, { start, end }));
     } catch (failure) {
       const status = failure?.status ?? 500;
       if (status === 500) console.error(failure);
@@ -237,6 +230,97 @@ async function start() {
 
 function sessionDigest(token) {
   return createHash('sha256').update(token).digest('hex');
+}
+
+async function saveMedia(req, file, mime, limit, requireContent) {
+  const oversized = () => Object.assign(new Error(`请求内容超过 ${Math.floor(limit / 1024 / 1024)} MB`), { status: 413 });
+  if (Number(req.headers['content-length']) > limit) throw oversized();
+  const contentType = Buffer.from(mime.slice(0, 300));
+  const header = Buffer.alloc(4 + contentType.length);
+  header.writeUInt32BE(contentType.length);
+  contentType.copy(header, 4);
+  const temporary = file + randomBytes(6).toString('hex') + '.tmp';
+  let length = 0;
+  async function* contents() {
+    yield header;
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      length += chunk.length;
+      if (length > limit) throw oversized();
+      yield chunk;
+    }
+    if (requireContent && length === 0) throw Object.assign(new Error('课程素材为空'), { status: 422 });
+  }
+  try {
+    await pipeline(contents(), createWriteStream(temporary, { flags: 'wx', mode: 0o600 }));
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+function playbackPath(token) {
+  return '/files/playback/' + sessionDigest('playback:' + token).slice(0, 32);
+}
+
+async function servePlayback(req, res, path) {
+  const file = await open(path, 'r').catch((failure) => {
+    if (failure.code !== 'ENOENT') throw failure;
+    return null;
+  });
+  if (!file) return json(res, 404, error(404, 'NOT_FOUND', '素材文件不存在'));
+  let streamed = false;
+  try {
+    const header = Buffer.alloc(304);
+    const { bytesRead } = await file.read(header, 0, header.length, 0);
+    const payloadStart = header.readUInt32BE(0) + 4;
+    const { size } = await file.stat();
+    if (bytesRead < 4 || payloadStart > bytesRead || payloadStart >= size) {
+      return json(res, 422, error(422, 'VALIDATION_FAILED', '素材文件不完整'));
+    }
+    let type = header.toString('utf8', 4, payloadStart).split(';')[0].trim().toLowerCase();
+    if (type === 'application/octet-stream') {
+      const signature = Buffer.alloc(12);
+      await file.read(signature, 0, signature.length, payloadStart);
+      if (signature.toString('ascii', 4, 8) === 'ftyp') type = 'video/mp4';
+      else if (signature.readUInt32BE(0) === 0x1a45dfa3) type = 'video/webm';
+    }
+    if (!['video/mp4', 'video/webm', 'text/vtt'].includes(type)) {
+      return json(res, 415, error(415, 'UNSUPPORTED_MEDIA_TYPE', '素材格式不支持在线播放'));
+    }
+    if (res.destroyed) return;
+    res.setHeader('Content-Type', type);
+    res.setHeader('Cache-Control', 'no-store');
+    return sendByteRange(req, res, size - payloadStart, (start, end) => {
+      const stream = file.createReadStream({ start: payloadStart + start, end: payloadStart + end });
+      streamed = true;
+      return stream;
+    });
+  } finally {
+    if (!streamed) await file.close();
+  }
+}
+
+function sendByteRange(req, res, size, openStream) {
+  res.setHeader('Accept-Ranges', 'bytes');
+  const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+  let from = 0;
+  let to = size - 1;
+  if (range && (range[1] || range[2])) {
+    from = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    if (range[1] && range[2]) to = Math.min(to, Number(range[2]));
+    if (from > to || !Number.isSafeInteger(from)) {
+      res.setHeader('Content-Range', `bytes */${size}`);
+      res.statusCode = 416;
+      return res.end();
+    }
+    res.statusCode = 206;
+    res.setHeader('Content-Range', `bytes ${from}-${to}/${size}`);
+  }
+  res.setHeader('Content-Length', Math.max(0, to - from + 1));
+  if (req.method === 'HEAD' || !size) return res.end();
+  const stream = openStream(from, to);
+  res.on('close', () => stream.destroy());
+  return stream.on('error', () => res.destroy()).pipe(res);
 }
 
 function error(status, code, message) {

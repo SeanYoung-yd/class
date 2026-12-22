@@ -53,12 +53,6 @@ export function AppShell() {
   const teachingNow = overview.data?.teachingNow;
   const unreadCount = overview.data?.unreadCount ?? 0;
 
-  useEffect(() => {
-    const defaultGroup = user?.role === 'student' ? 'student' : 'design';
-    const w = current.workspace?.key === 'course' ? defaultGroup : current.workspace?.key ?? defaultGroup;
-    setOpenGroups((s) => ({ ...s, [w]: true }));
-  }, [current.workspace?.key, user?.role]);
-
   useEffect(() => { setMobileNavOpen(false); }, [loc.pathname]);
 
   useEffect(() => {
@@ -158,7 +152,7 @@ export function AppShell() {
             </NavLink>
             {wsList.map((w) => {
               const isActive = current.workspace?.key === w.key;
-              const open = openGroups[w.key] ?? isActive;
+              const open = openGroups[w.key] ?? true;
               const compact = collapsed && !mobileNavOpen;
               return (
                 <div key={w.key} className="nav-group">
@@ -170,9 +164,12 @@ export function AppShell() {
                     <span className={cx('nav-caret', open && 'expanded')} aria-hidden="true" />
                   </button>
                   {open && <div className="nav-modules">
-                    {w.modules.map((m) => <NavLink key={m.key} to={m.path} className={({ isActive: a }) => cx('nav-module', (a || activePath.startsWith(m.path + '/')) && 'active')} end={false} onClick={handleNavLink}>
-                      <span>{m.name}</span>
-                    </NavLink>)}
+                    {w.modules.map((m) => {
+                      const active = resolved.workspace?.key === w.key && resolved.module?.key === m.key;
+                      return <Link key={m.key} to={m.path} className={cx('nav-module', active && 'active')} aria-current={active ? 'page' : undefined} onClick={handleNavLink}>
+                        <span>{m.name}</span>
+                      </Link>;
+                    })}
                   </div>}
                 </div>
               );

@@ -176,7 +176,7 @@ export function TaskPage() {
     {error && <div className="notice danger" role="alert">{error}</div>}
     {student && <Card title="任务分组学习" meta={`${points.length} 个可查看任务点`}>
       <div className="stack">{[...groups, ...(ungrouped.length ? [{ id: '', name: groups.length ? '其他任务点' : '任务点', taskPointIds: ungrouped.map(({ id }) => id) }] : [])].map((group) => <section key={group.id} className="stack">
-        <h3>{group.name}</h3>
+        <h3>{group.id ? `${group.id} · ${group.name}` : group.name}</h3>
         {points.filter((point) => group.taskPointIds.includes(point.id)).map((point) => <div className="between" key={point.id}>
           <Link className="link-btn" to={competencyNodePath(cid, 'taskpoints', point.id, search)}>{point.name}</Link>
           {point.elective ? <label className="check"><input type="checkbox" checked={optedIn.includes(point.id)} onChange={(event) => { const ids = event.target.checked ? [...optedIn, point.id] : optedIn.filter((id) => id !== point.id); run(() => request('PUT', `/courses/${cid}/tasks/${tid}/electives`, { ids }), '已保存').then((result) => { if (result) setOptedIn(ids); }); }} />选学</label> : <span className="tag blue">{taskPointTypeLabel(point.type)}</span>}
