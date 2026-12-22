@@ -125,21 +125,20 @@ export function PapersPage() {
         </Card>
         {(genError || generationError) && <Card title="组卷未完成"><div className="notice danger">{genError ?? generationError}</div><div className="btn-row" style={{ marginTop: 8 }}>{isPaperRatePercent(percent) && percent > 0 && <button className="btn" disabled={busy} onClick={() => { setPercent(percent - 1); void generate(percent - 1); }}>降低 1% 重试</button>}<Link className="btn" to={`/c/${cid}/assessment/questions`}>去题库扩充</Link></div></Card>}
         {batches.isError && <Card title="已保存的组卷"><StateView kind="error" actions={<button className="btn" onClick={() => batches.refetch()}>重试</button>} /></Card>}
-        {result && first && <Card title="生成结果" meta={`${result.papers.length} 套 · 自动题量 ${first.questionCount} 题/套 · 实际重复率 ${Math.round(first.repeatRateActual * 100)}%`}>
+        {result && first && <Card title="生成结果" bodyClass="stack" meta={`${result.papers.length} 套 · 自动题量 ${first.questionCount} 题/套 · 实际重复率 ${Math.round(first.repeatRateActual * 100)}%`}>
           <Field label="已保存的组卷">
             <select className="select" value={result.id} onChange={(event) => setSearch({ batch: event.target.value })}>
               {[result, ...(batches.data?.items.filter((item) => item.id !== result.id) ?? [])].map((item) => <option key={item.id} value={item.id}>{fmtDate(item.createdAt)} · {Math.round(item.papers[0].repeatRateActual * 100)}% · {item.id}</option>)}
             </select>
           </Field>
           {batches.data && batches.data.total > batches.data.pageSize && <Pagination page={batchPage} pageSize={batches.data.pageSize} total={batches.data.total} onPage={setBatchPage} />}
-          <div className="grid grid-4" style={{ marginBottom: 12 }}>
+          <div className="grid grid-4">
             <StatCard label="自动题量" value={first.questionCount} unit="题/套" />
             <StatCard label="共同题" value={first.sharedCount} unit="题" />
             <StatCard label="两套差异合计" value={result.pairwise[0]?.symmetricDiff ?? 0} unit="题" />
             <StatCard label="唯一题" value={result.uniqueQuestionCount} unit="题" />
           </div>
           <div className="grid grid-3">{result.papers?.map((p: any) => <div key={p.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="between"><b>{p.name}</b><span className="tag blue">第 {p.setNo} 套</span></div><div className="caption mono">{p.id}</div><div className="grid grid-3" style={{ marginTop: 8, gap: 6 }}><div><div className="caption">题量</div><b>{p.questionCount}</b></div><div><div className="caption">共同题</div><b>{p.sharedCount}</b></div><div><div className="caption">独有题</div><b>{p.questionCount - p.sharedCount}</b></div></div><Link className="btn btn-sm" style={{ marginTop: 8 }} to={`/c/${cid}/assessment/papers/${p.id}`}>查看试卷</Link></div>)}</div>
-          <div className="divider" />
           <DataTable rows={result.pairwise ?? []} rowKey={(r: any) => r.pair.join('-')} columns={[
             { key: 'pair', title: '试卷对', render: (r: any) => r.pair.map((x: string) => x.replace(/-20261209$/, '')).join(' ↔ ') },
             { key: 'same', title: '共同题', kind: 'number' },
