@@ -22,8 +22,11 @@ type RelationDetails = {
 };
 type KnowledgeResults = { items: KnowledgePoint[]; total: number; tags: string[]; categories: string[]; courses: { id: string; name: string }[] };
 
-export function microcoursePath(point: Pick<KnowledgePoint, 'courseId' | 'id'>) {
-  return `/c/${point.courseId}/content/media/microcourse?kp=${encodeURIComponent(point.id)}`;
+export function microcoursePath(point: Pick<KnowledgePoint, 'courseId' | 'id'>, graph?: string, fromProblem = false) {
+  const params = new URLSearchParams({ kp: point.id });
+  if (graph) params.set('graph', graph);
+  if (fromProblem) params.set('from', 'problem');
+  return `/c/${point.courseId}/content/media/microcourse?${params}`;
 }
 
 export function KnowledgeRelationDialog({ point, canEdit, onClose }: { point: KnowledgePoint; canEdit: boolean; onClose: () => void }) {

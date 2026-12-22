@@ -173,7 +173,7 @@ export function GraphEditPage() {
             <div className="row graph-legend"><span className="caption">图例</span><span className="tag blue">根节点</span><span className="tag">章节/节</span><span className="tag gray">知识点</span>{Object.entries(KNOWLEDGE_RELATION_LABELS).map(([type, label]) => <span className="tag" key={type} style={{ color: RELATION_STYLES[type].color, borderColor: RELATION_STYLES[type].color }}>{label}{RELATION_STYLES[type].directed && ' →'}</span>)}{colorCategory && Object.entries(CATEGORY_COLORS).map(([category, color]) => <span className="tag" key={category} style={{ color, borderColor: color }}>{category}</span>)}</div>
           </>}
           {selectedPoint && <div className="between"><b>{selectedPoint.name}</b><div className="btn-row">
-            <Link className="btn btn-sm" to={microcoursePath(selectedPoint)}>查看微课</Link>
+            <Link className="btn btn-sm" to={microcoursePath(selectedPoint, selectedPoint.courseId === cid ? gid : undefined)}>查看微课</Link>
             <button className="btn btn-sm" onClick={() => setRelationPoint(selectedPoint)}>双向关联</button>
           </div></div>}
         </Card>

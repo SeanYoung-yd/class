@@ -14,6 +14,7 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
   const [measured, setMeasured] = useState<MeasuredMeta | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const phase = useRef<'ready' | 'playing' | 'paused' | 'ended'>('ready');
   const start = startSec ?? asset.startSec;
   const end = endSec ?? asset.endSec;
@@ -43,7 +44,13 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
     void read();
     return () => { alive = false; objectUrls.forEach((url) => URL.revokeObjectURL(url)); };
   }, [asset.id, asset.file?.storageKey, asset.bundledUrl, asset.currentVersionId, asset.subtitles?.storageKey]);
-  useEffect(() => { phase.current = 'ready'; }, [media?.video, start, end]);
+  useEffect(() => {
+    phase.current = 'ready';
+    const video = videoRef.current;
+    if (!video || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    video.pause();
+    if (start < video.duration && video.currentTime !== start) video.currentTime = start;
+  }, [media?.video, start, end]);
 
   if (loading) return <div className="state-view" aria-busy="true"><div className="skeleton sk-line" style={{ width: '42%', margin: '0 auto' }} /><div className="caption" style={{ marginTop: 8 }}>正在读取素材</div></div>;
   if (!media) return <div className="material-empty"><b>素材待上传</b><p className="caption">{title ?? asset.name}</p></div>;
@@ -57,7 +64,8 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
   }
   return <div className="media-player">
     <video
-      key={`${media.video}-${start}-${end}`}
+      ref={videoRef}
+      key={media.video}
       controls
       preload="metadata"
       playsInline

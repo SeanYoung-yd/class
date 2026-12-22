@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageRequestError } from '@/components/PageRequestError';
 import { request } from '@/api/client';
+import { parentPage } from '@/app/navigation';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Pagination, FilterBar, Field, Modal, StatCard as Kpi, StatusTag, Progress, cx, useToast, PillTabs } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
@@ -94,24 +95,41 @@ export function PapersPage() {
   const cid = useCid();
   const [search, setSearch] = useSearchParams();
   const batchId = search.get('batch') ?? '';
-  const [paperPage, setPaperPage] = useState(1);
-  const [batchPage, setBatchPage] = useState(1);
+  const paperPage = Math.max(1, Number.parseInt(search.get('paperPage') ?? '', 10) || 1);
+  const batchPage = Math.max(1, Number.parseInt(search.get('batchPage') ?? '', 10) || 1);
   const list = useQuery({ queryKey: ['papers', cid, paperPage], queryFn: () => api.assessment.papers(cid, { page: paperPage }) });
   const batches = useQuery({ queryKey: ['paper-batches', cid, batchId, batchPage], queryFn: () => api.assessment.paperBatches(cid, { batchId, page: batchPage }) });
   const { mutate, busy, error: generationError } = useExamMutation();
   const [percent, setPercent] = useState<number | ''>(20);
   const [genError, setGenError] = useState<string | null>(null);
-  useEffect(() => { setGenError(null); setPaperPage(1); setBatchPage(1); }, [cid]);
+  useEffect(() => { setGenError(null); }, [cid]);
   if (list.isLoading || (!batches.data && batches.isLoading && !batchId)) return <Loading />;
   if (list.isError) return <StateView kind="error" />;
   async function generate(ratePercent = percent) {
     setGenError(null);
     if (!isPaperRatePercent(ratePercent)) { setGenError(PAPER_RATE_INPUT_MESSAGE); return; }
     const saved = await mutate(JSON.stringify([cid, ratePercent]), (id) => api.assessment.generate(cid, { repeatRatePercent: ratePercent, setCount: 3, newBatch: true }, id), '三套试卷已保存');
-    if (saved) { setBatchPage(1); setSearch({ batch: saved.batchId }); }
+    if (saved) setSearch((current) => {
+      const next = new URLSearchParams(current);
+      next.set('batch', saved.batchId);
+      next.delete('batchPage');
+      return next;
+    });
   }
   const result = batches.data?.selected ?? batches.data?.items[0];
   const first = result?.papers[0];
+  const paperDetailPath = (paperId: string) => {
+    const next = new URLSearchParams(search);
+    if (result) next.set('batch', result.id);
+    return `/c/${cid}/assessment/papers/${paperId}${next.size ? '?' + next : ''}`;
+  };
+  function setPage(name: 'paperPage' | 'batchPage', page: number) {
+    setSearch((current) => {
+      const next = new URLSearchParams(current);
+      if (page === 1) next.delete(name); else next.set(name, String(page));
+      return next;
+    });
+  }
   return <div>
     <PageHeader eyebrow="考核评价" title="组卷与试卷" sub="生成的三套试卷会自动保存为一个批次。" actions={<Link className="btn" to={`/c/${cid}/assessment/exams`}>考试管理</Link>} />
     <div className="workspace-split">
@@ -127,18 +145,22 @@ export function PapersPage() {
         {batches.isError && <Card title="已保存的组卷"><StateView kind="error" actions={<button className="btn" onClick={() => batches.refetch()}>重试</button>} /></Card>}
         {result && first && <Card title="生成结果" bodyClass="stack" meta={`${result.papers.length} 套 · 自动题量 ${first.questionCount} 题/套 · 实际重复率 ${Math.round(first.repeatRateActual * 100)}%`}>
           <Field label="已保存的组卷">
-            <select className="select" value={result.id} onChange={(event) => setSearch({ batch: event.target.value })}>
+            <select className="select" value={result.id} onChange={(event) => {
+              const next = new URLSearchParams(search);
+              next.set('batch', event.target.value);
+              setSearch(next);
+            }}>
               {[result, ...(batches.data?.items.filter((item) => item.id !== result.id) ?? [])].map((item) => <option key={item.id} value={item.id}>{fmtDate(item.createdAt)} · {Math.round(item.papers[0].repeatRateActual * 100)}% · {item.id}</option>)}
             </select>
           </Field>
-          {batches.data && batches.data.total > batches.data.pageSize && <Pagination page={batchPage} pageSize={batches.data.pageSize} total={batches.data.total} onPage={setBatchPage} />}
+          {batches.data && batches.data.total > batches.data.pageSize && <Pagination page={batchPage} pageSize={batches.data.pageSize} total={batches.data.total} onPage={(page) => setPage('batchPage', page)} />}
           <div className="grid grid-4">
             <StatCard label="自动题量" value={first.questionCount} unit="题/套" />
             <StatCard label="共同题" value={first.sharedCount} unit="题" />
             <StatCard label="两套差异合计" value={result.pairwise[0]?.symmetricDiff ?? 0} unit="题" />
             <StatCard label="唯一题" value={result.uniqueQuestionCount} unit="题" />
           </div>
-          <div className="grid grid-3">{result.papers?.map((p: any) => <div key={p.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="between"><b>{p.name}</b><span className="tag blue">第 {p.setNo} 套</span></div><div className="caption mono">{p.id}</div><div className="grid grid-3" style={{ marginTop: 8, gap: 6 }}><div><div className="caption">题量</div><b>{p.questionCount}</b></div><div><div className="caption">共同题</div><b>{p.sharedCount}</b></div><div><div className="caption">独有题</div><b>{p.questionCount - p.sharedCount}</b></div></div><Link className="btn btn-sm" style={{ marginTop: 8 }} to={`/c/${cid}/assessment/papers/${p.id}`}>查看试卷</Link></div>)}</div>
+          <div className="grid grid-3">{result.papers?.map((p: any) => <div key={p.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="between"><b>{p.name}</b><span className="tag blue">第 {p.setNo} 套</span></div><div className="caption mono">{p.id}</div><div className="grid grid-3" style={{ marginTop: 8, gap: 6 }}><div><div className="caption">题量</div><b>{p.questionCount}</b></div><div><div className="caption">共同题</div><b>{p.sharedCount}</b></div><div><div className="caption">独有题</div><b>{p.questionCount - p.sharedCount}</b></div></div><Link className="btn btn-sm" style={{ marginTop: 8 }} to={paperDetailPath(p.id)}>查看试卷</Link></div>)}</div>
           <DataTable rows={result.pairwise ?? []} rowKey={(r: any) => r.pair.join('-')} columns={[
             { key: 'pair', title: '试卷对', render: (r: any) => r.pair.map((x: string) => x.replace(/-20261209$/, '')).join(' ↔ ') },
             { key: 'same', title: '共同题', kind: 'number' },
@@ -149,12 +171,12 @@ export function PapersPage() {
         </Card>}
         <Card title="已有试卷" meta={`${list.data?.total ?? 0} 套`}>
           <DataTable rows={list.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
-            { key: 'id', title: '编号', render: (r: any) => <Link className="mono" to={`/c/${cid}/assessment/papers/${r.id}`}>{r.id}</Link> },
+            { key: 'id', title: '编号', render: (r: any) => <Link className="mono" to={paperDetailPath(r.id)}>{r.id}</Link> },
             { key: 'name', title: '名称' }, { key: 'questionCount', title: '题量', kind: 'number' },
             { key: 'repeatRateActual', title: '重复率', kind: 'number', render: (r: any) => `${(r.repeatRateActual * 100).toFixed(0)}%` },
             { key: 'createdAt', title: '生成时间', render: (r: any) => fmtDate(r.createdAt) }
           ]} />
-          {list.data && list.data.total > list.data.pageSize && <Pagination page={paperPage} pageSize={list.data.pageSize} total={list.data.total} onPage={setPaperPage} />}
+          {list.data && list.data.total > list.data.pageSize && <Pagination page={paperPage} pageSize={list.data.pageSize} total={list.data.total} onPage={(page) => setPage('paperPage', page)} />}
         </Card>
       </div>
       <div className="stack"><Card title="考试发布"><p>选择已保存的试卷，可为本课程新增一场考试。</p><Link className="btn" to={`/c/${cid}/assessment/exams`}>新建考试或查看场次</Link></Card></div>
@@ -164,18 +186,20 @@ export function PapersPage() {
 
 export function PaperDetailPage() {
   const cid = useCid(); const { pid = '' } = useParams();
+  const { pathname, search } = useLocation();
+  const listPath = parentPage(pathname, false, search) ?? `/c/${cid}/assessment/papers`;
   const [previewId, setPreviewId] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['paper', cid, pid], queryFn: () => api.assessment.paper(cid, pid), refetchOnWindowFocus: 'always' });
   const { run, busy, error } = useAsyncAction();
   useEffect(() => { setPreviewId(null); }, [cid, pid]);
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/assessment/papers'}>返回组卷</Link>} />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={listPath}>返回组卷</Link>} />;
   const d = q.data;
   const items: (PaperItem & { question: (Question & { kpName?: string }) | null })[] = d.items ?? [];
   const preview = items.find((item) => item.questionId === previewId)?.question ?? undefined;
   const kpi = paperKpi(d);
   return <div>
-    <PageHeader eyebrow="组卷与阅卷 · 试卷详情" title={d.name} id={pid} sub={`${d.questionCount} 题 · 请求重复率 ${(d.repeatRateRequested * 100).toFixed(0)}% · 实际 ${(d.repeatRateActual * 100).toFixed(0)}%`} actions={<Link className="btn" to={`/c/${cid}/assessment/papers`}>返回组卷</Link>} />
+    <PageHeader eyebrow="组卷与阅卷 · 试卷详情" title={d.name} id={pid} sub={`${d.questionCount} 题 · 请求重复率 ${(d.repeatRateRequested * 100).toFixed(0)}% · 实际 ${(d.repeatRateActual * 100).toFixed(0)}%`} actions={<Link className="btn" to={listPath}>返回组卷</Link>} />
     {error && <div className="notice danger" role="alert">{error}</div>}
     {d.paperLocked && <div className="notice">此试卷已用于考试，题目已锁定。可以用它新建独立的考试场次。</div>}
     <div className="btn-row" style={{ marginBottom: 12 }}>{d.questionCount > 0 && <Link className="btn btn-primary" to={`/c/${cid}/assessment/exams?paperId=${encodeURIComponent(pid)}`}>用此试卷新建考试</Link>}</div>
@@ -208,7 +232,7 @@ export function GradingListPage() {
   function filter(name: string, value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(name, value); else next.delete(name);
-    if (name === 'exam') next.delete('q');
+    if (name === 'exam') { next.delete('q'); next.delete('from'); }
     if (name !== 'page') next.delete('page');
     setParams(next);
   }
@@ -272,6 +296,7 @@ function QuestionScoreEditor({ cid, sheetId, qid, initial, onSaved }: { cid: str
 
 export function GradingSheetPage() {
   const cid = useCid(); const { sheetId = '' } = useParams(); const [sp] = useSearchParams();
+  const { pathname, search } = useLocation();
   const q = useQuery({ queryKey: ['sheet', cid, sheetId], queryFn: () => api.grading.sheet(cid, sheetId) });
   const { run, busy, error } = useAsyncAction();
   const [comment, setComment] = useState('');
@@ -279,9 +304,10 @@ export function GradingSheetPage() {
   const [preferredQid, setSelectedQid] = useState(sp.get('q') ?? '');
   useEffect(() => { setComment(q.data?.comment ?? ''); }, [sheetId, q.data?.comment]);
   useEffect(() => { setSelectedQid(sp.get('q') ?? ''); setClick(null); setAnn((current) => ({ ...current, note: '' })); }, [sheetId, sp]);
-  const listPath = `/c/${cid}/assessment/grading${sp.size ? '?' + sp : ''}`;
+  const backPath = parentPage(pathname, false, search) ?? `/c/${cid}/assessment/grading`;
+  const back = <Link className="btn" to={backPath}>{backPath.split('?')[0].endsWith('/monitor') ? '返回考试监控' : '返回阅卷列表'}</Link>;
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={listPath}>返回阅卷列表</Link>} />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={back} />;
   const d = q.data; const questions: any[] = d.questions ?? [];
   const selectedQid = questions.find((question) => question.questionId === preferredQid)?.questionId ?? questions[0]?.questionId;
   async function uploadImage(file: File) {
@@ -301,7 +327,7 @@ export function GradingSheetPage() {
     if (saved) { setClick(null); await q.refetch(); }
   }
   return <div>
-    <PageHeader eyebrow="考核评价 · 单份阅卷" title={`${d.studentName} 的答卷`} id={sheetId} sub={`${d.status} · ${d.annotations.length} 条批注`} actions={<Link className="btn" to={listPath}>返回阅卷列表</Link>} />
+    <PageHeader eyebrow="考核评价 · 单份阅卷" title={`${d.studentName} 的答卷`} id={sheetId} sub={`${d.status} · ${d.annotations.length} 条批注`} actions={back} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="workspace-split workspace-split-wide">
       <div className="stack">

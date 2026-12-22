@@ -91,30 +91,90 @@ const COURSE_PARENT_ROUTES: [RegExp, string][] = [
   [/^\/design\/portal\//, '/design/portal'],
   [/^\/content\/kb\//, '/content/kb'],
   [/^\/content\/media\//, '/content/media'],
-  [/^\/content\/models\//, '/content/models'],
   [/^\/teaching\/practice\//, '/teaching/practice'],
-  [/^\/assessment\/(?:papers\/|exams\/|grading$)/, '/assessment/papers'],
-  [/^\/assessment\/grading\//, '/assessment/grading'],
+  [/^\/assessment\/exams\//, '/assessment/exams'],
   [/^\/assessment\/dedup\//, '/assessment/dedup'],
   [/^\/analytics\/(?:students\/|import$)/, '/analytics/dashboard'],
   [/^\/research\/literature\//, '/research/literature'],
-  [/^\/research\/(?:chains\/|outputs$|jobs$)/, '/research/chains'],
-  [/^\/student\/exams\//, '/student/exams'],
+  [/^\/research\/jobs$/, '/research/outputs'],
+  [/^\/research\/(?:chains\/|outputs$)/, '/research/chains'],
   [/^\/design\/graph\//, '/design/graph'],
 ];
 
-export function parentPage(pathname: string, student: boolean): string | null {
+export const CLASSROOM_ENTRY = 'entry=classroom';
+
+export function mobileLearningPath(cid: string, view: string, fromClassroom: boolean) {
+  return `/m/c/${cid}/${view}${fromClassroom ? `?${CLASSROOM_ENTRY}` : ''}`;
+}
+
+export function competencyNodePath(cid: string, layer: 'projects' | 'tasks' | 'taskpoints', id: string, context = '') {
+  return `/c/${encodeURIComponent(cid)}/design/competency/${layer}/${encodeURIComponent(id)}${context}`;
+}
+
+export function parentPage(pathname: string, student: boolean, search = ''): string | null {
   const path = pathname.replace(/\/+$/, '');
   if (!path || path === '/courses') return null;
   if (path.startsWith('/admin/')) return student ? '/courses' : '/settings';
+  const params = new URLSearchParams(search);
+  const source = params.get('from');
+  const fromClassroom = params.get('entry') === 'classroom';
+  const entrySearch = fromClassroom ? `?${CLASSROOM_ENTRY}` : '';
+  const exhibition = path.match(/^\/m\/exhibition\/([^/]+)$/);
+  if (exhibition) return `/c/${exhibition[1]}/design/portal${source === 'exhibition' ? '/exhibition' : ''}`;
+  const mobileCourse = path.match(/^\/m\/c\/([^/]+)\/[^/]+$/);
+  if (mobileCourse) return fromClassroom ? `/c/${mobileCourse[1]}/teaching/activities` : null;
   const [, cid, relative] = path.match(/^\/c\/([^/]+)(\/.*)?$/) ?? [];
   if (!cid) return '/courses';
-  if (!relative || relative === '/overview') return null;
   const course = `/c/${cid}`;
+  if (!relative || relative === '/overview') return null;
+  const mobileView = params.get('mobileView');
+  if ((mobileView === 'graph' || mobileView === 'outline' || mobileView === 'map') &&
+      /^(?:\/notifications$|\/design\/(?:graph\/[^/]+|competency\/(?:projects|tasks|taskpoints)\/[^/]+)$)/.test(relative)) {
+    return mobileLearningPath(cid, mobileView, fromClassroom);
+  }
+  if (fromClassroom && ['/notifications', '/assessment/exams', '/student/exams'].includes(relative)) {
+    return `${course}/teaching/activities`;
+  }
+  const withFilters = (parent: string, keys: string[]) => {
+    const filters = new URLSearchParams();
+    for (const key of keys) {
+      const value = params.get(key);
+      if (value) filters.set(key, value);
+    }
+    return course + parent + (filters.size ? `?${filters}` : '');
+  };
+  const examId = params.get('exam');
+  const examMonitor = examId && !/[\\/]/.test(examId) && examId !== '.' && examId !== '..'
+    ? `${course}/assessment/exams/${encodeURIComponent(examId)}/monitor${entrySearch}`
+    : null;
+  const examPreview = relative.match(/^\/student\/exams\/([^/]+)$/);
+  if (examPreview) return !student && source === 'monitor'
+    ? `${course}/assessment/exams/${examPreview[1]}/monitor${entrySearch}`
+    : `${course}/student/exams${entrySearch}`;
+  if (fromClassroom && /^\/assessment\/exams\/[^/]+\/monitor$/.test(relative)) return `${course}/assessment/exams${entrySearch}`;
+  if (relative.startsWith('/assessment/papers/')) return withFilters('/assessment/papers', ['batch', 'paperPage', 'batchPage']);
+  if (relative.startsWith('/assessment/grading/')) return (params.get('from') === 'monitor' && examMonitor)
+    || withFilters('/assessment/grading', ['exam', 'view', 'q', 'page', 'from', 'entry']);
+  if (relative === '/assessment/grading') return (source === 'monitor-list' && examMonitor) || `${course}/assessment/exams${entrySearch}`;
+  if (relative.startsWith('/content/models/')) {
+    if (!params.has('scope') && params.get('public') !== '1') params.set('scope', 'course');
+    return withFilters('/content/models', ['scope', 'category', 'q', 'page']);
+  }
+  if (relative.startsWith('/design/competency/taskpoints/') && (source === 'outline' || source === 'map')) return `/m/c/${cid}/${source}`;
+  if (/^\/design\/competency\/(?:projects|tasks|taskpoints)\/[^/]+$/.test(relative) && source === 'competency') {
+    return withFilters('/design/competency', ['projectId']);
+  }
+  if (relative === '/content/media/microcourse' && params.get('kp')) {
+    const graph = params.get('graph');
+    return graph && /^[\w-]+$/.test(graph)
+      ? `${course}/design/graph/${graph}${source === 'problem' ? '/problem' : ''}`
+      : `${course}/design/graph`;
+  }
   if (student && /^\/(?:content\/media\/|design\/competency\/taskpoints\/)/.test(relative)) return course + '/student/tasks';
   if (student && relative.startsWith('/analytics/')) return course + '/student/grades';
+  if (relative.startsWith('/teaching/practice/') && (student || params.get('from') === 'student')) return course + '/student/practice';
   const rule = COURSE_PARENT_ROUTES.find(([pattern]) => pattern.test(relative));
-  if (!rule) return course + '/overview';
+  if (!rule) return null;
   const [pattern, parent] = rule;
   return course + (parent.includes('$1') ? relative.replace(pattern, parent) : parent);
 }

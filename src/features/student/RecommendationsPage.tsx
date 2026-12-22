@@ -66,7 +66,7 @@ export function RecommendationsPage() {
   }).filter((entry) => entry.best?.score > 0).sort((a, b) => b.best.score - a.best.score) : [];
 
   return <>
-    <PageHeader title="资源推荐" actions={<Link className="btn" to={`/c/${cid}/overview`}>返回学习首页</Link>} />
+    <PageHeader title="资源推荐" />
     <Card title="按知识点查找">
       <Field label="知识点"><select className="select" value={topic.id} onChange={(event) => setKpId(event.target.value)}>
         {result.points.map((point) => <option key={point.id} value={point.id}>{point.name}</option>)}

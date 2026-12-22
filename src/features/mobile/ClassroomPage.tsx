@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { CLASSROOM_ENTRY, mobileLearningPath } from '@/app/navigation';
 import { httpMode, request } from '@/api/client';
 import { useSession } from '@/app/session';
 import { Card, Field, Loading, PageHeader, StateView, StatusTag } from '@/components/ui';
@@ -64,9 +65,9 @@ export function ClassroomPage() {
         liveSection.current?.scrollIntoView({ block: 'start' });
         liveSection.current?.focus({ preventScroll: true });
       }}>课程直播</button>}
-      <Link className="btn" to={`/m/c/${cid}/graph`}>移动学习</Link>
-      <Link className="btn" to={`/c/${cid}/notifications`}>通知中心</Link>
-      <Link className="btn" to={teacher ? `/c/${cid}/assessment/exams` : `/c/${cid}/student/exams`}>{teacher ? '管理考试' : '参加考试'}</Link>
+      <Link className="btn" to={mobileLearningPath(cid, 'graph', true)}>移动学习</Link>
+      <Link className="btn" to={`/c/${cid}/notifications?${CLASSROOM_ENTRY}`}>通知中心</Link>
+      <Link className="btn" to={`/c/${cid}/${teacher ? 'assessment' : 'student'}/exams?${CLASSROOM_ENTRY}`}>{teacher ? '管理考试' : '参加考试'}</Link>
     </>} />
     {classroom.isLoading ? <Loading /> : !result ? <StateView kind="error" /> : <div className="grid classroom-layout">
       <section className="classroom-live" ref={liveSection} tabIndex={-1} aria-label="课程直播"><LiveClassroom cid={cid} teacher={teacher} /></section>
@@ -136,6 +137,8 @@ export function ClassroomPage() {
 
 export function ExamListPage() {
   const cid = useCid();
+  const [search] = useSearchParams();
+  const entrySearch = search.get('entry') === 'classroom' ? `?${CLASSROOM_ENTRY}` : '';
   const user = useSession((state) => state.user);
   const teacher = user?.role !== 'student';
   const q = useQuery({
@@ -146,13 +149,13 @@ export function ExamListPage() {
   if (q.isLoading) return <Loading />;
   if (!q.data) return <StateView kind="error" title="暂时无法加载考试" actions={<button className="btn" onClick={() => void q.refetch()}>重试</button>} />;
   return <>
-    <PageHeader title={teacher ? '考试作答预览' : '我的考试'} actions={teacher ? <Link className="btn" to={`/c/${cid}/assessment/exams`}>管理考试</Link> : undefined} />
+    <PageHeader title={teacher ? '考试作答预览' : '我的考试'} actions={teacher ? <Link className="btn" to={`/c/${cid}/assessment/exams${entrySearch}`}>管理考试</Link> : undefined} />
     {q.data.items.length ? <div className="grid grid-2">{q.data.items.map((exam) => {
       const status = exam.submitted ? '已提交' : exam.status;
       const available = teacher || exam.submitted || exam.started || status === '进行中' || status === '已发布';
       const label = teacher ? '预览试卷' : exam.submitted ? '查看答卷' : exam.started ? '继续作答' : '参加考试';
       return <Card key={exam.id} title={exam.name} meta={`${formatTeachingTime(exam.startAt)} 至 ${formatTeachingTime(exam.endAt)} · 作答 ${exam.durationMin} 分钟`} actions={<StatusTag status={status} />}>
-        {available ? <Link className="btn btn-primary" to={`/c/${cid}/student/exams/${exam.id}`}>{label}</Link>
+        {available ? <Link className="btn btn-primary" to={`/c/${cid}/student/exams/${exam.id}${entrySearch}`}>{label}</Link>
           : <p className="caption">{status === '已结束' ? '本场考试已结束。' : '考试开放后可凭考试码入场。'}</p>}
       </Card>;
     })}</div> : <StateView title="暂无考试" description={teacher ? '可在考试管理页新建考试。' : '任课教师发布考试后，会在这里显示。'} />}

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { toMessage } from '@/api/errors';
+import { parentPage } from '@/app/navigation';
 import { useSession } from '@/app/session';
 import { Card, Field, Loading, Modal, PageHeader, StateView, cx } from '@/components/ui';
 import { questionTypeLabel } from '@/data/labels';
@@ -22,12 +23,16 @@ type ExamPaper = {
   switchCount?: number;
 };
 
+const examPaperKey = (cid: string, eid: string, userId: string) => ['student-exam-paper', cid, eid, userId];
+
 export function StudentExamPage() {
   const cid = useCid();
   const { eid = '' } = useParams();
+  const { pathname, search } = useLocation();
   const user = useSession((state) => state.user);
   const preview = user?.role !== 'student';
-  const listPath = `/c/${cid}/student/exams`;
+  const backPath = parentPage(pathname, !preview, search) ?? `/c/${cid}/student/exams`;
+  const backLabel = backPath.split('?')[0].endsWith('/monitor') ? '返回考试监控' : '返回考试列表';
   const exam = useQuery({
     queryKey: ['student-exam', cid, eid, user?.userId], queryFn: () => api.assessment.exam(cid, eid),
     refetchOnMount: 'always', refetchOnWindowFocus: true,
@@ -38,7 +43,7 @@ export function StudentExamPage() {
   });
   const activated = preview || !!exam.data?.started;
   const paper = useQuery({
-    queryKey: ['student-exam-paper', cid, eid, user?.userId], queryFn: (): Promise<ExamPaper> => api.assessment.examPaper(cid, eid),
+    queryKey: examPaperKey(cid, eid, user?.userId ?? ''), queryFn: (): Promise<ExamPaper> => api.assessment.examPaper(cid, eid),
     enabled: activated, refetchOnMount: 'always'
   });
   const refreshCount = useCallback(() => { void exam.refetch(); }, [exam.refetch]);
@@ -47,11 +52,11 @@ export function StudentExamPage() {
   }, [exam.data?.submitted, paper.data?.submission, paper.refetch]);
   if (exam.isLoading || (activated && paper.isLoading)) return <Loading />;
   if (!exam.data || (activated && !paper.data)) {
-    return <StateView kind="error" title="暂时无法访问本场考试" description={toMessage(exam.error ?? paper.error)} actions={<Link className="btn" to={listPath}>返回考试列表</Link>} />;
+    return <StateView kind="error" title="暂时无法访问本场考试" description={toMessage(exam.error ?? paper.error)} actions={<Link className="btn" to={backPath}>{backLabel}</Link>} />;
   }
   if (!activated || !paper.data) {
     return <ExamEntry key={`${cid}/${eid}`} name={exam.data.name} status={exam.data.status} duration={exam.data.durationMin}
-      startAt={exam.data.startAt} endAt={exam.data.endAt} listPath={listPath} onStart={async (accessCode) => {
+      startAt={exam.data.startAt} endAt={exam.data.endAt} listPath={backPath} onStart={async (accessCode) => {
         await api.assessment.start(cid, eid, { accessCode });
         await exam.refetch();
       }} />;
@@ -59,7 +64,7 @@ export function StudentExamPage() {
   const detailTime = exam.data.remainingSeconds;
   const paperTime = paper.data.remainingSeconds;
   const useExamClock = typeof detailTime === 'number' && (exam.dataUpdatedAt >= paper.dataUpdatedAt || typeof paperTime !== 'number');
-  return <ExamAttempt key={`${cid}/${eid}/${user?.userId}`} cid={cid} eid={eid} userId={user?.userId ?? ''} name={exam.data.name} listPath={listPath} preview={preview}
+  return <ExamAttempt key={`${cid}/${eid}/${user?.userId}`} cid={cid} eid={eid} userId={user?.userId ?? ''} name={exam.data.name} backPath={backPath} backLabel={backLabel} preview={preview}
     paper={paper.data} submitted={!!exam.data.submitted} switchCount={exam.data.switchCount ?? paper.data.switchCount ?? 0}
     remainingSeconds={(useExamClock ? detailTime : paperTime) ?? null} syncedAt={useExamClock ? exam.dataUpdatedAt : paper.dataUpdatedAt}
     refreshCount={refreshCount} refreshPaper={paper.refetch} />;
@@ -89,11 +94,12 @@ function ExamEntry({ name, status, duration, startAt, endAt, listPath, onStart }
   </>;
 }
 
-function ExamAttempt({ cid, eid, userId, name, listPath, preview, paper, submitted, switchCount, remainingSeconds, syncedAt, refreshCount, refreshPaper }: {
-  cid: string; eid: string; userId: string; name: string; listPath: string; preview: boolean; paper: ExamPaper; submitted: boolean; switchCount: number;
+function ExamAttempt({ cid, eid, userId, name, backPath, backLabel, preview, paper, submitted, switchCount, remainingSeconds, syncedAt, refreshCount, refreshPaper }: {
+  cid: string; eid: string; userId: string; name: string; backPath: string; backLabel: string; preview: boolean; paper: ExamPaper; submitted: boolean; switchCount: number;
   remainingSeconds: number | null; syncedAt: number; refreshCount: () => void; refreshPaper: () => Promise<{ data?: ExamPaper }>;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { run, busy, error } = useAsyncAction();
   const [now, setNow] = useState(() => Date.now());
   const [localSubmission, setLocalSubmission] = useState<Submission | null>(null);
@@ -168,11 +174,15 @@ function ExamAttempt({ cid, eid, userId, name, listPath, preview, paper, submitt
   const draftLabel = { ready: '答卷将自动保存', pending: '有待保存的改动', saving: '正在保存草稿', saved: '草稿已保存', failed: '草稿尚未同步' }[draft.state];
   return <div className="exam-workspace" ref={area}>
     <PageHeader title={name} sub={preview ? '教师预览' : '考试作答'} actions={<>
-      <Link className="btn" to={listPath} onClick={(event) => {
+      <Link className="btn" to={backPath} onClick={(event) => {
         if (!writable) return;
         event.preventDefault();
-        void draft.flush().then((saved) => { if (saved) navigate(listPath); });
-      }}>返回考试列表</Link>
+        void draft.flush().then((saved) => {
+          if (!saved) return;
+          queryClient.removeQueries({ queryKey: examPaperKey(cid, eid, userId), exact: true });
+          navigate(backPath);
+        });
+      }}>{backLabel}</Link>
       {!readonly && <button type="button" className="btn" onClick={() => void toggleFullscreen()}>{fullscreen ? '退出全屏' : '进入全屏作答'}</button>}
       {!readonly && seconds !== null && <span className={cx('tag', seconds < 300 ? 'red' : 'blue')}>剩余 {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>}
     </>} />

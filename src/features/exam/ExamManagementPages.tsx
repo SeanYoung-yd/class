@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { CLASSROOM_ENTRY, parentPage } from '@/app/navigation';
 import { Card, DataTable, Field, Loading, Modal, PageHeader, StateView, StatusTag } from '@/components/ui';
 import { formatTeachingTime, TEACHING_NOW } from '@/domain/clock';
 import type { Exam, ExamListItem, ExamRosterEntry, ExamSettings, Paper, ProctorEvent } from '@/types/domain';
@@ -17,6 +18,9 @@ export function ExamManagementPage() {
   const navigate = useNavigate();
   const [search] = useSearchParams();
   const selectedPaperId = search.get('paperId') ?? '';
+  const entry = search.get('entry') === 'classroom' ? CLASSROOM_ENTRY : '';
+  const listPath = `/c/${cid}/assessment/exams`;
+  const monitorPath = (id: string) => `${listPath}/${id}/monitor${entry ? `?${entry}` : ''}`;
   const exams = useQuery({ queryKey: ['exams', cid], queryFn: () => api.assessment.exams(cid) });
   const papers = useQuery({ queryKey: ['exam-paper-options', cid], queryFn: () => api.assessment.papers(cid, { pageSize: 100, usableOnly: true }) });
   const paperDetail = useQuery({ queryKey: ['paper', cid, selectedPaperId], queryFn: () => api.assessment.paper(cid, selectedPaperId), enabled: !!selectedPaperId });
@@ -32,20 +36,20 @@ export function ExamManagementPage() {
     <div className="workspace-split">
       <Card title="课程考试" meta={`${exams.data.items.length} 场`}>
         <DataTable<ExamListItem> rows={exams.data.items} rowKey={(exam) => exam.id} empty="暂无考试" columns={[
-          { key: 'name', title: '考试', render: (exam) => <Link className="link-btn" to={`/c/${cid}/assessment/exams/${exam.id}/monitor`}>{exam.name}</Link> },
+          { key: 'name', title: '考试', render: (exam) => <Link className="link-btn" to={monitorPath(exam.id)}>{exam.name}</Link> },
           { key: 'status', title: '状态', render: (exam) => <StatusTag status={exam.status} /> },
           { key: 'startAt', title: '开考时间', render: (exam) => fmtDate(exam.startAt) },
           { key: 'durationMin', title: '答题时长', render: (exam) => `${exam.durationMin} 分钟` },
-          { key: 'grading', title: '操作', render: (exam) => <Link className="link-btn" to={`/c/${cid}/assessment/grading?exam=${encodeURIComponent(exam.id)}`}>阅卷</Link> }
+          { key: 'grading', title: '操作', render: (exam) => <Link className="link-btn" to={`/c/${cid}/assessment/grading?exam=${encodeURIComponent(exam.id)}${entry ? `&${entry}` : ''}`}>阅卷</Link> }
         ]} />
       </Card>
       <Card title="新建考试" meta="时间使用教学日历与北京时间">
-        {selectedPaperId && !selectedPaper ? <StateView kind="error" title="所选试卷暂不可用" actions={<Link className="btn" to={`/c/${cid}/assessment/exams`}>重新选择试卷</Link>} />
+        {selectedPaperId && !selectedPaper ? <StateView kind="error" title="所选试卷暂不可用" actions={<Link className="btn" to={`${listPath}${entry ? `?${entry}` : ''}`}>重新选择试卷</Link>} />
           : available.length ? <ExamForm key={`${cid}/${selectedPaperId}`} papers={available} busy={busy} error={error}
           initial={{ name: '', paperId: selectedPaper?.id ?? available[0].id, startAt: now, endAt: new Date(Date.parse(now) + 120 * 60_000).toISOString(), durationMin: 90, ipAllowlist: [], published: false }}
           onSave={async (settings) => {
             const exam = await mutate(JSON.stringify([cid, settings]), (id) => api.assessment.createExam(cid, settings, id), settings.published ? '考试已发布' : '考试草稿已保存');
-            if (exam) navigate(`/c/${cid}/assessment/exams/${exam.id}/monitor`);
+            if (exam) navigate(monitorPath(exam.id));
           }} /> : <StateView kind="empty" title="请先生成可用试卷" actions={<Link className="btn" to={`/c/${cid}/assessment/papers`}>去组卷</Link>} />}
       </Card>
     </div>
@@ -55,6 +59,9 @@ export function ExamManagementPage() {
 export function ExamMonitorPage() {
   const cid = useCid();
   const { eid = '' } = useParams();
+  const { pathname, search } = useLocation();
+  const listPath = parentPage(pathname, false, search) ?? `/c/${cid}/assessment/exams`;
+  const entry = new URLSearchParams(search).get('entry') === 'classroom' ? `&${CLASSROOM_ENTRY}` : '';
   const exam = useQuery<MonitorExam>({ queryKey: ['exam', cid, eid], queryFn: () => api.assessment.exam(cid, eid), refetchInterval: 4000, refetchOnWindowFocus: 'always' });
   const papers = useQuery({ queryKey: ['exam-paper-options', cid], queryFn: () => api.assessment.papers(cid, { pageSize: 100, usableOnly: true }) });
   const { run, busy, error } = useAsyncAction();
@@ -64,7 +71,7 @@ export function ExamMonitorPage() {
   const [simulationIp, setSimulationIp] = useState('127.0.0.1');
   const photo = useQuery({ queryKey: ['exam-event-image', cid, eid, activePhoto], queryFn: () => api.assessment.examEventImage(cid, eid, activePhoto), enabled: !!activePhoto, staleTime: Infinity });
   if (!exam.data && exam.isLoading) return <Loading />;
-  if (!exam.data) return <StateView kind="error" actions={<Link className="btn" to={`/c/${cid}/assessment/exams`}>返回考试管理</Link>} />;
+  if (!exam.data) return <StateView kind="error" actions={<Link className="btn" to={listPath}>返回考试管理</Link>} />;
   const data = exam.data;
   const events = data.events ?? [];
   const roster = data.roster ?? [];
@@ -77,10 +84,10 @@ export function ExamMonitorPage() {
   const settings: ExamSettings = { name: data.name, paperId: data.paperId, startAt: data.startAt, endAt: data.endAt, durationMin: data.durationMin, ipAllowlist: data.ipAllowlist, published };
   return <div>
     <PageHeader eyebrow="考核评价 · 考试监控" title={data.name} sub={`${fmtDate(data.startAt)} 至 ${fmtDate(data.endAt)} · ${data.liveStatus ?? data.status}`} actions={<>
-      <Link className="btn" to={`/c/${cid}/assessment/exams`}>考试管理</Link>
-      <Link className="btn" to={`/c/${cid}/student/exams/${eid}`}>预览作答页</Link>
-      <Link className="btn" to={`/c/${cid}/assessment/grading?exam=${encodeURIComponent(eid)}`}>阅卷</Link>
-      {data.paper && <Link className="btn btn-primary" to={`/c/${cid}/assessment/exams?paperId=${encodeURIComponent(data.paperId)}`}>新建另一场考试</Link>}
+      <Link className="btn" to={listPath}>考试管理</Link>
+      <Link className="btn" to={`/c/${cid}/student/exams/${eid}?from=monitor${entry}`}>预览作答页</Link>
+      <Link className="btn" to={`/c/${cid}/assessment/grading?exam=${encodeURIComponent(eid)}&from=monitor-list${entry}`}>阅卷</Link>
+      {data.paper && <Link className="btn btn-primary" to={`/c/${cid}/assessment/exams?paperId=${encodeURIComponent(data.paperId)}${entry}`}>新建另一场考试</Link>}
     </>} />
     {exam.isError && <p className="notice warn" role="status">监控刷新失败，当前显示上次读取的记录。</p>}
     <div className="workspace-split">
@@ -89,7 +96,7 @@ export function ExamMonitorPage() {
           <DataTable rows={roster.map((entry) => ({ ...entry, id: entry.studentId }))} columns={[
             { key: 'studentId', title: '考生编号' }, { key: 'name', title: '姓名' }, { key: 'status', title: '状态' },
             { key: 'ip', title: '来源 IP' }, { key: 'switches', title: '切屏', kind: 'number' },
-            { key: 'answer', title: '答卷', render: (entry) => entry.sheetId ? <Link className="link-btn" to={`/c/${cid}/assessment/grading/${entry.sheetId}`}>阅卷</Link> : '待提交' }
+            { key: 'answer', title: '答卷', render: (student) => student.sheetId ? <Link className="link-btn" to={`/c/${cid}/assessment/grading/${student.sheetId}?exam=${encodeURIComponent(eid)}&from=monitor${entry}`}>阅卷</Link> : '待提交' }
           ]} />
         </Card>
         <Card title="监控记录" meta={`${filtered.length} 条`} actions={<button className="btn btn-sm" disabled={exam.isFetching} onClick={() => exam.refetch()}>刷新</button>}>

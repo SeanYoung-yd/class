@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { api } from '@/api/api';
+import { parentPage } from '@/app/navigation';
 import { useSession } from '@/app/session';
 import { Card, ConfirmDialog, Field, FileDropzone, Loading, Modal, PageHeader, StateView, cx } from '@/components/ui';
 import { PRODUCT } from '@/data/labels';
@@ -260,6 +261,8 @@ function ExhibitionWorkspace({
   boards: ExhibitionBoard[];
 }) {
   const key = exhibitionKey(cid);
+  const { pathname, search } = useLocation();
+  const back = parentPage(pathname, !teacher, search) ?? `/c/${cid}/design/portal`;
   const { run, busy } = useAsyncAction();
   const [layout, setLayout] = useState(() => readEditor(key, INITIAL_LAYOUT));
   const [editing, setEditing] = useState(false);
@@ -389,11 +392,11 @@ function ExhibitionWorkspace({
         sub={`${boards.length} 块展板・${zones.length} 个展区・${BOARD_STYLES.length} 种样式`}
         actions={
           <>
-            <Link className="btn" to={`/c/${cid}/design/portal`}>
-              返回门户
+            <Link className="btn" to={back}>
+              {back.endsWith('/exhibition') ? '返回展厅' : '返回门户'}
             </Link>
             {!compact && (
-              <Link className="btn" to={`/m/exhibition/${cid}`}>
+              <Link className="btn" to={`/m/exhibition/${cid}?from=exhibition`}>
                 移动布局
               </Link>
             )}

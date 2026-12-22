@@ -1,0 +1,16 @@
+.competency-stat-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.competency-stat-link:enabled { cursor: pointer; }
+.competency-stat-link:enabled:is(:hover, :focus-visible) { border-color: var(--color-primary); }
+.competency-stat-link:enabled .stat-note { color: var(--color-primary); }
+.competency-stat-link:disabled .stat-note { visibility: hidden; }
+.competency-relation-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.competency-relation-list > li { padding: 10px 0; border-bottom: 1px solid var(--color-border); }
+.competency-relation-list > li:last-child { border-bottom: 0; }

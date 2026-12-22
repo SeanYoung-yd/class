@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageRequestError } from '@/components/PageRequestError';
 import { useSession } from '@/app/session';
+import { parentPage } from '@/app/navigation';
 import { request } from '@/api/client';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, DataTable, FilterBar, Field, MiniBars, Sparkline, StatusTag, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
@@ -62,12 +63,14 @@ export function DashboardPage() {
 
 export function StudentProfilePage() {
   const cid = useCid(); const { sid = 'STU-01' } = useParams();
+  const student = useSession((s) => s.user?.role === 'student');
+  const back = <Link className="btn" to={parentPage(`/c/${cid}/analytics/students/${sid}`, student)!}>{student ? '返回我的成绩' : '返回看板'}</Link>;
   const q = useQuery({ queryKey: ['student-profile', cid, sid], queryFn: () => api.analytics.student(cid, sid) });
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/overview'}>返回课程首页</Link>} />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={back} />;
   const d = q.data;
   return <div>
-    <PageHeader eyebrow="学习分析 · 学生档案" title={`${d.student.name} 的学习档案`} id={sid} sub={`${d.student.studentNo} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 分层 ${d.tier.label}`} actions={<Link className="btn" to={`/c/${cid}/analytics/dashboard`}>返回看板</Link>} />
+    <PageHeader eyebrow="学习分析 · 学生档案" title={`${d.student.name} 的学习档案`} id={sid} sub={`${d.student.studentNo} · 综合成绩 ${d.student.overallScore} · 完成率 ${d.completionRate}% · 分层 ${d.tier.label}`} actions={back} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="任务完成率" value={d.completionRate} unit="%" /><StatCard label="分层" value={d.tier.label} note={`本档 ${d.tier.taskSet.length} 个任务点`} /><StatCard label="预警" value={d.warnings.length} unit="条" note={d.warnings[0]?.weakPoint ?? '无'} /></div>
     <div className="workspace-split">
       <div className="stack">

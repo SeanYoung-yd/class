@@ -1,5 +1,5 @@
 import type { Route } from '../router';
-import type { Graph, GraphEdge, GraphNode, KnowledgePoint, KpRelation, ProblemGraph, Progress, Score, LearningRecord, TaskPoint, TierRule, Task, SessionUser } from '@/types/domain';
+import type { Graph, GraphEdge, GraphNode, KnowledgePoint, KpRelation, ProblemGraph, Progress, Score, LearningRecord, TaskGroup, TaskPoint, TierRule, Task, SessionUser } from '@/types/domain';
 import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts, reloadDb } from '../db';
 import { taskLearningChanged } from '../persistence';
 import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError, courseObject, type Ctx } from './util';
@@ -82,6 +82,21 @@ export function studentCanAccess(db: ReturnType<typeof getDb>, sid: string, tp: 
   const tier = resolveTier(db, student.overallScore);
   if (tp.tierSetIds.length && !tp.tierSetIds.includes(tier.tierId ?? '')) return false;
   return task.publishTargets.some((target) => target.type === 'individual' ? target.ids.includes(sid) : target.type === 'class' ? target.ids.includes(student.classId) : workspace(db, tp.courseId).pbl.groups.some((group) => target.ids.includes(group.id) && group.studentIds.includes(sid)));
+}
+
+function competencyTasks(db: ReturnType<typeof getDb>, cid: string, session: SessionUser) {
+  const isStudent = session.role === 'student';
+  const pointsByTask = new Map<string, TaskPoint[]>();
+  for (const point of db.taskPoints) {
+    if (point.courseId !== cid || (isStudent && !studentCanAccess(db, session.studentId ?? '', point))) continue;
+    const points = pointsByTask.get(point.taskId) ?? [];
+    points.push(point);
+    pointsByTask.set(point.taskId, points);
+  }
+  return db.tasks.filter((task) => task.courseId === cid)
+    .sort((a, b) => a.orderNo - b.orderNo)
+    .map((task) => ({ ...task, taskPoints: (pointsByTask.get(task.id) ?? []).sort((a, b) => a.orderNo - b.orderNo) }))
+    .filter((task) => !isStudent || task.taskPoints.length > 0);
 }
 export function taskPointGate(db: ReturnType<typeof getDb>, sid: string, tp: TaskPoint) {
   const group = db.taskGroups.find((entry) => entry.courseId === tp.courseId && entry.taskPointIds.includes(tp.id));
@@ -317,13 +332,28 @@ export const designRoutes: Route[] = [
   }},
   // Competency
   { method: 'GET', pattern: '/courses/:cid/competency/tree', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx);
+    const { db, cid, session } = courseOf(ctx);
     const projectId = String(ctx.query.projectId ?? '');
-    const eligible = (tp: TaskPoint) => tp.courseId === cid && (ctx.session?.role !== 'student' || studentCanAccess(db, ctx.session.studentId!, tp));
-    const groups = db.jobGroups.filter((x) => x.courseId === cid).map((jg) => ({ ...jg, jobs: db.jobs.filter((j) => j.jobGroupId === jg.id).map((j) => ({ ...j, projects: db.projects.filter((p) => p.jobId === j.id && (!projectId || p.id === projectId || p.projectKey === projectId)).map((p) => ({ ...p, tasks: db.tasks.filter((t) => t.projectId === p.id && (ctx.session?.role !== 'student' || db.taskPoints.some((point) => point.taskId === t.id && eligible(point)))).sort((a,b) => a.orderNo - b.orderNo).map((t) => ({ ...t, taskPoints: db.taskPoints.filter((tp) => tp.taskId === t.id && eligible(tp)) })) })) })) }));
-    const courseTps = db.taskPoints.filter(eligible); const courseProjects = db.projects.filter((p) => p.courseId === cid); const courseTasks = db.tasks.filter((t) => t.courseId === cid);
-    const typeCounts = courseTps.reduce((acc, tp) => { acc[tp.type] = (acc[tp.type] ?? 0) + 1; return acc; }, {} as Record<string, number>);
-    return ok({ groups, counts: { jobGroups: db.jobGroups.filter((x) => x.courseId === cid).length, jobs: db.jobs.filter((j) => j.courseId === cid).length, projects: courseProjects.length, tasks: courseTasks.length, taskPoints: courseTps.length, types: typeCounts }, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const isStudent = session.role === 'student';
+    const trimEmptyBranches = isStudent || Boolean(projectId);
+    const tasks = competencyTasks(db, cid, session);
+    const projects = db.projects.filter((project) => project.courseId === cid && (!projectId || project.id === projectId || project.projectKey === projectId))
+      .sort((a, b) => a.orderNo - b.orderNo)
+      .map((project) => ({ ...project, tasks: tasks.filter((task) => task.projectId === project.id) }))
+      .filter((project) => !isStudent || project.tasks.length > 0);
+    const jobs = db.jobs.filter((job) => job.courseId === cid)
+      .map((job) => ({ ...job, projects: projects.filter((project) => project.jobId === job.id && project.jobGroupId === job.jobGroupId) }))
+      .filter((job) => !trimEmptyBranches || job.projects.length > 0);
+    const groups = db.jobGroups.filter((group) => group.courseId === cid)
+      .map((group) => ({ ...group, jobs: jobs.filter((job) => job.jobGroupId === group.id) }))
+      .filter((group) => !trimEmptyBranches || group.jobs.length > 0);
+    const visibleJobs = groups.flatMap((group) => group.jobs);
+    const visibleProjects = visibleJobs.flatMap((job) => job.projects);
+    const visibleTasks = visibleProjects.flatMap((project) => project.tasks);
+    const visiblePoints = visibleTasks.flatMap((task) => task.taskPoints);
+    const types: Record<string, number> = {};
+    for (const { type } of visiblePoints) types[type] = (types[type] ?? 0) + 1;
+    return ok({ groups, counts: { jobGroups: groups.length, jobs: visibleJobs.length, projects: visibleProjects.length, tasks: visibleTasks.length, taskPoints: visiblePoints.length, types }, mode: isStudent ? 'learn' : 'edit' });
   }},
   { method: 'PUT', pattern: '/courses/:cid/projects/:pid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid); if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
@@ -335,16 +365,23 @@ export const designRoutes: Route[] = [
     return ok(patchItem('tasks', t.id, { name: ctx.body?.name ?? t.name, description: ctx.body?.description ?? t.description }, { actor: ctx.session?.userId ?? 'unknown', action: '编辑任务', detail: t.id }));
   }},
   { method: 'GET', pattern: '/courses/:cid/projects/:pid', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const p = db.projects.find((x) => x.id === ctx.params.pid && x.courseId === cid);
-    if (!p) throw new MockError(404, 'NOT_FOUND', '项目不存在');
-    return ok({ ...p, tasks: db.tasks.filter((t) => t.projectId === p.id).map((t) => ({ ...t, taskPointCount: db.taskPoints.filter((tp) => tp.taskId === t.id && (ctx.session?.role !== 'student' || studentCanAccess(db, ctx.session.studentId!, tp))).length })), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const { db, cid, session } = courseOf(ctx);
+    const project = courseObject(db.projects, ctx.params.pid, cid, '项目不存在');
+    const tasks = competencyTasks(db, cid, session).filter((task) => task.projectId === project.id)
+      .map(({ taskPoints, ...task }) => ({ ...task, taskPointCount: taskPoints.length }));
+    if (session.role === 'student' && !tasks.length) throw new MockError(404, 'NOT_FOUND', '项目不存在或无权访问');
+    return ok({ ...project, tasks, mode: session.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'GET', pattern: '/courses/:cid/tasks/:tid', handler: (ctx) => {
-    const { db, cid, session } = courseOf(ctx); const t = db.tasks.find((x) => x.id === ctx.params.tid && x.courseId === cid);
-    if (!t) throw new MockError(404, 'NOT_FOUND', '任务不存在');
-    if (session.role === 'student' && !db.taskPoints.some((tp) => tp.taskId === t.id && studentCanAccess(db, session.studentId!, tp))) throw new MockError(404, 'NOT_FOUND', '任务不存在或无权访问');
-    const optInIds = ((db.meta.taskOptIns as Record<string, Record<string, string[]>> | undefined)?.[ctx.session?.studentId ?? ''] ?? {})[t.id] ?? [];
-    return ok({ ...t, optInIds, project: db.projects.find((p) => p.id === t.projectId), taskPoints: db.taskPoints.filter((tp) => tp.taskId === t.id && (ctx.session?.role !== 'student' || studentCanAccess(db, ctx.session.studentId!, tp))).sort((a,b) => a.orderNo - b.orderNo), mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
+    const { db, cid, session } = courseOf(ctx);
+    const task = courseObject(competencyTasks(db, cid, session), ctx.params.tid, cid, '任务不存在或无权访问');
+    const optInIds = ((db.meta.taskOptIns as Record<string, Record<string, string[]>> | undefined)?.[session.studentId ?? ''] ?? {})[task.id] ?? [];
+    const pointIds = new Set(task.taskPoints.map((point) => point.id));
+    const taskGroups: Pick<TaskGroup, 'id' | 'name' | 'taskPointIds'>[] = db.taskGroups.filter((group) => group.courseId === cid)
+      .sort((a, b) => a.orderNo - b.orderNo)
+      .map(({ id, name, taskPointIds }) => ({ id, name, taskPointIds: taskPointIds.filter((pointId) => pointIds.has(pointId)) }))
+      .filter((group) => group.taskPointIds.length > 0);
+    return ok({ ...task, optInIds, project: db.projects.find((project) => project.courseId === cid && project.id === task.projectId), taskGroups, mode: session.role === 'student' ? 'learn' : 'edit' });
   }},
   { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);

@@ -12,6 +12,7 @@ import { reloadDb } from '@/mock/db';
 import { cx, Loading } from '@/components/ui';
 import { formatTeachingTime } from '@/domain/clock';
 import type { NavModule, NavWorkspace } from './navigation';
+import type { SetPageParent } from './usePageParent';
 import type { MouseEvent } from 'react';
 
 const ROLE_LABEL: Record<string, string> = { teacher: '教师', student: '学生', course_admin: '课程管理员', maintenance: '维护人员' };
@@ -31,6 +32,11 @@ export function AppShell() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [panelOpen, setPanelOpen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
+  const [pageParent, setParent] = useState<{ key: string; path: string }>();
+  const setPageParent = useCallback<SetPageParent>((path) => {
+    const key = loc.key;
+    setParent((current) => path ? { key, path } : current?.key === key ? undefined : current);
+  }, [loc.key]);
   const navToggle = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
@@ -110,7 +116,7 @@ export function AppShell() {
 
   const wsList = user?.role === 'student' ? studentWorkspaces(cid) : workspaces(cid).filter((w) => w.key !== 'student');
   const activePath = loc.pathname;
-  const parentPath = parentPage(activePath, user?.role === 'student');
+  const parentPath = pageParent?.key === loc.key ? pageParent.path : parentPage(activePath, user?.role === 'student', loc.search);
   const previewMode = user?.role === 'teacher' && activePath.includes('/student/');
 
   function handleNavLink(event: MouseEvent<HTMLAnchorElement>) {
@@ -213,7 +219,7 @@ export function AppShell() {
                 {offline && <div className="notice warn" role="status">当前网络已断开，本地页面与课程数据仍可查看；在线服务将在恢复后继续。</div>}
               </div>}
               <Suspense fallback={<Loading />}>
-                <Outlet context={{ cid, courseName, counts }} />
+                <Outlet context={{ cid, courseName, counts, setPageParent }} />
               </Suspense>
             </div>
           </main>

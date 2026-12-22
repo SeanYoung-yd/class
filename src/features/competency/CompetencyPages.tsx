@@ -1,55 +1,83 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
-import { toMessage } from '@/api/errors';
+import { isApiError, toMessage } from '@/api/errors';
 import { GroupWorkspace, TaskFolders, useTaskWorkspace } from './TaskWorkspace';
 import type { TaskPoint, TaskPointType } from '@/types/domain';
 import { useSession } from '@/app/session';
+import { competencyNodePath, parentPage } from '@/app/navigation';
+import { usePageParent } from '@/app/usePageParent';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, StatusTag, TaskProgressTag, Progress, Field, Modal, DataTable, cx, useToast } from '@/components/ui';
 import { ENROLL_MODE_LABEL, PUBLISH_TARGET_LABEL, TASK_POINT_TYPE_LABEL, TASK_POINT_TYPE_ORDER, enrollModeLabel, keyOfLabel, publishTargetLabel, resourceTypeLabel, taskPointTypeLabel, tierLabel } from '@/data/labels';
 import { useVideoAttendance } from '@/features/attendance/useVideoAttendance';
 import { MediaPlayer, fmt } from '@/renderers/MediaPlayer';
 import { EmbeddedModels } from '@/features/models3d/ModelPages';
 import { useAsyncAction, useCid, fmtDate } from '../common';
+import './competency.css';
 
+const relationLabels = { projects: '项目', tasks: '任务', taskpoints: '任务点' } as const;
+const relationLayers = ['projects', 'tasks', 'taskpoints'] as const;
+type RelationLayer = typeof relationLayers[number];
+type RelationNode = { id: string; name: string };
 
 export function CompetencyPage() {
   const cid = useCid(); const user = useSession((s) => s.user);
-  const q = useQuery({ queryKey: ['competency', cid], queryFn: () => api.competency.tree(cid) });
-  const [projectId, setProjectId] = useState('');
-  const [open, setOpen] = useState<Record<string, boolean>>({ 'JG-01': true, 'JOB-01': true, 'PROJ-01': true });
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  const projects = q.data.groups.flatMap((group: any) => group.jobs.flatMap((job: any) => job.projects));
-  const c = q.data.counts; const isStudent = user?.role === 'student';
+  const [search, setSearch] = useSearchParams();
+  const projectId = search.get('projectId') ?? '';
+  const all = useQuery({ queryKey: ['competency', cid, user?.userId], queryFn: () => api.competency.tree(cid) });
+  const filtered = useQuery({ queryKey: ['competency', cid, user?.userId, projectId], queryFn: () => api.competency.tree(cid, projectId), enabled: !!projectId });
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [activeLayer, setActiveLayer] = useState<RelationLayer>();
+  if (all.isLoading) return <Loading />;
+  if (all.isError || !all.data) return <StateView kind="error" actions={<button className="btn" onClick={() => all.refetch()}>重试</button>} />;
+  const projects = all.data.groups.flatMap((group: any) => group.jobs.flatMap((job: any) => job.projects));
+  const q = projectId ? filtered : all;
+  const c = q.data?.counts;
+  const visibleProjects = q.data?.groups.flatMap((group: any) => group.jobs.flatMap((job: any) => job.projects)) ?? [];
+  const visibleTasks = visibleProjects.flatMap((project: any) => project.tasks);
+  const relations: Record<RelationLayer, RelationNode[]> = {
+    projects: visibleProjects,
+    tasks: visibleTasks,
+    taskpoints: visibleTasks.flatMap((task: any) => task.taskPoints)
+  };
+  const isStudent = user?.role === 'student';
+  const context = `?${new URLSearchParams(projectId ? { from: 'competency', projectId } : { from: 'competency' })}`;
   return <div>
-    <PageHeader eyebrow="课程设计 · 岗位能力图谱" title="岗位能力图谱" sub="查看岗位、能力、项目、任务与任务点。" actions={<Field label="关联项目"><select className="select" value={projectId} onChange={(e) => { setProjectId(e.target.value); setOpen((state) => ({ ...state, [e.target.value]: true })); }}><option value="">全部项目</option>{projects.map((project: any) => <option key={project.id} value={project.id}>{project.name} · {project.projectKey}</option>)}</select></Field>} />
+    <PageHeader eyebrow="课程设计" title="岗位能力图谱" sub="点击项目、任务或任务点名称打开对应页面。" actions={<Field label="关联项目"><select className="select" value={projectId} onChange={(e) => setSearch(e.target.value ? { projectId: e.target.value } : {})}><option value="">全部项目</option>{projectId && !projects.some((project: any) => project.id === projectId) && <option value={projectId}>当前项目</option>}{projects.map((project: any) => <option key={project.id} value={project.id}>{project.name} · {project.projectKey}</option>)}</select></Field>} />
+    {q.isLoading ? <Loading /> : q.isError || !c ? <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} /> : <>
     <div className="grid grid-5" style={{ marginBottom: 14 }}>
-      <StatCard label="岗位群 / 岗位" value={`${c.jobGroups} / ${c.jobs}`} note="侦查岗位群 · 刑事侦查员" accent />
-      <StatCard label="项目" value={c.projects} note="现场勘查 / 侦查措施 / 讯问证据" />
-      <StatCard label="任务" value={c.tasks} note="9 个教学任务" />
-      <StatCard label="任务点" value={c.taskPoints} note="17 类可选 · 12 个门禁点" />
-      <StatCard label="类型分布" value={Object.entries(c.types).map(([k, v]) => `${taskPointTypeLabel(k)} ${v}`).join(' · ')} note="按类型统计" />
+      <StatCard label="岗位群 / 岗位" value={`${c.jobGroups} / ${c.jobs}`} accent />
+      {relationLayers.map((layer) => <button key={layer} type="button" className="stat-card competency-stat-link"
+        aria-label={`查看${relationLabels[layer]}列表`} aria-haspopup="dialog" disabled={!relations[layer].length} onClick={() => setActiveLayer(layer)}>
+        <span className="stat-label">{relationLabels[layer]}</span>
+        <span className="stat-value">{relations[layer].length}</span>
+        <span className="stat-note">查看列表 →</span>
+      </button>)}
+      <StatCard label="类型分布" value={Object.entries(c.types).map(([k, v]) => `${taskPointTypeLabel(k)} ${v}`).join(' · ') || '—'} />
     </div>
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', alignItems: 'start' }}>
       <div className="stack">
-        {q.data.groups.map((g: any) => <Card key={g.id} title={`${g.name} · ${g.jobs[0]?.name ?? ''}`} meta={`${g.id} · 岗位群`} actions={<span className="tag blue">五层结构</span>}>
+        {!q.data.groups.length && <StateView kind="empty" title={projectId ? '没有找到可访问的关联项目' : '暂无可查看的岗位与任务'} />}
+        {q.data.groups.map((g: any) => <Card key={g.id} title={g.name} meta={`${g.id} · 岗位群`}>
           {g.jobs.map((job: any) => <div key={job.id} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12 }}>
             <div className="between"><b>{job.name}</b><span className="mono caption">{job.id}</span></div>
-            {job.projects.filter((project: any) => !projectId || project.id === projectId).map((p: any) => <div key={p.id} style={{ marginTop: 10, borderLeft: '3px solid var(--color-primary)', paddingLeft: 12 }}>
+            {job.projects.map((p: any) => {
+              const expanded = open[p.id] ?? (Boolean(projectId) || p.id === projects[0]?.id);
+              return <div key={p.id} style={{ marginTop: 10, borderLeft: '3px solid var(--color-primary)', paddingLeft: 12 }}>
               <div className="between" style={{ width: '100%', padding: '4px 0' }}>
-                <span><Link to={`/c/${cid}/design/competency/projects/${p.id}`} style={{ fontWeight: 600 }}>{p.name}</Link> <span className="mono caption">{p.id} · {p.projectKey}</span></span>
-                <button className="btn btn-sm" aria-expanded={!!open[p.id]} onClick={() => setOpen((s) => ({ ...s, [p.id]: !s[p.id] }))}>{open[p.id] ? '收起任务' : `展开 ${p.tasks.length} 个任务`} {open[p.id] ? '▾' : '▸'}</button>
+                <span><Link className="link-btn" to={competencyNodePath(cid, 'projects', p.id, context)}>{p.name}</Link> <span className="mono caption">{p.id} · {p.projectKey}</span></span>
+                {!!p.tasks.length && <button className="btn btn-sm" aria-expanded={expanded} onClick={() => setOpen((s) => ({ ...s, [p.id]: !expanded }))}>{expanded ? '收起任务' : `展开 ${p.tasks.length} 个任务`}</button>}
               </div>
-              {open[p.id] && <div className="stack" style={{ gap: 6, marginTop: 4 }}>
+              {expanded && <div className="stack" style={{ gap: 6, marginTop: 4 }}>
                 {p.tasks.map((t: any) => <div key={t.id} style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '8px 10px' }}>
-                  <div className="between"><Link to={`/c/${cid}/design/competency/tasks/${t.id}`} style={{ fontWeight: 600 }}>{t.name}</Link><span className="mono caption">{t.id}</span></div>
-                  <div className="row" style={{ marginTop: 4 }}>{t.taskPoints.map((tp: any) => <Link key={tp.id} to={`/c/${cid}/design/competency/taskpoints/${tp.id}`} className="tag blue">{tp.name} · {taskPointTypeLabel(tp.type)}</Link>)}</div>
+                  <div className="between"><Link className="link-btn" to={competencyNodePath(cid, 'tasks', t.id, context)}>{t.name}</Link><span className="mono caption">{t.id}</span></div>
+                  <div className="row" style={{ marginTop: 4 }}>{t.taskPoints.map((tp: any) => <span className="row" key={tp.id}><Link className="link-btn" to={competencyNodePath(cid, 'taskpoints', tp.id, context)}>{tp.name}</Link><span className="tag blue">{taskPointTypeLabel(tp.type)}</span></span>)}</div>
                 </div>)}
               </div>}
-            </div>)}
+            </div>;
+            })}
           </div>)}
         </Card>)}
       </div>
@@ -61,30 +89,42 @@ export function CompetencyPage() {
           <div className="rp-stat"><span>学生 · 全部</span><b>学习态 / 锁定提示</b></div>
 
         </Card></details>
-        <Card title="任务管理">
+        {!isStudent && <Card title="任务管理">
 
           <div className="btn-row" style={{ marginTop: 8 }}><Link className="btn" to={`/c/${cid}/design/tasks`}>任务与闯关</Link><Link className="btn" to={`/c/${cid}/design/tasks/tiers`}>高阶分层</Link></div>
-        </Card>
+        </Card>}
       </div>
     </div>
+    </>}
+    {activeLayer && <Modal open title={`${relationLabels[activeLayer]}列表`} onClose={() => setActiveLayer(undefined)}>
+      <ul className="competency-relation-list">
+        {relations[activeLayer].map(({ id, name }) => <li key={id} className="between">
+          <Link className="link-btn" to={competencyNodePath(cid, activeLayer, id, context)}>{name}</Link>
+          <span className="mono caption">{id}</span>
+        </li>)}
+      </ul>
+    </Modal>}
   </div>;
 }
 
 export function ProjectPage() {
   const cid = useCid(); const { pid = '' } = useParams(); const user = useSession((s) => s.user);
-  const q = useQuery({ queryKey: ['project', cid, pid], queryFn: () => api.competency.project(cid, pid) });
+  const { pathname, search } = useLocation();
+  const isStudent = user?.role === 'student';
+  const backPath = parentPage(pathname, isStudent, search) ?? `/c/${cid}/design/competency`;
+  const backLabel = backPath.startsWith('/m/') ? '返回课程大纲' : '返回岗位图谱';
+  const q = useQuery({ queryKey: ['project', cid, pid, user?.userId], queryFn: () => api.competency.project(cid, pid) });
   const { run, busy } = useAsyncAction();
   const [edit, setEdit] = useState(false); const [key, setKey] = useState(''); const [name, setName] = useState('');
   useEffect(() => { if (q.data) { setKey(q.data.projectKey); setName(q.data.name); } }, [q.data]);
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  const isStudent = user?.role === 'student';
+  if (q.isError || !q.data) return <StateView kind="error" title={isApiError(q.error) && q.error.status === 404 ? '项目不存在或无权访问' : undefined} actions={<Link className="btn" to={backPath}>{backLabel}</Link>} />;
   return <div>
-    <PageHeader eyebrow="岗位能力图谱 · 项目" title={q.data.name} id={pid} sub={`${q.data.description} · ${q.data.tasks.length} 个任务`} actions={<><Link className="btn" to={`/c/${cid}/design/competency`}>返回岗位图谱</Link>{!isStudent && <button className="btn" onClick={() => setEdit(true)}>编辑项目</button>}</>} />
+    <PageHeader eyebrow={isStudent ? '任务引擎 · 项目学习' : '任务引擎 · 任务列表编辑'} title={q.data.name} id={pid} sub={`${q.data.description} · ${q.data.tasks.length} 个任务`} actions={<><Link className="btn" to={backPath}>{backLabel}</Link>{!isStudent && <button className="btn" onClick={() => setEdit(true)}>编辑项目</button>}</>} />
     {!q.data.projectKey && <div className="notice warn">未关联项目标识（项目标识为空）。请教师先关联项目标识。</div>}
     <div className="grid grid-3" style={{ marginBottom: 14 }}><StatCard label="项目标识" value={q.data.projectKey || '缺失'} /><StatCard label="任务数" value={q.data.tasks.length} /><StatCard label="任务点" value={q.data.tasks.reduce((s: number, t: any) => s + t.taskPointCount, 0)} /></div>
     <Card title="任务列表" meta={isStudent ? '学习态：点击任务进入学习' : '建设态：点击任务进入编辑'}>
-      <div className="grid grid-3">{q.data.tasks.map((t: any) => <Link key={t.id} to={`/c/${cid}/design/competency/tasks/${t.id}`} className="card card-pad" style={{ boxShadow: 'none' }}>
+      <div className="grid grid-3">{q.data.tasks.map((t: any) => <Link key={t.id} to={competencyNodePath(cid, 'tasks', t.id, search)} className="card card-pad" style={{ boxShadow: 'none' }}>
         <div className="between"><span className="mono caption">{t.id}</span><span className="tag blue">{t.taskPointCount} 任务点</span></div>
         <h3 style={{ marginTop: 6 }}>{t.name}</h3><div className="caption" style={{ marginTop: 4 }}>{t.description}</div>
       </Link>)}</div>
@@ -98,7 +138,14 @@ export function ProjectPage() {
 
 export function TaskPage() {
   const cid = useCid(); const { tid = '' } = useParams(); const user = useSession((s) => s.user);
-  const q = useQuery({ queryKey: ['task', cid, tid], queryFn: () => api.competency.task(cid, tid) });
+  const { pathname, search } = useLocation();
+  const isStudent = user?.role === 'student';
+  const q = useQuery({ queryKey: ['task', cid, tid, user?.userId], queryFn: () => api.competency.task(cid, tid) });
+  const projectPath = q.data?.projectId ? competencyNodePath(cid, 'projects', q.data.projectId, search) : undefined;
+  const backPath = parentPage(pathname, isStudent, search) ?? `/c/${cid}/design/competency`;
+  const graphBack = new URLSearchParams(search).get('from') === 'competency' || backPath.startsWith('/m/');
+  const backLabel = backPath.startsWith('/m/') ? '返回课程大纲' : '返回岗位图谱';
+  usePageParent(graphBack ? backPath : projectPath);
   const { run, busy, error } = useAsyncAction();
   const workspace = useTaskWorkspace(cid);
   const [edit, setEdit] = useState(false); const [name, setName] = useState('');
@@ -115,24 +162,36 @@ export function TaskPage() {
   useEffect(() => { if (q.data) setOptedIn(q.data.optInIds ?? []); }, [q.data]);
   useEffect(() => { if (q.data) setName(q.data.name); }, [q.data]);
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  const isStudent = user?.role === 'student';
-  const student = user?.role === 'student';
+  if (q.isError || !q.data) return <StateView kind="error" title={isApiError(q.error) && q.error.status === 404 ? '任务不存在或无权访问' : undefined} actions={<Link className="btn" to={backPath}>{backLabel}</Link>} />;
+  const student = isStudent;
+  const points = q.data.taskPoints as TaskPoint[];
+  const groups = (q.data.taskGroups ?? []) as { id: string; name: string; taskPointIds: string[] }[];
+  const grouped = new Set(groups.flatMap((group) => group.taskPointIds));
+  const ungrouped = points.filter((point) => !grouped.has(point.id));
   const enrollments = (enrollQ.data?.enrollments ?? []).filter((item: any) => item.campaignId === campaign?.id);
   const enrollModes: Record<string, string> = { open: '开放报名', info: '填写信息', review: '报名审批', invite: '定向报名' };
   const targets = targetType === 'individual' ? workspace.data?.students ?? [] : targetType === 'group' ? workspace.data?.pbl.groups ?? [] : [...new Set(workspace.data?.students.map((student) => student.classId) ?? [])].map((id, i) => ({ id, name: `教学班 ${i + 1}` }));
   return <div className="stack">
-    <PageHeader eyebrow="岗位能力图谱 · 任务" title={q.data.name} id={tid} sub={`${q.data.description} · 所属项目 ${q.data.project?.name ?? ''}`} actions={<><Link className="btn" to={`/c/${cid}/design/competency/projects/${q.data.projectId}`}>返回项目</Link>{!isStudent && <><button className="btn" onClick={() => { setPublishIds(q.data.taskPoints.map((point: TaskPoint) => point.id)); setTargetId(targets[0]?.id ?? ''); setPublishOpen(true); }}>发布/克隆</button><button className="btn" onClick={() => setCreateOpen(true)}>新建任务点</button><button className="btn" onClick={() => setEdit(true)}>编辑任务</button></>}</>} />
+    <PageHeader eyebrow={isStudent ? '任务引擎 · 任务分组学习' : '任务引擎 · 项目任务编辑'} title={q.data.name} id={tid} sub={`${q.data.description} · 所属项目 ${q.data.project?.name ?? ''}`} actions={<>{graphBack && <Link className="btn" to={backPath}>{backLabel}</Link>}{projectPath && <Link className="btn" to={projectPath}>返回项目</Link>}{!isStudent && <><button className="btn" onClick={() => { setPublishIds(points.map((point) => point.id)); setTargetId(targets[0]?.id ?? ''); setPublishOpen(true); }}>发布/克隆</button><button className="btn" onClick={() => setCreateOpen(true)}>新建任务点</button><button className="btn btn-primary" onClick={() => setEdit(true)}>编辑任务</button></>}</>} />
     {error && <div className="notice danger" role="alert">{error}</div>}
-    <Card title="任务点" meta={`${q.data.taskPoints.length} 个 · 支持 17 类任务点`}>
+    {student && <Card title="任务分组学习" meta={`${points.length} 个可查看任务点`}>
+      <div className="stack">{[...groups, ...(ungrouped.length ? [{ id: '', name: groups.length ? '其他任务点' : '任务点', taskPointIds: ungrouped.map(({ id }) => id) }] : [])].map((group) => <section key={group.id} className="stack">
+        <h3>{group.name}</h3>
+        {points.filter((point) => group.taskPointIds.includes(point.id)).map((point) => <div className="between" key={point.id}>
+          <Link className="link-btn" to={competencyNodePath(cid, 'taskpoints', point.id, search)}>{point.name}</Link>
+          {point.elective ? <label className="check"><input type="checkbox" checked={optedIn.includes(point.id)} onChange={(event) => { const ids = event.target.checked ? [...optedIn, point.id] : optedIn.filter((id) => id !== point.id); run(() => request('PUT', `/courses/${cid}/tasks/${tid}/electives`, { ids }), '已保存').then((result) => { if (result) setOptedIn(ids); }); }} />选学</label> : <span className="tag blue">{taskPointTypeLabel(point.type)}</span>}
+        </div>)}
+      </section>)}</div>
+    </Card>}
+    {!student && <Card title="任务点" meta={`${points.length} 个 · 支持 17 类任务点`}>
       <DataTable<any> rows={q.data.taskPoints} rowKey={(r) => r.id} columns={[
-        { key: 'id', title: '编号', render: (r) => <Link className="mono" to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>{r.id}</Link> },
-        { key: 'name', title: '名称', render: (r) => <Link to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>{r.name}</Link> },
+        { key: 'id', title: '编号', render: (r) => <span className="mono">{r.id}</span> },
+        { key: 'name', title: '名称', render: (r) => <Link className="link-btn" to={competencyNodePath(cid, 'taskpoints', r.id, search)}>{r.name}</Link> },
         { key: 'type', title: '类型', render: (r) => <span className="tag blue">{taskPointTypeLabel(r.type)}</span> },
         { key: 'duration', title: '时长', align: 'right', render: (r) => `${r.effectiveDurationSec}s` },
-        { key: 'elective', title: '学习方式', render: (r) => r.elective ? student ? <label className="check"><input type="checkbox" checked={optedIn.includes(r.id)} onChange={(e) => { const ids = e.target.checked ? [...optedIn, r.id] : optedIn.filter((id) => id !== r.id); run(() => request('PUT', `/courses/${cid}/tasks/${tid}/electives`, { ids }), '已保存').then((result) => { if (result) setOptedIn(ids); }); }} />选学</label> : <span className="tag orange">选学</span> : <span className="caption">必做</span> }
+        { key: 'elective', title: '学习方式', render: (r) => r.elective ? <span className="tag orange">选学</span> : <span className="caption">必做</span> }
       ]} />
-    </Card>
+    </Card>}
     <GroupWorkspace cid={cid} student={student} />
     {(campaign || !student) && <Card title={student ? '任务报名' : '报名管理'}>
       {student ? <div className="stack"><span className="caption">{enrollModes[enrollMode]}</span>{enrollments.length ? <span>报名状态：{enrollments[0].status === 'approved' ? '已通过' : enrollments[0].status === 'rejected' ? '未通过' : '待审核'}</span> : <><Field label="报名说明"><textarea className="textarea" value={enrollNote} onChange={(e) => setEnrollNote(e.target.value)} /></Field><button className="btn btn-primary" disabled={busy || enrollMode === 'info' && !enrollNote.trim()} onClick={async () => { const result = await run(() => api.enrollment.join(cid, { campaignId: campaign.id, note: enrollNote }), '报名已提交'); if (result) enrollQ.refetch(); }}>提交报名</button></>}</div> : <div className="stack">
@@ -168,10 +227,21 @@ export function TaskPage() {
 
 export function TaskPointPage() {
   const cid = useCid(); const { tpid = '' } = useParams(); const user = useSession((s) => s.user);
+  const { pathname, search } = useLocation();
   const queryClient = useQueryClient();
   const starting = useRef(new Set<string>());
   const toast = useToast();
-  const q = useQuery({ queryKey: ['taskpoint', cid, tpid], queryFn: () => api.competency.taskpoint(cid, tpid) });
+  const q = useQuery({ queryKey: ['taskpoint', cid, tpid, user?.userId], queryFn: () => api.competency.taskpoint(cid, tpid) });
+  const isStudent = user?.role === 'student';
+  const taskPath = q.data?.taskId ? competencyNodePath(cid, 'tasks', q.data.taskId, search) : undefined;
+  const fallback = parentPage(pathname, isStudent, search) ?? `/c/${cid}/design/competency`;
+  const mobile = fallback.startsWith('/m/');
+  const fromGraph = new URLSearchParams(search).get('from') === 'competency';
+  const taskParent = !isStudent && !mobile && !fromGraph ? taskPath : undefined;
+  const backPath = taskParent ?? fallback;
+  const backLabel = mobile ? (backPath.split('?')[0].endsWith('/map') ? '返回学习地图' : '返回课程大纲')
+    : fromGraph ? '返回岗位图谱' : isStudent ? '返回我的任务' : taskParent ? '返回任务' : '返回岗位图谱';
+  usePageParent(taskParent);
   const capture = useVideoAttendance(cid, tpid, user?.role === 'student' && q.data?.type === 'video' && !q.data?.locked);
   const chain = useQuery({ queryKey: ['tp-chain', cid, tpid], queryFn: () => api.competency.chain(cid, tpid) });
   const videoQ = useQuery({ queryKey: ['tp-video', cid, tpid], queryFn: () => api.video.get(cid, tpid), enabled: q.data?.type === 'video' });
@@ -191,10 +261,10 @@ export function TaskPointPage() {
   if (q.isError || !q.data) {
     const status = (q.error as any)?.status;
     return status === 404
-      ? <StateView kind="error" title="对象不存在或无权访问" description="该任务点不存在，或不属于你所在的分层。" actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>返回我的任务</Link>} />
+      ? <StateView kind="error" title="对象不存在或无权访问" description="该任务点不存在，或不属于你所在的分层。" actions={<Link className="btn" to={backPath}>{backLabel}</Link>} />
       : <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} />;
   }
-  const d = q.data; const isStudent = user?.role === 'student'; const locked = d.locked;
+  const d = q.data; const locked = d.locked;
   const learning = d.learning;
   async function startLearning() {
     const key = `${cid}/${tpid}/${user?.studentId}`;
@@ -237,7 +307,7 @@ export function TaskPointPage() {
     });
   }
   return <div>
-    <PageHeader eyebrow="岗位能力图谱 · 任务点" title={d.name} id={tpid} sub={`${taskPointTypeLabel(d.type)} · ${d.durationSec}s · 有效时长 ${d.effectiveDurationSec}s · ${isStudent ? '学习态' : '建设态'}`} actions={<><span className={cx('tag', d.status === 'published' ? 'green' : 'gray')}>{d.status === 'published' ? '已发布' : '未发布'}</span>{d.elective && <span className="tag orange">选学</span>}<Link className="btn" to={`/c/${cid}/design/competency/tasks/${d.taskId}`}>返回任务</Link></>} />
+    <PageHeader title={d.name} id={tpid} sub={`${isStudent ? '任务点学习' : '任务点编辑'} · ${taskPointTypeLabel(d.type)} · ${d.durationSec}s · 有效时长 ${d.effectiveDurationSec}s`} actions={<><span className={cx('tag', d.status === 'published' ? 'green' : 'gray')}>{d.status === 'published' ? '已发布' : '未发布'}</span>{d.elective && <span className="tag orange">选学</span>}<Link className="btn" to={backPath}>{backLabel}</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     {locked && <div className="notice warn" style={{ marginBottom: 12 }}><b>任务点锁定：</b>{locked.notice ?? '需完成前置任务点'}；当前 {locked.completed}/{locked.total}。锁定状态下不返回学习内容。</div>}
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', alignItems: 'start' }}>

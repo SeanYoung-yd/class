@@ -24,7 +24,7 @@ export function StudentTasksPage() {
   const tierTasks = visible.filter((t: any) => t.inTier);
   const baseTasks = visible.filter((t: any) => !t.inTier);
   return <div>
-    <PageHeader title="我的任务" sub={`${d.student.name} · ${d.tierLabel}`} actions={<><Link className="btn" to={`/c/${cid}/student/grades`}>我的成绩</Link><Link className="btn" to={`/c/${cid}/student/practice`}>实践入口</Link></>} />
+    <PageHeader title="我的任务" sub={`${d.student.name} · ${d.tierLabel}`} actions={<><Link className="btn" to={`/c/${cid}/design/competency`}>岗位能力图谱</Link><Link className="btn" to={`/c/${cid}/student/grades`}>我的成绩</Link><Link className="btn" to={`/c/${cid}/student/practice`}>实践入口</Link></>} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}>
       <StatCard label="任务完成率" value={rate} unit="%" note={`已完成 ${done} 个 · 课程必做 ${total} 个`} accent />
       <StatCard label="本档可见" value={visible.length} unit="个" note={`其中分层任务点 ${tierTasks.length} 个`} />
@@ -84,7 +84,7 @@ export function StudentGradesPage() {
   if (q.isError || !q.data) return <StateView kind="error" title="无权访问" />;
   const d = q.data;
   return <div>
-    <PageHeader title="我的成绩" sub={d.student.name} actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>返回任务</Link>} />
+    <PageHeader title="我的成绩" sub={d.student.name} actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>我的任务</Link>} />
     <div className="grid grid-4" style={{ marginBottom: 14 }}><StatCard label="综合成绩" value={d.student.overallScore} unit="分" accent /><StatCard label="任务完成率" value={d.completionRate} unit="%" note={`已完成 ${d.completion.done} 个 · 课程必做 ${d.completion.total} 个`} /><StatCard label="分层" value={d.tier.label} /><StatCard label="预警" value={d.warnings.length ? '有' : '无'} note={d.warnings[0]?.weakPoint ?? '无'} /></div>
     <div className="workspace-split">
       <div className="stack">
@@ -111,7 +111,7 @@ export function StudentPracticePage() {
     <PageHeader eyebrow="我的学习 · 实践" title="实践空间入口" sub="进入本人实践场景；对话与评分记录仅本人可见。" />
     <div className="grid grid-2">{q.data?.map((s: any) => <Card key={s.id} title={s.topic} meta={`${s.template} · ${s.status === 'completed' ? '已完成' : '进行中'}`}>
       <div className="grid grid-3" style={{ gap: 8 }}><div><div className="caption">对话</div><b>{s.dialogCount}</b></div><div><div className="caption">布展</div><b>{s.layoutCount}</b></div><div><div className="caption">评分</div><b>{s.total ?? '—'}</b></div></div>
-      <Link className="btn btn-primary" style={{ marginTop: 10 }} to={`/c/${cid}/teaching/practice/${s.id}`}>进入实践场景</Link>
+      <Link className="btn btn-primary" style={{ marginTop: 10 }} to={`/c/${cid}/teaching/practice/${s.id}?from=student`}>进入实践场景</Link>
     </Card>)}</div>
     <div style={{ marginTop: 12 }}><InfoNote>不显示他人对话与评分；规则评分结果需教师确认。</InfoNote></div>
   </div>;

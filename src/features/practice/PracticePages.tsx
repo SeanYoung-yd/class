@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { parentPage } from '@/app/navigation';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, AiBadge, ReviewBadge, InfoNote, Field, Modal, Tabs, Progress, StatCard, DataTable, cx } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
@@ -29,6 +30,7 @@ export function PracticeListPage() {
 
 export function PracticeScenePage() {
   const cid = useCid(); const { sid = 'SCN-001' } = useParams(); const user = useSession((s) => s.user);
+  const { pathname, search } = useLocation();
   const q = useQuery({ queryKey: ['practice', cid, sid], queryFn: () => api.practice.get(cid, sid) });
   const { run, busy, error } = useAsyncAction();
   const [tab, setTab] = useState('roam');
@@ -79,7 +81,7 @@ export function PracticeScenePage() {
   }
   const matchOptions = (it: any): string[] => [...new Set<string>((it.pairs ?? []).map((p: any) => String(p.right)))];
   return <div>
-    <PageHeader eyebrow="教学运行 · AI 实践空间" title={d.topic} id={sid} sub={`${d.template} · 三维场景 · 6 组情境 · 语音不可用时自动转文字`} actions={<><AiBadge source="cached" /><ReviewBadge status="pending" /><Link className="btn" to={`/c/${cid}/teaching/practice`}>返回列表</Link></>} />
+    <PageHeader eyebrow="教学运行 · AI 实践空间" title={d.topic} id={sid} sub={`${d.template} · 三维场景 · 6 组情境 · 语音不可用时自动转文字`} actions={<><AiBadge source="cached" /><ReviewBadge status="pending" /><Link className="btn" to={parentPage(pathname, user?.role === 'student', search)!}>返回列表</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <Tabs value={tab} onChange={setTab} items={[{ key: 'roam', label: '场景漫游' }, { key: 'dialog', label: '角色对话', count: groupCount }, { key: 'score', label: '四维评分' }, { key: 'layout', label: '可视化布展', count: layout.length }, { key: 'interactive', label: '互动任务', count: d.interactive.length }]} />
     {tab === 'roam' && <div className="workspace-split">

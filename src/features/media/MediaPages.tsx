@@ -5,6 +5,7 @@ import { api } from '@/api/api';
 import { request } from '@/api/client';
 import { uploadVideoFile, VIDEO_LIMIT } from '../video/uploadVideo';
 import { useSession } from '@/app/session';
+import { parentPage } from '@/app/navigation';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, Modal, cx, useToast, FileDropzone } from '@/components/ui';
 import { useAsyncAction, useCid, go } from '../common';
 import { MediaPlayer, fmt } from '@/renderers/MediaPlayer';
@@ -206,6 +207,7 @@ function DeckReader({ requestedPage }: { requestedPage: number }) {
 
 export function MicrocoursePage() {
   const cid = useCid(); const [params] = useSearchParams(); const kpId = params.get('kp');
+  const { pathname, search } = useLocation();
   const user = useSession((state) => state.user);
   const { push } = useToast();
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -217,8 +219,8 @@ export function MicrocoursePage() {
   const item = q.data.items[0];
   const teacher = user?.role === 'teacher' || user?.role === 'maintenance';
   const relatedName = q.data.knowledgePoint?.name;
-  const returnGraph = <Link className="btn" to={`/c/${cid}/design/graph`}>返回知识图谱</Link>;
-  if (!item) return <div><PageHeader eyebrow="内容资源 · 微课" title={relatedName ?? '微课'} actions={returnGraph} /><StateView kind="empty" title="暂无微课" description={relatedName ? '该知识点尚未关联微课。' : '课程尚未上传微课。'} /></div>;
+  const back = <Link className="btn" to={parentPage(pathname, user?.role === 'student', search)!}>{kpId ? '返回知识图谱' : user?.role === 'student' ? '返回学习任务' : '返回富媒体'}</Link>;
+  if (!item) return <div><PageHeader eyebrow="内容资源 · 微课" title={relatedName ?? '微课'} actions={back} /><StateView kind="empty" title="暂无微课" description={relatedName ? '该知识点尚未关联微课。' : '课程尚未上传微课。'} /></div>;
   async function upload(file: File) {
     setUploadError('');
     try {
@@ -229,7 +231,7 @@ export function MicrocoursePage() {
     finally { setUploadProgress(undefined); }
   }
   return <div>
-    <PageHeader eyebrow="内容资源 · 微课" title={item.name} sub={relatedName ? `关联知识点 · ${relatedName}` : '微课建议时长 5–15 分钟'} actions={teacher ? <><Link className="btn" to={`/c/${cid}/content/media`}>返回富媒体</Link><button className="btn btn-primary" onClick={() => setUploadOpen(true)}>上传微课</button></> : returnGraph} />
+    <PageHeader eyebrow="内容资源 · 微课" title={item.name} sub={relatedName ? `关联知识点 · ${relatedName}` : '微课建议时长 5–15 分钟'} actions={<>{back}{teacher && <button className="btn btn-primary" onClick={() => setUploadOpen(true)}>上传微课</button>}</>} />
     <MediaPlayer asset={item} title={item.name} />
     <Modal open={uploadOpen} title="上传微课" onClose={() => setUploadOpen(false)}>
       <FileDropzone accept=".mp4,.webm" maxSize={VIDEO_LIMIT} onFile={upload} label="拖入微课视频或点击选择" hint="支持 MP4 或 WebM，单个文件不超过 500MB" progress={uploadProgress} error={uploadError} />

@@ -52,7 +52,7 @@ export const api = {
     taskpointFromNode: (cid: string, gid: string, nodeId: string) => post<TaskPoint>(`${c(cid)}/graphs/${gid}/taskpoints`, { nodeId })
   },
   competency: {
-    tree: (cid: string) => get<any>(`${c(cid)}/competency/tree`),
+    tree: (cid: string, projectId?: string) => get<any>(`${c(cid)}/competency/tree`, { projectId }),
     project: (cid: string, pid: string) => get<any>(`${c(cid)}/projects/${pid}`),
     updateProject: (cid: string, pid: string, body: any) => put<any>(`${c(cid)}/projects/${pid}`, body),
     updateTask: (cid: string, tid: string, body: any) => put<any>(`${c(cid)}/tasks/${tid}`, body),

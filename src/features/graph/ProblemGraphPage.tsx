@@ -140,7 +140,7 @@ function ProblemExploration({ cid, gid, problem, chapters, points }: { cid: stri
         </div>
       </Card>
       <Card title="相关知识点" meta={`${related.length} 个知识点`}>
-        {related.length ? <div className="row">{related.map((point) => <Link className="tag blue" key={point.id} to={microcoursePath(point)}>{point.name}</Link>)}</div> : <p className="caption">当前范围暂无关联知识点。</p>}
+        {related.length ? <div className="row">{related.map((point) => <Link className="tag blue" key={point.id} to={microcoursePath(point, gid, true)}>{point.name}</Link>)}</div> : <p className="caption">当前范围暂无关联知识点。</p>}
       </Card>
       {exploring && <Card title="提交与对照"><div className="stack">
         {error && <div className="notice danger" role="alert">{error}</div>}

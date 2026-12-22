@@ -48,16 +48,22 @@ function drawCard(context: CanvasRenderingContext2D, course: string, title: stri
   }
 }
 
-export async function renderPortalMaterials(course: string, plan: PortalPlan) {
-  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, canEncodeVideo } = await import('mediabunny');
+export async function renderPortalMaterials(course: string, plan: PortalPlan, selection: { cover: boolean; promo: boolean }): Promise<{ cover?: Blob; promo?: Blob }> {
+  const materials: { cover?: Blob; promo?: Blob } = {};
+  if (!selection.cover && !selection.promo) return materials;
+
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('当前浏览器无法生成课程封面。');
-  drawCard(context, course, plan.cover.headline, plan.cover.tagline, 0, 0);
-  const cover = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('课程封面生成失败。')), 'image/png'));
+  if (!context) throw new Error('当前浏览器无法绘制课程素材。');
+  if (selection.cover) {
+    drawCard(context, course, plan.cover.headline, plan.cover.tagline, 0, 0);
+    materials.cover = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('课程封面生成失败。')), 'image/png'));
+  }
+  if (!selection.promo) return materials;
 
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, canEncodeVideo } = await import('mediabunny');
   const encoding = { width, height, bitrate: 450_000, frameRate: 3 };
   const codec = await canEncodeVideo('avc', encoding) ? 'avc' : await canEncodeVideo('vp8', encoding) ? 'vp8' : null;
   if (!codec) throw new Error('当前浏览器不支持片花编码，请使用新版 Chrome 或 Edge。');
@@ -81,5 +87,6 @@ export async function renderPortalMaterials(course: string, plan: PortalPlan) {
     throw error;
   }
   if (!target.buffer?.byteLength) throw new Error('课程片花生成失败。');
-  return { cover, promo: new Blob([target.buffer], { type: codec === 'avc' ? 'video/mp4' : 'video/webm' }) };
+  materials.promo = new Blob([target.buffer], { type: codec === 'avc' ? 'video/mp4' : 'video/webm' });
+  return materials;
 }

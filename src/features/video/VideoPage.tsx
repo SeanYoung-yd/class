@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type PointerEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
@@ -18,18 +18,36 @@ export function VideoPage() {
   const { push } = useToast();
   const [start, setStart] = useState(0); const [endSec, setEndSec] = useState(0); const [time, setTime] = useState(0);
   const [endInput, setEndInput] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ start: number; end: number }>();
+  const [sliderPointer, setSliderPointer] = useState<number | null>(null);
   const [replaceOpen, setReplaceOpen] = useState(false); const [newName, setNewName] = useState(''); const [progress, setProgress] = useState<number | undefined>(undefined); const [uploadError, setUploadError] = useState('');
   const [invariants, setInvariants] = useState<any>(null);
+  const asset = q.data?.asset;
+  const duration = asset?.durationSec ?? 0;
   useEffect(() => {
-    if (q.data?.asset) {
-      setStart(q.data.asset.startSec);
-      setEndSec(q.data.asset.endSec);
+    if (asset) {
+      const { startSec, endSec } = asset;
+      setStart(startSec);
+      setEndSec(endSec);
       setEndInput(null);
+      setPreview({ start: startSec, end: endSec });
     }
-  }, [q.data]);
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  const d = q.data; const asset = d.asset; const duration = asset.durationSec;
+  }, [asset]);
+  useEffect(() => {
+    if (sliderPointer === null) return;
+    function release(event: globalThis.PointerEvent) {
+      if (event.pointerId === sliderPointer) setSliderPointer(null);
+    }
+    function cancel() { setSliderPointer(null); }
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [sliderPointer]);
   const formatSeconds = (seconds: number) => Number(seconds.toFixed(2));
   const displayDuration = formatEndSeconds(duration);
   const typedEnd = endInput === '' ? NaN : Number(endInput ?? endSec);
@@ -41,6 +59,22 @@ export function VideoPage() {
     end > duration ? `终点不能超过 ${displayDuration} 秒` :
     start < 0 ? '起点不能小于 0' : '';
   const sliderEnd = localError ? endSec : end;
+
+  useEffect(() => {
+    if (sliderPointer !== null || localError) return;
+    const timer = window.setTimeout(() => {
+      setPreview((current) => current?.start === start && current.end === end ? current : { start, end });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [start, end, localError, sliderPointer]);
+
+  if (q.isLoading) return <Loading />;
+  if (q.isError || !q.data || !asset) return <StateView kind="error" />;
+  const d = q.data;
+
+  function beginSliderDrag(event: PointerEvent<HTMLInputElement>) {
+    if (event.isPrimary && event.button === 0) setSliderPointer(event.pointerId);
+  }
 
   function setEnd(value: number) {
     setEndSec(value);
@@ -63,7 +97,7 @@ export function VideoPage() {
     {invariants && <div className="notice success" style={{ marginBottom: 12 }}>上传成功：历史学习记录 {invariants.learningRecordCount} 条、成绩 {invariants.scoreCount} 条均未改变。</div>}
     <div className="grid course-content-split">
       <div className="stack">
-        <MediaPlayer asset={asset} title={asset.name} startSec={localError ? asset.startSec : start} endSec={localError ? asset.endSec : end} onTime={setTime} onMeta={() => {}} />
+        <MediaPlayer asset={asset} title={asset.name} startSec={preview?.start} endSec={preview?.end} onTime={setTime} />
         <Card title="片段设置" meta="0 ≤ 起点 < 终点 ≤ 视频时长；最短 5 秒；保存后任务点有效时长按片段">
           <div className="grid grid-2">
             <Field label="起点（秒）"><input className="input" type="number" min={0} max={duration} value={start} onChange={(e) => setStart(Number(e.target.value))} /></Field>
@@ -81,8 +115,8 @@ export function VideoPage() {
             </Field>
           </div>
           <div className="grid grid-2" style={{ marginTop: 12 }}>
-            <Field label={`拖动起点 · ${fmt(start)}`}><input className="range" type="range" min={0} max={Math.max(0, duration - 5)} step={1} value={start} onChange={(e) => setStart(Number(e.target.value))} /></Field>
-            <Field label={`拖动终点 · ${fmt(sliderEnd)}`}><input className="range" type="range" min={Math.min(duration, 5)} max={duration} step="any" value={sliderEnd} onChange={(e) => setEnd(Number(e.target.value))} /></Field>
+            <Field label={`拖动起点 · ${fmt(start)}`}><input className="range" type="range" min={0} max={Math.max(0, duration - 5)} step={1} value={start} onPointerDown={beginSliderDrag} onChange={(e) => setStart(Number(e.target.value))} /></Field>
+            <Field label={`拖动终点 · ${fmt(sliderEnd)}`}><input className="range" type="range" min={Math.min(duration, 5)} max={duration} step="any" value={sliderEnd} onPointerDown={beginSliderDrag} onChange={(e) => setEnd(Number(e.target.value))} /></Field>
           </div>
           <div className="caption">播放位置 {fmt(time)}</div>
           <div className="row" style={{ marginTop: 10, justifyContent: 'space-between' }}>

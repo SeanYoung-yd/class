@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_POINT_TYPE_ORDER } from '@/data/labels';
 import type { AttendanceRecord, SessionUser } from '@/types/domain';
-import { getAudit, getDb, reloadDb, resetAll } from '@/mock/db';
+import { getAudit, getDb, patchItem, reloadDb, resetAll } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 
 const cid = 'COURSE-CSI-001';
@@ -24,6 +24,26 @@ beforeEach(() => { resetAll(); });
 afterEach(() => { resetAll(); });
 
 describe('按课程与角色贯通', () => {
+  it('图谱按项目统计，教师和学生的三层链接与详情权限一致', async () => {
+    const tree = (await courseCall('GET', '/competency/tree?projectId=PROJ-01')).data;
+    const project = tree.groups[0].jobs[0].projects[0];
+    expect(tree.counts).toMatchObject({ projects: 1, tasks: project.tasks.length, taskPoints: project.tasks.flatMap((task: any) => task.taskPoints).length });
+    expect((await courseCall('GET', `/competency/tree?projectId=${encodeURIComponent(project.projectKey)}`)).data).toEqual(tree);
+    expect((await courseCall('GET', '/competency/tree?projectId=missing')).data).toMatchObject({ groups: [], counts: { projects: 0, tasks: 0, taskPoints: 0 } });
+    const taskId = project.tasks[0].id;
+    const pointId = project.tasks[0].taskPoints[0].id;
+    const studentTask = (await courseCall('GET', `/tasks/${taskId}`, undefined, a)).data;
+    expect(studentTask).toMatchObject({ id: taskId, mode: 'learn' });
+    expect(studentTask.taskGroups.some((group: any) => group.taskPointIds.includes(pointId))).toBe(true);
+    expect((await courseCall('GET', `/taskpoints/${pointId}`, undefined, a)).data).toMatchObject({ id: pointId, mode: 'learn' });
+    for (const { id } of project.tasks) patchItem('tasks', id, { publishedAt: null });
+    expect((await courseCall('GET', '/competency/tree?projectId=PROJ-01', undefined, a)).data.groups).toEqual([]);
+    expect(await courseCall('GET', '/projects/PROJ-01', undefined, a)).toMatchObject({ error: { status: 404 } });
+    expect(await courseCall('GET', `/tasks/${taskId}`, undefined, a)).toMatchObject({ error: { status: 404 } });
+    expect(await courseCall('GET', `/taskpoints/${pointId}`, undefined, a)).toMatchObject({ error: { status: 404 } });
+    expect((await courseCall('GET', '/projects/PROJ-01')).data).toMatchObject({ mode: 'edit' });
+  });
+
   it('学生菜单仅显示学习入口，考勤管理写入返回 403', async () => {
     const navigation = (await courseCall('GET', '/nav', undefined, a)).data;
     expect(navigation.workspaces.map((workspace: { key: string }) => workspace.key)).toEqual(['student']);

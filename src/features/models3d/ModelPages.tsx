@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { parentPage } from '@/app/navigation';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, Field, cx, FileDropzone, ConfirmDialog } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
@@ -72,17 +73,32 @@ export function ModelsPage() {
   const cid = useCid();
   const role = useSession((s) => s.user?.role);
   const isTeacher = role === 'teacher' || role === 'maintenance';
-  const [scope, setScope] = useState<'public' | 'course'>('public');
+  const [params, setParams] = useSearchParams();
+  const scope = params.get('scope') === 'course' ? 'course' : 'public';
+  const category = params.get('category') ?? '';
+  const qtext = params.get('q') ?? '';
+  const requestedPage = Number(params.get('page'));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const [generate, setGenerate] = useState<'text' | 'image' | null>(null);
-  const [category, setCategory] = useState('');
-  const [qtext, setQtext] = useState('');
-  const [page, setPage] = useState(1);
   const q = useQuery({
     queryKey: ['models', cid, scope, category, qtext, page],
     queryFn: () =>
       api.models.list(cid, { scope, category: category || undefined, q: qtext || undefined, page, pageSize: PAGE_SIZE }),
   });
   const total = q.data?.total ?? 0;
+  const detailParams = new URLSearchParams(params);
+  if (scope === 'public') detailParams.set('public', '1');
+  function filter(key: 'category' | 'q', value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    next.delete('page');
+    setParams(next, { replace: true });
+  }
+  function selectPage(nextPage: number) {
+    const next = new URLSearchParams(params);
+    if (nextPage > 1) next.set('page', String(nextPage)); else next.delete('page');
+    setParams(next);
+  }
   return (
     <div>
       <PageHeader title="3D 模型库" actions={isTeacher && <>
@@ -92,7 +108,7 @@ export function ModelsPage() {
       <div className="btn-row" style={{ marginBottom: 12 }} aria-label="模型范围">
         {([['public', '公共模型'], ['course', '课程模型']] as const).map(([value, label]) =>
           <button key={value} className={cx('btn', scope === value && 'btn-primary')} aria-pressed={scope === value}
-            onClick={() => { setScope(value); setCategory(''); setQtext(''); setPage(1); }}>{label}</button>
+            onClick={() => setParams(value === 'course' ? { scope: value } : {})}>{label}</button>
         )}
       </div>
       <div className="filter-bar">
@@ -100,10 +116,7 @@ export function ModelsPage() {
           <select
             className="select"
             value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => filter('category', e.target.value)}
           >
             <option value="">全部分类</option>
             {CATEGORIES.map((c) => (
@@ -115,20 +128,13 @@ export function ModelsPage() {
           <input
             className="input"
             value={qtext}
-            onChange={(e) => {
-              setQtext(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => filter('q', e.target.value)}
             placeholder="模型名称"
           />
         </Field>
         <button
           className="btn"
-          onClick={() => {
-            setCategory('');
-            setQtext('');
-            setPage(1);
-          }}
+          onClick={() => setParams(scope === 'course' ? { scope } : {})}
         >
           清除筛选
         </button>
@@ -147,7 +153,7 @@ export function ModelsPage() {
               {q.data?.items?.map((m) => (
                 <Link
                   key={m.id}
-                  to={`/c/${cid}/content/models/${m.id}${scope === 'public' ? '?public=1' : ''}`}
+                  to={`/c/${cid}/content/models/${m.id}${detailParams.size ? `?${detailParams}` : ''}`}
                   className="card card-pad"
                   style={{ boxShadow: 'none' }}
                 >
@@ -165,13 +171,13 @@ export function ModelsPage() {
             <div className="pagination" style={{ marginTop: 10 }}>
               <span>第 {page} 页</span>
               <span className="spacer" />
-              <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              <button className="btn btn-sm" disabled={page <= 1} onClick={() => selectPage(page - 1)}>
                 上一页
               </button>
               <button
                 className="btn btn-sm"
                 disabled={page >= Math.ceil(total / PAGE_SIZE)}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => selectPage(page + 1)}
               >
                 下一页
               </button>
@@ -186,13 +192,14 @@ export function ModelsPage() {
 
 export function ModelDetailPage() {
   const cid = useCid();
+  const { pathname, search } = useLocation();
   const { mid = 'MODEL-001' } = useParams();
   const [params] = useSearchParams();
   const publicModel = params.get('public') === '1';
   const q = useQuery({ queryKey: ['model', cid, mid, publicModel], queryFn: () => api.models.get(cid, mid, publicModel) });
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
-  return <ModelDetail key={`${cid}/${mid}/${publicModel}`} cid={cid} model={q.data} publicModel={publicModel} />;
+  return <ModelDetail key={`${cid}/${mid}/${publicModel}`} cid={cid} model={q.data} publicModel={publicModel} backPath={parentPage(pathname, false, search) ?? undefined} />;
 }
 
 export function EmbeddedModels({ cid, embeds, onOpen }: {
@@ -218,13 +225,14 @@ export function EmbeddedModels({ cid, embeds, onOpen }: {
   </Card>;
 }
 
-function ModelDetail({ cid, model, publicModel = false, embedded = false, autoplay = false, onInteract }: {
+function ModelDetail({ cid, model, publicModel = false, embedded = false, autoplay = false, onInteract, backPath }: {
   cid: string;
   model: Model3D;
   publicModel?: boolean;
   embedded?: boolean;
   autoplay?: boolean;
   onInteract?: () => void;
+  backPath?: string;
 }) {
   const role = useSession((s) => s.user?.role);
   const isTeacher = role === 'teacher' || role === 'maintenance';
@@ -463,7 +471,7 @@ function ModelDetail({ cid, model, publicModel = false, embedded = false, autopl
         sub={`${model.category} · ${hotspots.length} 个热点${isTeachingModel(model.id) ? ' · 教学模拟' : ''}`}
         actions={
           <>
-            <Link className="btn" to={`/c/${cid}/content/models`}>
+            <Link className="btn" to={backPath ?? `/c/${cid}/content/models`}>
               返回模型库
             </Link>
             {(model.spec || sourceBlob) && <button className="btn" disabled={busy} onClick={downloadModel}>

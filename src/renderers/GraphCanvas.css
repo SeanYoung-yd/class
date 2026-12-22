@@ -17,7 +17,7 @@
 
 .canvas-scale { padding-inline: 5px; font-variant-numeric: tabular-nums; }
 .canvas-guidance { margin-left: auto; }
-.graph-canvas-viewport { overflow: auto; overscroll-behavior: contain; }
+.graph-canvas-viewport { overflow: auto; overscroll-behavior-x: contain; }
 .graph-canvas-viewport svg { display: block; width: 100%; }
 .graph-canvas-viewport .graph-canvas-guide { min-width: 840px; max-width: none; }
 .graph-node { cursor: pointer; }
