@@ -2,24 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createSupplementalModel } from './TeachingModels';
+import type { ModelSpec, TeachingHotspot } from '@/domain/model3d';
+import { buildModelGeometry, hotspotCoordinates, normalizeModel } from './ModelGeometry';
+import { inspectScene, type ModelInspection } from './ModelInspection';
 
-export interface TeachingHotspot {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  z: number;
-  intro: string;
-  media: string;
-  imageUrl?: string;
-  videoUrl?: string;
-  audioUrl?: string;
-  imageKey?: string;
-  videoKey?: string;
-  audioKey?: string;
-  linkUrl?: string;
-  dwellSec?: number;
-}
+export type { TeachingHotspot } from '@/domain/model3d';
 export interface ModelAnimation {
   name: string;
   title: string;
@@ -45,7 +32,7 @@ export async function readModelFile(blob: Blob) {
   }
 }
 interface ModelSceneProps {
-  model: { id: string; name: string; category: string; hotspots: TeachingHotspot[] };
+  model: { id: string; name: string; category: string; hotspots: TeachingHotspot[]; templateId?: string; spec?: ModelSpec };
   selectedId?: string;
   focusRevision?: number;
   onSelect?: (h: TeachingHotspot) => void;
@@ -55,10 +42,11 @@ interface ModelSceneProps {
   placing?: boolean;
   onPlace?: (point: { x: number; y: number; z: number }) => void;
   onAnimations?: (animations: ModelAnimation[]) => void;
+  onInspection?: (inspection?: ModelInspection) => void;
   animation?: { name: string; repeat: boolean; playing: boolean; revision: number };
 }
 
-function dispose(root: THREE.Object3D) {
+export function disposeModel(root: THREE.Object3D) {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     mesh.geometry?.dispose();
@@ -222,7 +210,9 @@ export function ModelScene(props: ModelSceneProps) {
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
     const root = new THREE.Group();
     scene.add(root);
-    let content = createTeachingModel(model.category, model.id);
+    let content = sourceBlob ? new THREE.Group() : model.spec
+      ? normalizeModel(buildModelGeometry(model.spec))
+      : createTeachingModel(model.category, model.templateId?.startsWith('MODEL-') ? model.templateId : model.id);
     root.add(content);
     const ground = new THREE.Mesh(
       new THREE.CircleGeometry(6, 64),
@@ -259,7 +249,7 @@ export function ModelScene(props: ModelSceneProps) {
       while (markers.children.length) {
         const child = markers.children[0];
         markers.remove(child);
-        dispose(child);
+        disposeModel(child);
       }
       propsRef.current.model.hotspots.forEach((h) => {
         const dot = new THREE.Mesh(
@@ -307,21 +297,16 @@ export function ModelScene(props: ModelSceneProps) {
         .then((buffer) => new GLTFLoader().parseAsync(buffer, ''))
         .then((gltf) => {
           if (!alive) {
-            dispose(gltf.scene);
+            disposeModel(gltf.scene);
             return;
           }
           root.remove(content);
-          dispose(content);
-          content = gltf.scene;
-          const bounds = new THREE.Box3().setFromObject(content);
-          const size = bounds.getSize(new THREE.Vector3());
-          const scale = 3 / Math.max(size.x, size.y, size.z, 0.01);
-          content.scale.setScalar(scale);
-          const center = bounds.getCenter(new THREE.Vector3());
-          content.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+          disposeModel(content);
+          content = normalizeModel(gltf.scene);
           root.add(content);
           clips = gltf.animations;
-          mixer = new THREE.AnimationMixer(content);
+          mixer = new THREE.AnimationMixer(gltf.scene);
+          propsRef.current.onInspection?.(inspectScene(renderer, content));
           propsRef.current.onAnimations?.(
             clips.map((clip, index) => ({
               name: clip.name || `动作 ${index + 1}`,
@@ -335,7 +320,10 @@ export function ModelScene(props: ModelSceneProps) {
         .catch(() => {
           if (alive) setError('模型无法读取，请上传包含纹理的 GLB 文件或内嵌资源的 GLTF 文件。');
         });
-    } else propsRef.current.onAnimations?.([]);
+    } else {
+      if (propsRef.current.onInspection) propsRef.current.onInspection(inspectScene(renderer, content));
+      propsRef.current.onAnimations?.([]);
+    }
     updateHotspots();
     setBackground(propsRef.current.background ?? '深海蓝');
     function resize() {
@@ -417,8 +405,7 @@ export function ModelScene(props: ModelSceneProps) {
         const ray = new THREE.Raycaster();
         ray.setFromCamera(pointer, camera);
         const hit = ray.intersectObject(content, true)[0];
-        if (hit)
-          propsRef.current.onPlace?.({ x: hit.point.x / 2.2, y: (hit.point.y - 1.3) / 1.6, z: hit.point.z / 2.2 });
+        if (hit) propsRef.current.onPlace?.(hotspotCoordinates(hit.point));
       }
     }
     function wheel(e: WheelEvent) {
@@ -471,14 +458,15 @@ export function ModelScene(props: ModelSceneProps) {
       observer.disconnect();
       host.removeEventListener('keydown', key);
       mixer?.stopAllAction();
-      dispose(scene);
+      propsRef.current.onInspection?.(undefined);
+      disposeModel(scene);
       renderer.dispose();
       canvas.removeEventListener('webglcontextlost', contextLost);
       canvas.removeEventListener('webglcontextrestored', contextRestored);
       canvas.remove();
       controller.current = null;
     };
-  }, [model.id, sourceBlob, height]);
+  }, [model.id, model.spec, sourceBlob, height]);
   useEffect(() => {
     controller.current?.updateHotspots();
   }, [model.hotspots]);
@@ -512,7 +500,7 @@ export function ModelScene(props: ModelSceneProps) {
             {error}
           </div>
         )}
-        {dots.map((dot, index) => (
+        {!props.placing && dots.map((dot, index) => (
           <button
             key={dot.id}
             className={`hs-dot ${selectedId === dot.id ? 'active' : ''}`}

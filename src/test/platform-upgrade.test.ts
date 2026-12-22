@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_POINT_TYPE_ORDER } from '@/data/labels';
-import type { SessionUser } from '@/types/domain';
-import { getDb, resetAll } from '@/mock/db';
+import type { AttendanceRecord, SessionUser } from '@/types/domain';
+import { getAudit, getDb, reloadDb, resetAll } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 
 const cid = 'COURSE-CSI-001';
@@ -28,7 +28,7 @@ describe('按课程与角色贯通', () => {
     const navigation = (await courseCall('GET', '/nav', undefined, a)).data;
     expect(navigation.workspaces.map((workspace: { key: string }) => workspace.key)).toEqual(['student']);
     expect(navigation.workspaces[0].modules.map((module: { key: string }) => module.key)).toEqual([
-      'student-tasks', 'student-grades', 'student-practice', 'student-exams', 'peer', 'recommendations'
+      'student-tasks', 'student-grades', 'student-practice', 'student-exams', 'peer', 'literature', 'recommendations'
     ]);
     const count = getDb().attendance.length;
     for (const [method, route] of [
@@ -40,19 +40,128 @@ describe('按课程与角色贯通', () => {
       expect((await courseCall(method, route, { studentId: a.studentId }, a)).error.status).toBe(403);
     }
     expect(getDb().attendance).toHaveLength(count);
+    expect((await courseCall('POST', '/attendance/enter')).error.status).toBe(422);
+    expect((await courseCall('POST', '/attendance/capture', { scene: '视频开始' })).error.status).toBe(422);
+    expect(getDb().attendance).toHaveLength(count);
     const registered = (await courseCall('POST', '/attendance/enter', { studentId: a.studentId })).data;
     expect(registered.record.studentId).toBe(a.studentId);
+  });
+
+  it('教师可查看合成抓拍样例，学生记录与真实抓拍不受影响', async () => {
+    const path = '/attendance/records';
+    const teacherRows: AttendanceRecord[] = (await courseCall('GET', path)).data.items;
+    const examples = teacherRows.filter((row) => row.comparisonExample);
+    expect(examples).toHaveLength(9);
+    expect(new Set(examples.map((row) => row.studentId))).toEqual(new Set(['STU-01', 'STU-02', 'STU-03']));
+    expect(teacherRows.some((row) => !row.image)).toBe(true);
+    expect(teacherRows.find((row) => row.id === 'ATT-003')).toMatchObject({
+      source: 'camera', result: 'failed', image: '/attendance-examples/att-003.jpg', comparisonExample: { confidence: 0.36 }
+    });
+    const firstPage = (await courseCall('GET', `${path}?withImage=true&pageSize=1`)).data;
+    expect(firstPage).toMatchObject({ total: examples.length, items: examples.slice(0, 1) });
+    const studentRows = (await courseCall('GET', `${path}?withImage=true`, undefined, a)).data;
+    expect(studentRows).toMatchObject({ total: 0, items: [] });
+    expect((await courseCall('GET', `${path}/ATT-003/image`)).data.image).toBe('/attendance-examples/att-003.jpg');
+    expect((await courseCall('GET', `${path}/ATT-003/image`, undefined, a)).data.image).toBe('');
+    expect((await courseCall('GET', `${path}/ATT-003/image`, undefined, b)).error.status).toBe(404);
+    expect((await courseCall('GET', `${path}/ATT-EX-031/image`)).data.image).toBe('/attendance-examples/att-ex-031.jpg');
+    expect((await courseCall('GET', `${path}/ATT-EX-031/image`, undefined, a)).error.status).toBe(404);
+    const capture = 'data:image/jpeg;base64,AA==';
+    await courseCall('PUT', `${path}/ATT-003/image`, { image: capture, source: 'camera' });
+    expect((await courseCall('GET', `${path}/ATT-003/image`)).data.image).toBe(capture);
+    const ownCaptures = (await courseCall('GET', `${path}?withImage=true`, undefined, a)).data;
+    expect(ownCaptures).toMatchObject({ total: 1, items: [{ id: 'ATT-003', image: capture, result: 'unverified' }] });
+  });
+
+  it('入课抓拍以学生会话绑定本人，按当前日期保存且重试只写一条', async () => {
+    const url = `/courses/${cid}/attendance/entry-capture`;
+    const captureId = '12345678-1234-1234-1234-123456789abc';
+    const image = 'data:image/jpeg;base64,AA==';
+    const now = new Date('2026-12-19T16:30:00Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      const count = getDb().attendance.length;
+      expect((await courseCall('POST', '/attendance/entry-capture', { image })).error.status).toBe(403);
+      expect((await mockRequest('POST', url, { image: '' }, {}, a, captureId) as any).error.status).toBe(422);
+      const first = (await mockRequest('POST', url, { image }, {}, a, captureId) as any).data.record;
+      const retried = (await mockRequest('POST', url, { image }, {}, a, captureId) as any).data.record;
+      expect(first).toMatchObject({ studentId: a.studentId, image, source: 'camera', result: 'unverified', at: now.toISOString() });
+      expect(retried.id).toBe(first.id);
+      expect(getDb().attendance).toHaveLength(count + 1);
+      const { data } = await mockRequest('GET', `/courses/${cid}/attendance/records`, undefined, { date: '2026-12-20' }, teacher) as any;
+      expect(data.items.map((row: any) => row.id)).toEqual([first.id]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('教师可复核带照片的真实抓拍，结论持久保存且重复提交不重复登记', async () => {
+    const captureUrl = `/courses/${cid}/attendance/entry-capture`;
+    const image = 'data:image/jpeg;base64,AA==';
+    const first = (await mockRequest('POST', captureUrl, { image }, {}, a, '12345678-1234-1234-1234-123456789abc') as any).data.record;
+    const second = (await mockRequest('POST', captureUrl, { image }, {}, b, '12345678-1234-1234-1234-123456789abc') as any).data.record;
+    const recordPath = '/attendance/records';
+    const reviewPath = `${recordPath}/${first.id}/review`;
+
+    expect((await courseCall('PUT', reviewPath, { result: 'matched' }, a)).error.status).toBe(403);
+    expect((await call('PUT', `/courses/${otherCourse}${reviewPath}`, { result: 'matched' })).error.status).toBe(404);
+    expect((await courseCall('PUT', reviewPath, { result: 'unverified' })).error.status).toBe(422);
+    expect((await courseCall('PUT', `${recordPath}/ATT-003/review`, { result: 'failed' })).error.status).toBe(422);
+    expect((await courseCall('PUT', `${recordPath}/ATT-EX-031/review`, { result: 'matched' })).error.status).toBe(404);
+    const manual = (await courseCall('POST', '/attendance/enter', { studentId: a.studentId })).data.record;
+    expect((await courseCall('PUT', `${recordPath}/${manual.id}/review`, { result: 'matched' })).error.status).toBe(422);
+
+    const confirmed = (await courseCall('PUT', reviewPath, { result: 'matched' })).data.record;
+    expect(confirmed).toMatchObject({ ...first, result: 'matched', note: '学生确认并保存入课抓拍' });
+    expect((await courseCall('PUT', `${recordPath}/${second.id}/review`, { result: 'failed' })).data.record.result).toBe('failed');
+    reloadDb();
+    const records: AttendanceRecord[] = (await courseCall('GET', `${recordPath}?withImage=true`)).data.items;
+    expect(records.find((record) => record.id === first.id)).toEqual(confirmed);
+    expect(records.find((record) => record.id === second.id)?.result).toBe('failed');
+
+    const auditCount = getAudit().length;
+    expect((await courseCall('PUT', reviewPath, { result: 'matched' })).data.record).toEqual(confirmed);
+    expect((await courseCall('PUT', reviewPath, { result: 'failed' })).error.status).toBe(409);
+    expect(getAudit()).toHaveLength(auditCount);
   });
 
   it('学生视频考勤绑定本人、视频任务及事件', async () => {
     const path = '/taskpoints/TP-001/video-attendance';
     const saved = (await courseCall('POST', path, { event: 'start', studentId: b.studentId, scene: '进入课程' }, a)).data;
-    expect(saved.record).toMatchObject({ studentId: a.studentId, scene: '视频开始', trigger: '视频学习' });
+    expect(saved.record).toMatchObject({ studentId: a.studentId, taskPointId: 'TP-001', scene: '视频开始', trigger: '视频学习' });
     expect((await courseCall('POST', path, { event: '课程登记' }, a)).error.status).toBe(422);
     expect((await courseCall('POST', '/taskpoints/TP-999/video-attendance', { event: 'start' }, a)).error.status).toBe(404);
     expect((await courseCall('POST', path, { event: 'start' })).error.status).toBe(403);
     await courseCall('PUT', '/attendance/policy', { videoNodes: false });
     expect((await courseCall('POST', path, { event: 'start' }, a)).error.status).toBe(403);
+  });
+
+  it('按课程配置抓拍节点和失败处理，并保留未采集画面的记录', async () => {
+    const path = '/taskpoints/TP-001/video-attendance';
+    expect(await courseCall('PUT', '/attendance/policy', { randomRange: {} })).toMatchObject({ error: { status: 422 } });
+    await courseCall('PUT', '/attendance/policy', { playbackEvents: ['resume'], strategy: 'random', randomRange: [30, 30] });
+    reloadDb();
+    expect(await call('GET', `/courses/${otherCourse}/attendance/policy`)).toMatchObject({ data: { strategy: 'interval' } });
+    expect(await courseCall('POST', path, { event: 'start' }, a)).toMatchObject({ error: { status: 422 } });
+    expect(await courseCall('POST', path, { event: 'interval' }, a)).toMatchObject({ error: { status: 422 } });
+    expect(await courseCall('POST', path, { event: 'resume' }, a)).toMatchObject({ data: { blocked: false, record: { scene: '暂停再播', result: 'failed', image: '' } } });
+    await courseCall('PUT', '/attendance/policy', { failurePolicy: 'block' });
+    expect(await courseCall('POST', path, { event: 'random' }, a)).toMatchObject({ data: { blocked: true, record: { scene: '播放中随机', result: 'failed' } } });
+  });
+
+  it('教师登记和视频考勤使用实际发生时间', async () => {
+    const now = new Date('2026-12-19T16:30:00Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      const registered = await courseCall('POST', '/attendance/enter', { studentId: a.studentId });
+      const manual = await courseCall('POST', '/attendance/capture', { studentId: a.studentId, scene: '视频开始' });
+      const video = await courseCall('POST', '/taskpoints/TP-001/video-attendance', { event: 'start' }, a);
+      expect([registered, manual, video].map(({ data }) => data.record.at)).toEqual(Array(3).fill(now.toISOString()));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('不存在的学生档案和越权学生档案均返回 404', async () => {

@@ -1,5 +1,5 @@
 import type { DB, GateRule, TaskPoint, TierRule, Question, PairDiff, Paper, Warning } from '@/types/domain';
-import { generateAdaptivePapers } from '@/domain/papers';
+import { generateAdaptivePapers, isPaperRatePercent, MAX_PAPER_RATE_PERCENT, PAPER_RATE_INPUT_MESSAGE } from '@/domain/papers';
 import { completionPercent, computeCompletion } from './selectors/completion';
 
 export interface GateResult {
@@ -46,7 +46,7 @@ export function nearestRate(n: number, r: number) {
   return { nearestBelow: Math.floor(exact) / n, nearestAbove: Math.ceil(exact) / n };
 }
 export function findMinAchievable(bank: number, setCount: number) {
-  for (let p = 1; p <= 80; p += 1) {
+  for (let p = 1; p <= MAX_PAPER_RATE_PERCENT; p += 1) {
     for (let n = 1; n <= Math.min(bank, 200); n += 1) {
       if ((n * p) % 100 !== 0) continue;
       const k = (n * p) / 100;
@@ -68,10 +68,13 @@ export function generatePapers(db: DB, input: { questionCount?: number; setCount
   if (!courseId) return { ok: false, code: 'VALIDATION_FAILED', message: '课程不存在' };
   const setCount = input.setCount ?? 3;
   if (!Number.isInteger(setCount) || setCount < 1 || setCount > 10) return { ok: false, code: 'VALIDATION_FAILED', message: '套数必须为 1–10 的整数' };
-  const percent = Math.round(input.repeatRate * 100);
-  if (!Number.isInteger(percent) || percent < 1 || percent > 80) return { ok: false, code: 'PAPER_RATE_INVALID', message: '重复率请输入 1%–80% 的整数' };
+  const requestedPercent = input.repeatRate * 100;
+  const percent = Math.round(requestedPercent);
+  if (!isPaperRatePercent(percent) || requestedPercent < 0 || requestedPercent > MAX_PAPER_RATE_PERCENT || Math.abs(requestedPercent - percent) > 1e-9) {
+    return { ok: false, code: 'PAPER_RATE_INVALID', message: PAPER_RATE_INPUT_MESSAGE };
+  }
   const bank = db.questions.filter((q) => q.courseId === courseId && (!input.kpIds?.length || input.kpIds.includes(q.kpId)));
-  if (!bank.length) {
+  if (!bank.length && percent > 0) {
     const papers: Paper[] = Array.from({ length: setCount }, (_, s) => ({
       id: `${input.idPrefix ?? 'PAPER'}-${String.fromCharCode(65 + s)}-${input.seed ?? 20261209}`, courseId, name: `刑事侦查学综合卷 ${String.fromCharCode(65 + s)}`, setNo: s + 1,
       questionCount: 0, repeatRateRequested: percent / 100, repeatRateActual: 0, repeatRateBasis: 'cross_set', crossSetRepeatRate: 0, intraSetRepeatRate: 0,

@@ -1,4 +1,4 @@
-import type { DB } from '@/types/domain';
+import type { AnswerSheet, DB, ProctorEvent } from '@/types/domain';
 import { createSeed } from '@/data/seed';
 import { appendAudit, applyOverrides, buildDb, readStore, resetStore, writeStore, type DemoStore } from './persistence';
 import { broadcast } from './events';
@@ -11,7 +11,7 @@ export function getVersion() { return version; }
 export type CollectionKey = Exclude<keyof DB, 'meta' | 'notificationsRead'>;
 
 function store(): DemoStore { return readStore(); }
-function persist(store: DemoStore) { writeStore(store); }
+function persist(store: DemoStore, examWrite = false) { writeStore(store, examWrite); }
 
 export function reloadDb() {
   current = buildDb();
@@ -22,25 +22,48 @@ export function patchItem<K extends CollectionKey>(coll: K, id: string, patch: R
   const idx = arr.findIndex((x) => x.id === id || x.code === id);
   if (idx < 0) throw new Error(`NOT_FOUND:${String(coll)}/${id}`);
   const next = { ...arr[idx], ...patch };
-  arr[idx] = next;
   const s = store();
   s.overrides.entities[`${String(coll)}/${id}`] = next;
   if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: `${String(coll)}/${id}`, detail: audit.detail ?? '' });
-  persist(s);
+  persist(s, coll === 'exams' || coll === 'papers' || coll === 'answerSheets');
+  arr[idx] = next;
   version += 1;
   broadcast({ type: 'entity.updated', entity: String(coll), id });
   return next;
 }
 export function createItem<K extends CollectionKey, T extends { id: string }>(coll: K, item: T, audit?: { actor: string; action: string; detail?: string }) {
   const arr = current[coll] as unknown as any[];
-  arr.push(item);
   const s = store();
   s.overrides.created[String(coll)] = [...(s.overrides.created[String(coll)] ?? []), item];
   if (audit) appendAudit(s, { actor: audit.actor, action: audit.action, target: `${String(coll)}/${item.id}`, detail: audit.detail ?? '' });
-  persist(s);
+  persist(s, coll === 'exams' || coll === 'papers' || coll === 'answerSheets');
+  arr.push(item);
   version += 1;
   broadcast({ type: 'entity.created', entity: String(coll), id: item.id });
   return item;
+}
+export function createItems<K extends CollectionKey, T extends { id: string }>(coll: K, items: T[], audit: { actor: string; action: string; detail: string }) {
+  const collName = String(coll);
+  const s = store();
+  s.overrides.created[collName] = [...(s.overrides.created[collName] ?? []), ...items];
+  appendAudit(s, { ...audit, target: collName });
+  persist(s, coll === 'papers');
+  (current[coll] as unknown as T[]).push(...items);
+  version += 1;
+  broadcast({ type: 'collection.updated', entity: collName });
+}
+export function recordExamProgress(event: ProctorEvent, change: { examAttempts: NonNullable<DB['meta']['examAttempts']> } | { sheet: AnswerSheet }) {
+  const s = store();
+  const created = s.overrides.created;
+  if ('sheet' in change) created.answerSheets = [...(created.answerSheets ?? []), change.sheet];
+  else s.overrides.meta = { ...s.overrides.meta, ...change };
+  created.proctorEvents = [...(created.proctorEvents ?? []), event];
+  persist(s, true);
+  if ('sheet' in change) current.answerSheets.push(change.sheet);
+  else Object.assign(current.meta, change);
+  current.proctorEvents.push(event);
+  version += 1;
+  broadcast({ type: 'entity.created', entity: 'proctorEvents', id: event.id });
 }
 export function deleteItem<K extends CollectionKey>(coll: K, id: string, audit?: { actor: string; action: string; detail?: string }) {
   const arr = current[coll] as unknown as any[];
@@ -73,10 +96,10 @@ export function replaceCollection<K extends CollectionKey>(coll: K, items: { id:
   broadcast({ type: 'collection.updated', entity: String(coll) });
 }
 export function patchMeta(patch: Record<string, unknown>) {
-  Object.assign(current.meta, patch);
   const s = store();
   s.overrides.meta = { ...(s.overrides.meta ?? {}), ...patch };
-  persist(s);
+  persist(s, Object.prototype.hasOwnProperty.call(patch, 'examAttempts'));
+  Object.assign(current.meta, patch);
   version += 1;
   broadcast({ type: 'meta.updated' });
 }
@@ -96,7 +119,7 @@ const COURSE_COLLECTIONS = new Set<string>([
   'jobGroups', 'jobs', 'projects', 'tasks', 'taskPoints', 'taskGroups', 'gates', 'tiers',
   'resources', 'videoAssets', 'assetSpecs', 'documents', 'decks', 'pptxDecks', 'mediaDocs',
   'models', 'practiceAssets', 'questions', 'boards', 'enrollmentCampaigns',
-  'publicItems', 'chains', 'deliverables'
+  'publicItems', 'chains', 'deliverables', 'literatures'
 ]);
 const COURSE_META = new Set([
   'designWorkspace', 'taskPublishing', 'resourceMetadata', 'kbLibraries', 'kbSettings',

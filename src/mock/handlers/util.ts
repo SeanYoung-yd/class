@@ -24,6 +24,13 @@ export function requireTeacher(ctx: Ctx): SessionUser {
   if (s.role !== 'teacher' && s.role !== 'maintenance') throw new MockError(403, 'FORBIDDEN', '当前角色无此操作权限，需要教师角色');
   return s;
 }
+export function operationRequestId(ctx: Ctx) {
+  const id = ctx.idempotencyKey;
+  if (id !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new MockError(422, 'VALIDATION_FAILED', '操作编号无效，请重试');
+  }
+  return id?.toLowerCase();
+}
 export function requireRole(ctx: Ctx, roles: string[]): SessionUser {
   const s = requireSession(ctx);
   if (!roles.includes(s.role)) throw new MockError(403, 'FORBIDDEN', '当前角色无此操作权限');

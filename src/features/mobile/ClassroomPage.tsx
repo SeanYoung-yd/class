@@ -6,6 +6,7 @@ import { httpMode, request } from '@/api/client';
 import { useSession } from '@/app/session';
 import { Card, Field, Loading, PageHeader, StateView, StatusTag } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
+import { formatTeachingTime } from '@/domain/clock';
 import type { ClassroomActivity, ClassroomMessage, ClassroomResponse } from '@/types/domain';
 import { LiveClassroom } from './LiveClassroom';
 import '../media/courseContent.css';
@@ -65,7 +66,7 @@ export function ClassroomPage() {
       }}>课程直播</button>}
       <Link className="btn" to={`/m/c/${cid}/graph`}>移动学习</Link>
       <Link className="btn" to={`/c/${cid}/notifications`}>通知中心</Link>
-      <Link className="btn" to={teacher ? `/c/${cid}/assessment/exams/EXAM-001/monitor` : `/c/${cid}/student/exams`}>{teacher ? '发布考试' : '参加考试'}</Link>
+      <Link className="btn" to={teacher ? `/c/${cid}/assessment/exams` : `/c/${cid}/student/exams`}>{teacher ? '管理考试' : '参加考试'}</Link>
     </>} />
     {classroom.isLoading ? <Loading /> : !result ? <StateView kind="error" /> : <div className="grid classroom-layout">
       <section className="classroom-live" ref={liveSection} tabIndex={-1} aria-label="课程直播"><LiveClassroom cid={cid} teacher={teacher} /></section>
@@ -135,14 +136,25 @@ export function ClassroomPage() {
 
 export function ExamListPage() {
   const cid = useCid();
-  const q = useQuery({ queryKey: ['published-exam', cid], queryFn: () => api.assessment.exam(cid, 'EXAM-001') });
+  const user = useSession((state) => state.user);
+  const teacher = user?.role !== 'student';
+  const q = useQuery({
+    queryKey: ['student-exams', cid, user?.userId], queryFn: () => api.assessment.exams(cid),
+    refetchOnMount: 'always', refetchOnWindowFocus: true,
+    refetchInterval: (query) => query.state.data?.items.some((exam) => exam.status === '未开始' || exam.status === '进行中') ? 10000 : false
+  });
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" title="暂无已开放考试" description="请查看课程通知或联系任课教师。" />;
-  const exam = q.data;
+  if (!q.data) return <StateView kind="error" title="暂时无法加载考试" actions={<button className="btn" onClick={() => void q.refetch()}>重试</button>} />;
   return <>
-    <PageHeader title="我的考试" />
-    <Card title={exam.name} meta={`${exam.durationMin} 分钟`}>
-      <Link className="btn btn-primary" to={`/c/${cid}/student/exams/EXAM-001`}>{exam.submitted ? '查看答卷' : exam.started ? '继续作答' : '参加考试'}</Link>
-    </Card>
+    <PageHeader title={teacher ? '考试作答预览' : '我的考试'} actions={teacher ? <Link className="btn" to={`/c/${cid}/assessment/exams`}>管理考试</Link> : undefined} />
+    {q.data.items.length ? <div className="grid grid-2">{q.data.items.map((exam) => {
+      const status = exam.submitted ? '已提交' : exam.status;
+      const available = teacher || exam.submitted || exam.started || status === '进行中' || status === '已发布';
+      const label = teacher ? '预览试卷' : exam.submitted ? '查看答卷' : exam.started ? '继续作答' : '参加考试';
+      return <Card key={exam.id} title={exam.name} meta={`${formatTeachingTime(exam.startAt)} 至 ${formatTeachingTime(exam.endAt)} · 作答 ${exam.durationMin} 分钟`} actions={<StatusTag status={status} />}>
+        {available ? <Link className="btn btn-primary" to={`/c/${cid}/student/exams/${exam.id}`}>{label}</Link>
+          : <p className="caption">{status === '已结束' ? '本场考试已结束。' : '考试开放后可凭考试码入场。'}</p>}
+      </Card>;
+    })}</div> : <StateView title="暂无考试" description={teacher ? '可在考试管理页新建考试。' : '任课教师发布考试后，会在这里显示。'} />}
   </>;
 }

@@ -51,7 +51,7 @@ export type EntityKind = keyof typeof entityKinds;
 
 const entityTerms: Record<EntityKind, string[]> = {
   person: ['先期到达现场的民警', '见证人', '被访问人', '讯问人', '侦查员', '发现人', '被害人', '报案人', '犯罪嫌疑人'],
-  org: ['云南警官学院', '公安机关', '人民检察院', '人民法院'],
+  org: ['公安机关', '人民检察院', '人民法院'],
   place: ['昆明', '玉溪']
 };
 

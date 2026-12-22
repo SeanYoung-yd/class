@@ -1,3 +1,5 @@
+import type { ModelEmbed, ModelSpec, TeachingHotspot } from '@/domain/model3d';
+
 export type Role = 'teacher' | 'student' | 'course_admin' | 'maintenance';
 /** 17 类任务点；界面只显示中文，禁止直接渲染内部 key。 */
 export type TaskPointType =
@@ -40,6 +42,8 @@ export interface TaskPoint {
   resourceId: string | null; durationSec: number; effectiveDurationSec: number; elective: boolean;
   tierTag: string | null; status: string; generatedFromNodeId: string | null; sourceKpId: string | null;
   gateGroupIds: string[]; tierSetIds: string[]; orderNo: number; description: string;
+  learningEdited?: boolean;
+  modelEmbeds?: ModelEmbed[];
 }
 export interface TaskGroup { id: string; courseId: string; name: string; description: string; orderNo: number; taskPointIds: string[]; }
 export interface GateRule { id: string; courseId: string; fromGroupId: string; toGroupId: string; requiredCompletionRate: number; requiredAvgScore: number; enabled: boolean; }
@@ -65,7 +69,10 @@ export interface VideoAsset {
 }
 export interface AssetSpec { assetId: string; name: string; declared: { durationSec: number; width: number; height: number; fps: number; videoCodec: string; audioCodec: string; subtitleMaxCharsPerLine: number; isMicrocourse: boolean }; measured: null | Record<string, unknown>; verifyStatus: 'not_run' | 'passed' | 'failed'; specValid: boolean; specValidReason: string; evidencePath: string | null; }
 export interface DocumentChunk { id: string; documentId: string; title: string; content: string; pageStart: number; pageEnd: number; contentHash: string; orderNo: number; }
-export interface KbDocument { id: string; courseId: string; name: string; type: string; pageCount: number; status: string; importedAt: string; chunks: DocumentChunk[]; }
+export interface KbDocument {
+  id: string; courseId: string; name: string; type: string; pageCount: number; status: string; importedAt: string;
+  chunks: DocumentChunk[]; libraryId?: string; creator?: string; sourceLiteratureId?: string;
+}
 export interface QaPair { id: string; courseId: string; question: string; answer: string; citations: { chunkId: string; documentId: string; documentName: string; page: number }[]; aiGenerated: boolean; source: AiSource; reviewStatus: ReviewStatus; }
 export interface PublicItem { id: string; title: string; subject: string; major: string; sourceType: string; year: number; subscribed: boolean; unit: string; }
 export interface SlidePage { pageNo: number; title: string; body: string[]; imageHint: string; quizId?: string; }
@@ -77,6 +84,8 @@ export type AttendanceSource = 'camera' | 'upload' | 'manual';
 export interface AttendanceRecord {
   id: string; courseId: string; studentId: string; scene: string; trigger: string; policy: string;
   result: 'matched' | 'failed' | 'unverified'; source: AttendanceSource; at: string; image: string; note: string;
+  taskPointId?: string;
+  comparisonExample?: { confidence: number };
 }
 export interface PracticeScenario { id: string; courseId: string; topic: string; template: string; status: string; dialogTurns: DialogTurn[]; rubric: { dimension: string; score: number; comment: string }[]; total: number | null; layout: BoothItem[]; interactive: PracticeInteractive[]; interactiveResults?: Record<string, { correct: boolean; answer: string; at: string }>; }
 export interface PracticePair { left: string; right: string; }
@@ -90,11 +99,17 @@ export interface Question {
   referenceAnswer?: string; rubricPoints?: RubricPoint[];
 }
 export interface PaperItem { questionId: string; orderNo: number; }
+export type ExamPaperItem = PaperItem & { question: Question };
 export interface Paper { id: string; courseId: string; name: string; setNo: number; questionCount: number; repeatRateRequested: number; repeatRateActual: number; repeatRateBasis: RepeatRateBasis; crossSetRepeatRate: number; intraSetRepeatRate: number; sharedCount: number; items: PaperItem[]; seed: number; createdAt: string; }
 export interface PairDiff { pair: [string, string]; same: number; diff: number; uniqueToBase: number; uniqueToTarget: number; symmetricDiff: number; }
 export interface PaperDiffResult { paperId: string; diffDefinition: string; formula: string; same: number; diff: number; symmetricDiff: number; uniqueToBaseIds: string[]; uniqueToTargetIds: string[]; sharedIds: string[]; pairwise: PairDiff[]; }
-export interface Exam { id: string; courseId: string; name: string; paperId: string; startAt: string; endAt: string; ipAllowlist: string[]; accessCode: string; codeExpiresAt: string; seed: number; status: string; durationMin: number; }
-export interface ProctorEvent { id: string; examId: string; studentId: string; type: string; at: string; detail: string; source: string; }
+export interface Exam { id: string; courseId: string; name: string; paperId: string; startAt: string; endAt: string; ipAllowlist: string[]; accessCode: string; codeExpiresAt: string; seed: number; status: string; durationMin: number; clockStartedAt?: string; clockTeachingAt?: string; paperSnapshot?: ExamPaperItem[]; }
+export interface ProctorEvent { id: string; examId: string; studentId: string; type: string; at: string; detail: string; source: string; image?: string; reviewStatus?: 'pending' | 'confirmed' | 'flagged'; reviewedAt?: string; reviewedBy?: string; }
+export interface ExamListItem extends Omit<Exam, 'ipAllowlist' | 'accessCode' | 'paperSnapshot'> {
+  started?: boolean; submitted?: boolean; remainingSeconds?: number | null; switchCount?: number; teachingNow?: string;
+}
+export interface ExamRosterEntry { studentId: string; name: string; status: string; ip: string; switches: number; sheetId?: string | null }
+export type ExamSettings = Pick<Exam, 'name' | 'paperId' | 'startAt' | 'endAt' | 'durationMin' | 'ipAllowlist'> & { published: boolean };
 export interface Annotation { id: string; x: number; y: number; w: number; h: number; color: string; note: string; questionId?: string; }
 export interface AnswerSheet { id: string; courseId: string; examId: string; studentId: string; studentName: string; status: string; score: number | null; comment: string; annotations: Annotation[]; image: string; answers: { questionId: string; answer: string; score: number | null }[]; aiGrade?: AiGradeResult; }
 export interface AiGradePoint { point: string; max: number; score: number; reason: string; }
@@ -111,9 +126,49 @@ export interface AiGradeResult {
 }
 export interface PeerWeight { id: string; courseId: string; teacherWeight: number; studentWeight: number; participationWeight: number; }
 export interface PeerAssignment { id: string; courseId: string; studentId: string; reviewerCount: number; submittedCount: number; score: number; teacherScore: number; }
+export interface PeerReviewPlan {
+  courseId: string;
+  assignmentId: string;
+  reviewerIds: string[];
+}
+export interface PeerReview {
+  courseId: string;
+  assignmentId: string;
+  reviewer: string;
+  score: number;
+  comment: string;
+}
+export interface PeerReviewItem {
+  id: string;
+  title: string;
+  content: string;
+  score: number | null;
+  comment: string;
+}
+export interface PeerResult {
+  id: string;
+  courseId: string;
+  title: string;
+  studentId: string;
+  studentName: string;
+  teacherScore: number | null;
+  score: number | null;
+  submittedCount: number;
+  reviewerCount: number;
+  participation: number;
+  total: number | null;
+}
+export interface PeerConfiguration {
+  assignments: (Pick<Assignment, 'id' | 'title' | 'studentId' | 'studentName' | 'submittedAt'> & { reviewerIds: string[] })[];
+  students: Pick<Student, 'id' | 'name'>[];
+}
+export interface PeerAssignmentDetail {
+  title: string; content: string; teacherScore: number | null; taskPointId: string | null;
+  reviews: (Pick<PeerReview, 'reviewer' | 'score' | 'comment'> & { reviewerName: string })[];
+}
 export interface DedupHit { id: string; library: string; sentence: string; start: number; end: number; sourceType: string; sourceTitle: string; sourceSnippet: string; similarity: number; }
 export interface DedupReport { id: string; assignmentId: string; courseId: string; library: string; overallRate: number; segmentRates: { label: string; rate: number }[]; hits: DedupHit[]; createdAt: string; version: number; characterCount?: number; elapsedMs?: number; }
-export interface Assignment { id: string; courseId: string; studentId: string; studentName: string; title: string; content: string; submittedAt: string; }
+export interface Assignment { id: string; courseId: string; studentId: string; studentName: string; title: string; content: string; submittedAt: string; peerTeacherScore?: number; }
 export interface MetricOverview { avgScore: number; completionRate: number; distribution: { band: string; count: number }[]; weakPoints: { kpId: string; name: string; rate: number }[]; studentCount: number; warningCount: number; scope: string; timeRange: string; calculatedAt: string; empty?: boolean; }
 export interface Warning { id: string; courseId: string; studentId: string; studentName: string; score: number; weakPoint: string; status: string; notifiedAt: string | null; }
 export interface Notification { id: string; courseId: string; userId: string; title: string; body: string; at: string; read: boolean; warningId: string | null; }
@@ -135,6 +190,8 @@ export interface LiteratureFigure {
 export interface LiteraturePage { pageNo: number; title: string; paragraphs: string[]; figure?: LiteratureFigure; summary?: string; }
 export interface Literature {
   id: string; courseId: string; title: string; authors: string; language: 'zh' | 'en'; pageCount: number; category: string; status: string;
+  publishedToStudents?: boolean;
+  sourceUrl?: string;
   documentKind: 'handout' | 'paper'; pdfFileName: string;
   pages: LiteraturePage[]; defaultQuestions: string[];
   wordCloud: { term: string; type: 'person' | 'org' | 'place'; count: number; pages: number[]; context: string }[];
@@ -149,7 +206,19 @@ export interface ChainMessage { id: string; author: string; content: string; at:
 export interface StarChain { id: string; courseId: string; name: string; type: 'team' | 'personal'; owner: string; published: boolean; subscribers: number; description: string; resources: ChainResource[]; messages: ChainMessage[]; subscriberIds?: string[]; }
 export interface Deliverable { id: string; courseId: string; name: string; type: string; status: string; updatedAt: string; content?: string; }
 export interface Job { id: string; courseId: string; name: string; status: 'queued' | 'running' | 'succeeded' | 'failed'; progress: number; createdAt: string; message: string; }
-export interface Model3D { id: string; courseId: string; name: string; category: string; description: string; hotspots: { id: string; name: string; x: number; y: number; z: number; intro: string; media: string }[]; rich: boolean; aiGenerated?: boolean; templateId?: string; }
+export interface Model3D {
+  id: string;
+  courseId: string;
+  name: string;
+  category: string;
+  description: string;
+  hotspots: TeachingHotspot[];
+  rich: boolean;
+  aiGenerated?: boolean;
+  templateId?: string;
+  generationMode?: 'text' | 'image';
+  spec?: ModelSpec;
+}
 export interface PracticeAsset { id: string; courseId: string; name: string; category: string; spec: string; }
 export interface ExhibitionBoard { id: string; courseId: string; zone: string; pathOrder: number | null; title: string; brief: string; narration: string; status: string; imageHint: string; }
 export interface BenchmarkCourse { id: string; name: string; school: string; dimensions: { content: number; resource: number; teaching: number; technology: number }; source: string; note: string; }
@@ -213,6 +282,8 @@ export interface DB {
     warningThreshold: number;
     boardTarget: number; microcourseEnabled: boolean;
     lastSyncAt?: string | null; syncMode?: string; kbVersion?: number;
+    peerReviewPlans?: PeerReviewPlan[];
+    peerReviews?: PeerReview[];
     [key: string]: unknown;
   };
 }

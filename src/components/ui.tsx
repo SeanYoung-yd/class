@@ -77,6 +77,10 @@ export function StatusTag({ status, label }: { status: string; label?: string })
   const text = label ?? STATUS_TEXT[status] ?? status;
   return <span className={cx('tag', statusTone(status))}>{text}</span>;
 }
+export function TaskProgressTag({ status, locked }: { status?: string; locked?: boolean }) {
+  const state = locked && status !== 'completed' ? 'locked' : status ?? 'not_started';
+  return <StatusTag status={state} label={state === 'in_progress' ? '学习中' : undefined} />;
+}
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   const text = label ?? learningStatusLabel(status);
   return <span className={cx('badge-status', statusTone(status))} aria-label={`状态：${text}`}><span className="dot" aria-hidden="true" />{text}</span>;

@@ -201,6 +201,18 @@ describe('R-09 课程作用域数据隔离：组卷 / 门户 / 题库统计', ()
     expect((await call('GET', `/courses/${MAIN}/portal`) as any).data.intro).toBe(mainText);
     expect((await call('GET', `/courses/${SHELL}/portal`) as any).data.intro).toBe(shellText);
   });
+  it('生成本课程门户草稿，保存后部署展厅保留素材', async () => {
+    const path = `/courses/${MAIN}/portal`;
+    const { data: draft } = await call('GET', `${path}/materials-draft`) as any;
+    expect(draft.intro).toContain('犯罪现场勘查');
+    expect(draft).toMatchObject({ coverImage: 'course-media/scene-protection-portal.jpg', promo: 'course-media/scene-protection-promo.mp4' });
+    expect(await call('GET', `${path}/materials-draft`, undefined, student02)).toMatchObject({ error: { status: 403 } });
+    expect(await call('PUT', `/courses/${SHELL}/portal`, draft)).toMatchObject({ error: { status: 422 } });
+    expect(await call('GET', path)).toMatchObject({ data: { coverImage: '', promo: '' } });
+    await call('PUT', path, draft);
+    await call('PUT', path, { published: true, embedded: true });
+    expect(await call('GET', path, undefined, student02)).toMatchObject({ data: { ...draft, published: true, embedded: true } });
+  });
   it('题库统计与列表同源同课程：课程壳 0 题，主课 360 题 / 5 知识点', async () => {
     const shellStats = await call('GET', `/courses/${SHELL}/questions/stats`) as any;
     expect(shellStats.data).toMatchObject({ total: 0, kpCount: 0 });

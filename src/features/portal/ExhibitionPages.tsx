@@ -371,14 +371,7 @@ function ExhibitionWorkspace({
   }
   async function deploy() {
     await run(async () => {
-      const portal = await api.portal.get(cid);
-      await api.portal.save(cid, {
-        intro: portal.intro,
-        images: portal.images,
-        promo: portal.promo,
-        published: true,
-        embedded: true,
-      });
+      await api.portal.save(cid, { published: true, embedded: true });
       const next = { ...layout, deployed: true };
       await saveEditor(cid, key, next);
       setLayout(next);
@@ -393,7 +386,7 @@ function ExhibitionWorkspace({
     <div className="exhibition-page" style={compact ? { padding: 12 } : undefined}>
       <PageHeader
         title={layout.title}
-        sub={`${layout.template} · ${boards.length} 块展板 · ${layout.items.length} 个布展元素`}
+        sub={`${boards.length} 块展板・${zones.length} 个展区・${BOARD_STYLES.length} 种样式`}
         actions={
           <>
             <Link className="btn" to={`/c/${cid}/design/portal`}>

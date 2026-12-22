@@ -9,20 +9,43 @@ import { uploadVideoFile, VIDEO_LIMIT } from './uploadVideo';
 import { learningEventLabel } from '@/data/labels';
 import '../media/courseContent.css';
 
+const formatEndSeconds = (seconds: number) => seconds.toFixed(1);
+
 export function VideoPage() {
   const cid = useCid(); const { tpid = 'TP-001' } = useParams();
   const q = useQuery({ queryKey: ['video', cid, tpid], queryFn: () => api.video.get(cid, tpid) });
   const { run, busy, error } = useAsyncAction();
   const { push } = useToast();
-  const [start, setStart] = useState(0); const [end, setEnd] = useState(0); const [time, setTime] = useState(0);
+  const [start, setStart] = useState(0); const [endSec, setEndSec] = useState(0); const [time, setTime] = useState(0);
+  const [endInput, setEndInput] = useState<string | null>(null);
   const [replaceOpen, setReplaceOpen] = useState(false); const [newName, setNewName] = useState(''); const [progress, setProgress] = useState<number | undefined>(undefined); const [uploadError, setUploadError] = useState('');
   const [invariants, setInvariants] = useState<any>(null);
-  useEffect(() => { if (q.data?.asset) { setStart(q.data.asset.startSec); setEnd(q.data.asset.endSec); } }, [q.data]);
+  useEffect(() => {
+    if (q.data?.asset) {
+      setStart(q.data.asset.startSec);
+      setEndSec(q.data.asset.endSec);
+      setEndInput(null);
+    }
+  }, [q.data]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data; const asset = d.asset; const duration = asset.durationSec;
   const formatSeconds = (seconds: number) => Number(seconds.toFixed(2));
-  const localError = end <= start ? '终点必须大于起点' : end - start < 5 ? '片段最短 5 秒' : end > duration ? `终点不能超过 ${duration} 秒` : start < 0 ? '起点不能小于 0' : '';
+  const displayDuration = formatEndSeconds(duration);
+  const typedEnd = endInput === '' ? NaN : Number(endInput ?? endSec);
+  const end = endInput !== null && typedEnd === Number(displayDuration) ? duration : typedEnd;
+  const localError =
+    !Number.isFinite(end) ? '请输入终点秒数' :
+    end <= start ? '终点必须大于起点' :
+    end - start < 5 ? '片段最短 5 秒' :
+    end > duration ? `终点不能超过 ${displayDuration} 秒` :
+    start < 0 ? '起点不能小于 0' : '';
+  const sliderEnd = localError ? endSec : end;
+
+  function setEnd(value: number) {
+    setEndSec(value);
+    setEndInput(null);
+  }
 
   async function upload(file: File) {
     setUploadError('');
@@ -44,15 +67,26 @@ export function VideoPage() {
         <Card title="片段设置" meta="0 ≤ 起点 < 终点 ≤ 视频时长；最短 5 秒；保存后任务点有效时长按片段">
           <div className="grid grid-2">
             <Field label="起点（秒）"><input className="input" type="number" min={0} max={duration} value={start} onChange={(e) => setStart(Number(e.target.value))} /></Field>
-            <Field label="终点（秒）" error={localError}><input className="input" type="number" min={0} max={duration} value={end} onChange={(e) => setEnd(Number(e.target.value))} /></Field>
+            <Field label="终点（秒）" error={localError}>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={displayDuration}
+                step="any"
+                value={endInput ?? formatEndSeconds(endSec)}
+                onChange={(e) => setEndInput(e.target.value)}
+                onBlur={() => { if (!localError) setEnd(end); }}
+              />
+            </Field>
           </div>
           <div className="grid grid-2" style={{ marginTop: 12 }}>
             <Field label={`拖动起点 · ${fmt(start)}`}><input className="range" type="range" min={0} max={Math.max(0, duration - 5)} step={1} value={start} onChange={(e) => setStart(Number(e.target.value))} /></Field>
-            <Field label={`拖动终点 · ${fmt(end)}`}><input className="range" type="range" min={Math.min(duration, 5)} max={duration} step="any" value={end} onChange={(e) => setEnd(Number(e.target.value))} /></Field>
+            <Field label={`拖动终点 · ${fmt(sliderEnd)}`}><input className="range" type="range" min={Math.min(duration, 5)} max={duration} step="any" value={sliderEnd} onChange={(e) => setEnd(Number(e.target.value))} /></Field>
           </div>
           <div className="caption">播放位置 {fmt(time)}</div>
           <div className="row" style={{ marginTop: 10, justifyContent: 'space-between' }}>
-            <div><div className="caption">有效时长（终点 − 起点）</div><b style={{ fontSize: 20 }}>{formatSeconds(Math.max(0, end - start))} 秒</b></div>
+            <div><div className="caption">有效时长（终点 − 起点）</div><b style={{ fontSize: 20 }}>{Number.isFinite(end) ? `${formatSeconds(Math.max(0, end - start))} 秒` : '—'}</b></div>
             <div className="btn-row"><button className="btn" onClick={() => { setStart(0); setEnd(Math.min(duration, 600)); }}>恢复默认片段</button><button className="btn btn-primary" disabled={busy || !!localError} onClick={() => run(() => api.video.clip(cid, tpid, start, end), '已保存').then(() => q.refetch())}>保存片段</button></div>
           </div>
           {localError && <InlineError>{localError}</InlineError>}

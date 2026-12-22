@@ -8,6 +8,7 @@ import '../media/courseContent.css';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, DataTable, Field, Pagination, FilterBar, Modal, FileDropzone, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { kbChunkHref, resolveKbPage, visibleKbChunks } from './kbNavigation';
+import { KbLiteratureImport } from './KbLiteratureImport';
 
 export function KbPage() {
   const cid = useCid();
@@ -19,6 +20,7 @@ export function KbPage() {
   const [syncing, setSyncing] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<any>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [literatureOpen, setLiteratureOpen] = useState(false);
   const [importProgress, setImportProgress] = useState<number>();
   const [uploadError, setUploadError] = useState('');
   const [manageOpen, setManageOpen] = useState(false);
@@ -73,7 +75,10 @@ export function KbPage() {
     </div>}
     <div className="grid course-content-split kb-overview-layout">
       <div className="stack">
-        <Card title="单位知识库" meta={`${rows.length} 份文档`} actions={<button className="btn btn-primary" onClick={() => { setUploadError(''); setUploadOpen(true); }}>上传文档</button>}>
+        <Card title="单位知识库" meta={`${rows.length} 份文档`} actions={<div className="row">
+          <button className="btn" onClick={() => setLiteratureOpen(true)}>从文献库导入</button>
+          <button className="btn btn-primary" onClick={() => { setUploadError(''); setUploadOpen(true); }}>上传文档</button>
+        </div>}>
           <FilterBar>
             <Field label="知识库"><select className="select" value={libraryId} onChange={(e) => { setLibraryId(e.target.value); setPage(1); }}><option value="">全部</option><option value="course">课程专属知识库</option>{manage.data?.libraries.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
             <Field label="创建人"><input className="input" name="creator" placeholder="输入创建人，如 张老师" value={creator} onChange={(e) => { setCreator(e.target.value); setPage(1); }} /></Field>
@@ -110,6 +115,8 @@ export function KbPage() {
     <Modal open={uploadOpen} title="上传知识库文档" onClose={() => setUploadOpen(false)}>
       <FileDropzone accept=".txt,.docx" maxSize={20 * 1024 * 1024} onFile={importFile} label="拖入文档或点击选择" hint="支持 TXT 和 DOCX，单个文件不超过 20MB，正文不超过 15 万字" progress={importProgress} error={uploadError} />
     </Modal>
+    {literatureOpen && <KbLiteratureImport cid={cid} initialLibraryId={libraryId} libraries={manage.data?.libraries ?? []}
+      documents={docs.data ?? []} onClose={() => setLiteratureOpen(false)} />}
     <Modal open={manageOpen} title="知识库管理" onClose={() => setManageOpen(false)}>
       <div className="stack">
         <Field label="新知识库名称"><input className="input" value={libraryName} onChange={(e) => setLibraryName(e.target.value)} /></Field>
@@ -160,7 +167,9 @@ export function KbDocumentPage() {
         </div>
       </Card>
       <div className="stack">
-        <Card title="文档信息"><div className="rp-stat"><span>文档 ID</span><b className="mono">{d.id}</b></div><div className="rp-stat"><span>页数</span><b>{d.pageCount}</b></div><div className="rp-stat"><span>切片</span><b>{d.chunks.length}</b></div><div className="rp-stat"><span>导入时间</span><b>{fmtDate(d.importedAt)}</b></div></Card>
+        <Card title="文档信息"><div className="rp-stat"><span>文档 ID</span><b className="mono">{d.id}</b></div><div className="rp-stat"><span>页数</span><b>{d.pageCount}</b></div><div className="rp-stat"><span>切片</span><b>{d.chunks.length}</b></div><div className="rp-stat"><span>导入时间</span><b>{fmtDate(d.importedAt)}</b></div>
+          {d.sourceLiteratureId && <div className="rp-stat"><span>文献来源</span><Link to={`/c/${cid}/research/literature/${d.sourceLiteratureId}`}>查看原文</Link></div>}
+        </Card>
         <Card title="关联问答"><div className="caption">共 {d.qa?.length ?? 0} 组问答引用本文档；跳转定位会滚动到高亮切片。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/content/kb`}>去提问</Link></Card>
         <Card title="异常与边界"><InfoNote>解析失败可重试且不丢原文档；无文本层时提示无法提取文字。</InfoNote></Card>
       </div>

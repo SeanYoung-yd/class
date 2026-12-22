@@ -44,10 +44,11 @@ const PracticeScenePage = lazy(() => import('@/features/practice/PracticePages')
 const QuestionsPage = lazy(() => import('@/features/exam/ExamPages').then((m) => ({ default: m.QuestionsPage })));
 const PapersPage = lazy(() => import('@/features/exam/ExamPages').then((m) => ({ default: m.PapersPage })));
 const PaperDetailPage = lazy(() => import('@/features/exam/ExamPages').then((m) => ({ default: m.PaperDetailPage })));
-const ExamMonitorPage = lazy(() => import('@/features/exam/ExamPages').then((m) => ({ default: m.ExamMonitorPage })));
+const ExamManagementPage = lazy(() => import('@/features/exam/ExamManagementPages').then((m) => ({ default: m.ExamManagementPage })));
+const ExamMonitorPage = lazy(() => import('@/features/exam/ExamManagementPages').then((m) => ({ default: m.ExamMonitorPage })));
 const GradingListPage = lazy(() => import('@/features/exam/ExamPages').then((m) => ({ default: m.GradingListPage })));
 const GradingSheetPage = lazy(() => import('@/features/exam/ExamPages').then((m) => ({ default: m.GradingSheetPage })));
-const PeerPage = lazy(() => import('@/features/exam/ExamPages').then((m) => ({ default: m.PeerPage })));
+const PeerPage = lazy(() => import('@/features/exam/PeerPage'));
 const DedupListPage = lazy(() => import('@/features/dedup/DedupPages').then((m) => ({ default: m.DedupListPage })));
 const DedupReportPage = lazy(() => import('@/features/dedup/DedupPages').then((m) => ({ default: m.DedupReportPage })));
 const DashboardPage = lazy(() => import('@/features/analytics/AnalyticsPages').then((m) => ({ default: m.DashboardPage })));
@@ -98,6 +99,7 @@ export function AppRoutes() {
       <Route path="/auth/sso/callback" element={<SsoPage />} />
       <Route path="/m/exhibition/:cid" element={<RequireAuth><MobileExhibitionPage /></RequireAuth>} />
       <Route path="/m/c/:cid/:view" element={<RequireAuth><MobileLearnPage /></RequireAuth>} />
+      <Route path="/c/:cid/student/exams/:eid" element={<RequireAuth><P roles={TS}><main style={{ maxWidth: 1200, margin: '0 auto', padding: '24px clamp(12px, 3vw, 36px)' }}><StudentExamPage /></main></P></RequireAuth>} />
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route path="/" element={<Navigate to="/courses" replace />} />
         <Route path="/courses" element={<CoursesPage />} />
@@ -137,6 +139,7 @@ export function AppRoutes() {
         <Route path="/c/:cid/assessment/questions" element={<P roles={T}><QuestionsPage /></P>} />
         <Route path="/c/:cid/assessment/papers" element={<P roles={T}><PapersPage /></P>} />
         <Route path="/c/:cid/assessment/papers/:pid" element={<P roles={T}><PaperDetailPage /></P>} />
+        <Route path="/c/:cid/assessment/exams" element={<P roles={T}><ExamManagementPage /></P>} />
         <Route path="/c/:cid/assessment/exams/:eid/monitor" element={<P roles={T}><ExamMonitorPage /></P>} />
         <Route path="/c/:cid/assessment/grading" element={<P roles={T}><GradingListPage /></P>} />
         <Route path="/c/:cid/assessment/grading/:sheetId" element={<P roles={T}><GradingSheetPage /></P>} />
@@ -146,15 +149,14 @@ export function AppRoutes() {
         <Route path="/c/:cid/analytics/dashboard" element={<P roles={T}><DashboardPage /></P>} />
         <Route path="/c/:cid/analytics/students/:sid" element={<StudentProfilePage />} />
         <Route path="/c/:cid/analytics/import" element={<P roles={T}><ImportPage /></P>} />
-        <Route path="/c/:cid/research/literature" element={<P roles={T}><LiteratureListPage /></P>} />
-        <Route path="/c/:cid/research/literature/:lid" element={<P roles={T}><LiteratureReaderPage /></P>} />
+        <Route path="/c/:cid/research/literature" element={<P roles={TS}><LiteratureListPage /></P>} />
+        <Route path="/c/:cid/research/literature/:lid" element={<P roles={TS}><LiteratureReaderPage /></P>} />
         <Route path="/c/:cid/research/chains" element={<P roles={T}><ChainsPage /></P>} />
         <Route path="/c/:cid/research/chains/:chainId" element={<P roles={T}><ChainDetailPage /></P>} />
         <Route path="/c/:cid/research/outputs" element={<P roles={T}><OutputsPage /></P>} />
         <Route path="/c/:cid/research/jobs" element={<P roles={T}><JobsPage /></P>} />
         <Route path="/c/:cid/student/tasks" element={<P roles={TS}><StudentTasksPage /></P>} />
         <Route path="/c/:cid/student/grades" element={<P roles={TS}><StudentGradesPage /></P>} />
-        <Route path="/c/:cid/student/exams/:eid" element={<P roles={TS}><StudentExamPage /></P>} />
         <Route path="/c/:cid/student/exams" element={<P roles={TS}><ExamListPage /></P>} />
         <Route path="/c/:cid/student/recommendations" element={<P roles={TS}><RecommendationsPage /></P>} />
         <Route path="/c/:cid/student/practice" element={<P roles={TS}><StudentPracticePage /></P>} />

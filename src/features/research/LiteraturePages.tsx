@@ -1,20 +1,22 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { useSession } from '@/app/session';
 import { PageRequestError } from '@/components/PageRequestError';
-import { PageHeader, Card, Loading, StateView, Field, cx, useToast } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, Field, Modal, cx, useToast } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
 import { downloadBlob, generatePdf } from '@/lib/pdf';
-import { literatureStatusLabel } from '@/data/labels';
 import type { Literature, LiteratureFigure } from '@/types/domain';
-import { chapterMarkdown, chapterQuizzes, chapterTitle, entityKinds, extractDigest, foundTerms, literaturePassages, relevantPassages, type EntityKind, type LiteratureEntity, type Passage } from './literatureTools';
+import { chapterQuizzes, chapterTitle, entityKinds, extractDigest, foundTerms, literaturePassages, relevantPassages, safeUrl, type EntityKind, type LiteratureEntity, type Passage } from './literatureTools';
+import { extractLiteratureConcepts, literatureConceptMarkdown, type LiteratureEvidence } from './literatureConcepts';
+import { LiteratureMindMap } from './LiteratureMindMap';
 import './literature.css';
 
-function FigureView({ figure }: { figure?: LiteratureFigure }) {
+function FigureView({ figure, active }: { figure?: LiteratureFigure; active: boolean }) {
   const [asTable, setAsTable] = useState(false);
   if (!figure) return null;
-  return <div className="literature-figure">
+  return <div className={cx('literature-figure', active && 'reader-figure-active')} id="literature-figure">
     <div className="between"><b>{figure.title}</b>{figure.data && <button className="btn btn-sm" onClick={() => setAsTable(!asTable)}>{asTable ? '查看图表' : '查看数据表'}</button>}</div>
     {figure.unit && <div className="caption">单位 {figure.unit}</div>}
     {figure.kind === 'bar' && figure.data && (asTable ? <div className="table-wrap"><table className="data"><thead><tr><th>类别</th><th>数量（{figure.unit}）</th></tr></thead><tbody>{figure.data.map((point) => <tr key={point.label}><td>{point.label}</td><td>{point.value}</td></tr>)}</tbody></table></div> : <div className="figure-bars">{figure.data.map((point) => <div key={point.label} className="figure-bar-row"><span>{point.label}</span><div className="bar-track"><div className="bar-fill" style={{ width: `${(point.value / Math.max(...figure.data!.map((x) => x.value), 1)) * 100}%` }} /></div><b>{point.value}</b></div>)}</div>)}
@@ -25,15 +27,76 @@ function FigureView({ figure }: { figure?: LiteratureFigure }) {
 
 export function LiteratureListPage() {
   const cid = useCid();
-  const q = useQuery({ queryKey: ['literatures', cid], queryFn: () => api.research.literatures(cid) });
+  const user = useSession((state) => state.user);
+  const student = user?.role === 'student';
+  const navigate = useNavigate();
+  const [importOpen, setImportOpen] = useState(false);
+  const { run, busy } = useAsyncAction();
+  const q = useQuery({ queryKey: ['literatures', cid, user?.account], queryFn: () => api.research.literatures(cid), refetchOnMount: 'always', refetchOnWindowFocus: true, refetchInterval: student ? 15000 : false });
   if (q.isLoading) return <Loading />;
   if (q.isError) return <StateView kind="error" />;
+  const items = q.data ?? [];
   return <div>
-    <PageHeader eyebrow="教学资源 · 文献阅读" title="文献阅读" sub="按目录阅读课程资料，检索原文并下载完整讲义。" />
-    <div className="grid grid-2">{q.data?.map((l) => <Card key={l.id} title={l.title} meta={`${l.language === 'zh' ? '中文' : '英文'} · ${l.pageCount} 页 · ${l.category}`} actions={<span className="tag green">{literatureStatusLabel(l.status)}</span>}>
-      <p>{l.authors}</p><Link className="btn btn-primary" to={`/c/${cid}/research/literature/${l.id}`}>打开阅读</Link>
-    </Card>)}</div>
+    <PageHeader eyebrow="教学资源" title={student ? '课程文献' : '文献阅读'} sub="按目录阅读课程资料，检索原文并下载阅读稿。"
+      actions={!student && <button className="btn btn-primary" onClick={() => setImportOpen(true)}>导入文献</button>} />
+    {items.length ? <div className="grid grid-2">{items.map((l) => <Card key={l.id} title={l.title} meta={`${l.language === 'zh' ? '中文' : '英文'} · ${l.pageCount} 页 · ${l.category}`}
+      actions={!student && <span className={cx('tag', l.publishedToStudents ? 'green' : 'gray')}>{l.publishedToStudents ? '已向学生发布' : '未向学生发布'}</span>}>
+      <div className="stack">
+        {l.authors && <p>{l.authors}</p>}
+        <div className="btn-row">
+          <Link className="btn btn-primary" to={`/c/${cid}/research/literature/${l.id}`}>打开阅读</Link>
+          {!student && <button className="btn" disabled={busy} onClick={() => void run(
+            () => api.research.publishLiterature(cid, l.id, !l.publishedToStudents), l.publishedToStudents ? '已撤回课程文献' : '已向学生发布文献'
+          )}>{l.publishedToStudents ? '撤回发布' : '发布给学生'}</button>}
+        </div>
+      </div>
+    </Card>)}</div> : <StateView kind="empty" title={student ? '暂无已发布的课程文献' : '暂无课程文献'} />}
+    {importOpen && <LiteratureImportDialog cid={cid} onClose={() => setImportOpen(false)} onImported={(id) => navigate(`/c/${cid}/research/literature/${id}`)} />}
   </div>;
+}
+
+function LiteratureImportDialog({ cid, onClose, onImported }: { cid: string; onClose: () => void; onImported: (id: string) => void }) {
+  const { run, busy, error, setError } = useAsyncAction();
+  const [parsing, setParsing] = useState(false);
+  const [draft, setDraft] = useState<{ title: string; authors: string; language: Literature['language']; content: string; sourceUrl: string }>({ title: '', authors: '', language: 'zh', content: '', sourceUrl: '' });
+
+  async function loadText(file: File) {
+    setParsing(true);
+    setError(null);
+    try {
+      if (!/\.(txt|docx)$/i.test(file.name)) throw new Error('请选择 TXT 或 DOCX 文件');
+      const { readDetectionFile } = await import('@/features/dedup/parseDocx');
+      const content = await readDetectionFile(file);
+      setDraft((current) => ({ ...current, content, title: current.title.trim() || file.name.replace(/\.[^.]+$/, '').slice(0, 200) }));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '文件读取失败');
+    } finally {
+      setParsing(false);
+    }
+  }
+
+  return <Modal open wide title="导入课程文献" onClose={() => { if (!busy && !parsing) onClose(); }} footer={<>
+    <button className="btn" disabled={busy || parsing} onClick={onClose}>取消</button>
+    <button className="btn btn-primary" disabled={busy || parsing || !draft.title.trim() || draft.content.trim().length < 30} onClick={async () => {
+      const result = await run(() => api.research.importLiterature(cid, draft), '文献已导入');
+      if (result) onImported(result.id);
+    }}>导入并阅读</button>
+  </>}>
+    <div className="stack">
+      <Field label="文献标题"><input className="input" value={draft.title} maxLength={200} disabled={busy} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></Field>
+      <Field label="作者或署名"><input className="input" value={draft.authors} maxLength={200} disabled={busy} onChange={(event) => setDraft({ ...draft, authors: event.target.value })} /></Field>
+      <Field label="正文语言"><select className="select" value={draft.language === 'en' ? '英文' : '中文'} disabled={busy} onChange={(event) => setDraft({ ...draft, language: event.target.value === '英文' ? 'en' : 'zh' })}><option>中文</option><option>英文</option></select></Field>
+      <Field label="原文来源网址" hint="可填写开放文献或授权原文的网址。"><input className="input" type="url" value={draft.sourceUrl} maxLength={2000} disabled={busy} onChange={(event) => setDraft({ ...draft, sourceUrl: event.target.value })} /></Field>
+      <Field label="读取 TXT 或 DOCX 文件"><input type="file" accept=".txt,.docx" disabled={busy || parsing} onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void loadText(file);
+        event.target.value = '';
+      }} /></Field>
+      {parsing && <span role="status">正在提取正文…</span>}
+      <Field label="文献正文" hint="粘贴正文或从文件读取。导入后按阅读页分页。"><textarea className="textarea" value={draft.content} maxLength={50000} rows={9} disabled={busy || parsing} onChange={(event) => setDraft({ ...draft, content: event.target.value })} /></Field>
+      {error && <div className="notice danger" role="alert">{error}</div>}
+    </div>
+  </Modal>;
 }
 
 
@@ -57,17 +120,19 @@ function randomQuestions(literature: Literature) {
 export function LiteratureReaderPage() {
   const cid = useCid();
   const { lid = 'LIT-001' } = useParams();
-  const q = useQuery({ queryKey: ['literature', cid, lid], queryFn: () => api.research.literature(cid, lid, 1) });
+  const user = useSession((state) => state.user);
+  const student = user?.role === 'student';
+  const q = useQuery({ queryKey: ['literature', cid, lid, user?.account], queryFn: () => api.research.literature(cid, lid, 1), refetchOnMount: 'always', refetchOnWindowFocus: true, refetchInterval: student ? 15000 : false });
   const listPath = '/c/' + cid + '/research/literature';
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={listPath}>返回文献列表</Link>} />;
-  return <LiteratureReader key={cid + '/' + lid} cid={cid} d={q.data} listPath={listPath} />;
+  return <LiteratureReader key={cid + '/' + lid} cid={cid} d={q.data} listPath={listPath} student={student} />;
 }
 
-function LiteratureReader({ cid, d, listPath }: { cid: string; d: Literature; listPath: string }) {
+function LiteratureReader({ cid, d, listPath, student }: { cid: string; d: Literature; listPath: string; student: boolean }) {
   const { push } = useToast();
-  const { run } = useAsyncAction();
-  const [position, setPosition] = useState<{ page: number; word: string; paragraph?: number; locate?: boolean }>({ page: 1, word: '' });
+  const { run, busy } = useAsyncAction();
+  const [position, setPosition] = useState<{ page: number; word: string; paragraph?: number; locate?: 'page' | 'figure' }>({ page: 1, word: '' });
   const { page, word, paragraph } = position;
   const [panel, setPanel] = useState(true);
   const [tool, setTool] = useState('ask');
@@ -86,10 +151,12 @@ function LiteratureReader({ cid, d, listPath }: { cid: string; d: Literature; li
   const [pdfBusy, setPdfBusy] = useState(false);
   const entities = useMemo(() => foundTerms(d), [d]);
   const passages = useMemo(() => literaturePassages(d), [d]);
+  const conceptMap = useMemo(() => extractLiteratureConcepts(d, summaryChapter ? Number(summaryChapter) : undefined), [d, summaryChapter]);
 
   useEffect(() => {
     if (!position.locate) return;
-    const target = document.getElementById(paragraph === undefined ? 'literature-reading' : 'literature-paragraph-' + paragraph);
+    const targetId = position.locate === 'figure' ? 'literature-figure' : paragraph === undefined ? 'literature-reading' : 'literature-paragraph-' + paragraph;
+    const target = document.getElementById(targetId);
     target?.scrollIntoView({ block: 'nearest' });
   }, [position, paragraph]);
 
@@ -104,9 +171,15 @@ function LiteratureReader({ cid, d, listPath }: { cid: string; d: Literature; li
     { key: 'quiz', label: '试题' }, { key: 'search', label: '检索' },
     ...(d.translation.length ? [{ key: 'trans', label: '对照译文' }] : [])
   ];
+  const source = safeUrl(d.sourceUrl);
 
-  function jump(pageNo: number, word = '', paragraph?: number, locate = true) {
-    setPosition({ page: pageNo, word, paragraph, locate });
+  function jump(pageNo: number, word = '', paragraph?: number) {
+    setPosition({ page: pageNo, word, paragraph, locate: 'page' });
+  }
+
+  function jumpToEvidence(evidence: LiteratureEvidence, word = '') {
+    if (evidence.kind === 'paragraph') jump(evidence.page, word, evidence.paragraph);
+    else setPosition({ page: evidence.page, word: '', locate: 'figure' });
   }
 
   function ask(text: string, sourcePage?: number) {
@@ -137,8 +210,12 @@ function LiteratureReader({ cid, d, listPath }: { cid: string; d: Literature; li
   }
 
   return <div className="literature-reader">
-    <PageHeader eyebrow="教学资源 · 文献阅读" title={d.title} sub={d.authors + ' · ' + (d.language === 'zh' ? '中文' : '英文') + ' · ' + d.pageCount + ' 页'} actions={<>
+    <PageHeader eyebrow="教学资源 · 文献阅读" title={d.title} sub={[d.authors, d.language === 'zh' ? '中文' : '英文', `${d.pageCount} 页`].filter(Boolean).join(' · ')} actions={<>
       <Link className="btn" to={listPath}>返回列表</Link>
+      {source && <a className="btn" href={source} target="_blank" rel="noreferrer">打开原文来源</a>}
+      {!student && <button className="btn" disabled={busy} onClick={() => void run(
+        () => api.research.publishLiterature(cid, d.id, !d.publishedToStudents), d.publishedToStudents ? '已撤回课程文献' : '已向学生发布文献'
+      )}>{d.publishedToStudents ? '撤回发布' : '发布给学生'}</button>}
       <button className="btn" disabled={pdfBusy} onClick={() => void downloadPdf()}>{pdfBusy ? '生成 PDF 中…' : '下载 PDF'}</button>
       <button className="btn" onClick={() => setPanel(!panel)} aria-expanded={panel} aria-controls="literature-tools">{panel ? '收起阅读工具' : '展开阅读工具'}</button>
     </>} />
@@ -190,12 +267,11 @@ function LiteratureReader({ cid, d, listPath }: { cid: string; d: Literature; li
             <div className="pill-tabs reader-tool-tabs" role="group" aria-label="摘要视图">
               {([{ id: 'list', label: '摘要列表' }, { id: 'mindmap', label: '脑图' }, { id: 'markdown', label: 'Markdown' }] as const).map((item) => <button key={item.id} className={view === item.id ? 'active' : ''} aria-pressed={view === item.id} onClick={() => setView(item.id)}>{item.label}</button>)}
             </div>
-            {!summaries.length ? <div className="notice">选定章节没有可提取的原文。</div> : view === 'markdown' ? <pre className="mindmap reader-markdown">{chapterMarkdown(d.title, summaries)}</pre> : view === 'mindmap' ? <div className="reader-tree">
-              <b>{summaryChapter ? '所选章节' : d.title}</b>
-              <ul>{summaries.map((item) => <li key={item.page}>
-                <button className="link-btn" onClick={() => jump(item.page)}>{item.chapter}</button><p>{item.text}</p>
-              </li>)}</ul>
-            </div> : <div className="stack">{summaries.map((item) => <div key={item.page} className="reader-result"><button className="link-btn" onClick={() => jump(item.page)}>第 {item.page} 页 · {item.chapter}</button><p>{item.text}</p></div>)}</div>}
+            {view === 'mindmap' && <LiteratureMindMap key={summaryChapter} map={conceptMap} onChapter={jump} onEvidence={jumpToEvidence} />}
+            {view === 'markdown' && <pre className="mindmap reader-markdown">{literatureConceptMarkdown(conceptMap)}</pre>}
+            {view === 'list' && (!summaries.length ? <div className="notice">选定章节没有可提取的原文。</div> : <div className="stack">
+              {summaries.map((item) => <div key={item.page} className="reader-result"><button className="link-btn" onClick={() => jump(item.page)}>第 {item.page} 页 · {item.chapter}</button><p>{item.text}</p></div>)}
+            </div>)}
           </div>}
           {tool === 'quiz' && <div className="stack">
             <Field label="出题范围"><select className="select" name="quizScope" value={quizScope} onChange={(e) => setQuizScope(e.target.value)}>
@@ -226,7 +302,7 @@ function LiteratureReader({ cid, d, listPath }: { cid: string; d: Literature; li
         <p className="caption" aria-live="polite">第 {page} / {d.pageCount} 页</p>
         <h2>{pageData && chapterTitle(pageData)}</h2>
         {pageData?.paragraphs.map((text, index) => <p key={index} id={'literature-paragraph-' + index} className={cx(paragraph === index && 'reader-source-active')}>{highlight(text, word)}</p>)}
-        <FigureView key={page} figure={pageData?.figure} />
+        <FigureView key={page} figure={pageData?.figure} active={position.locate === 'figure'} />
         <div className="row reader-pagination">
           <button className="btn" disabled={page <= 1} onClick={() => jump(page - 1)}>上一页</button>
           <button className="btn" disabled={page >= d.pageCount} onClick={() => jump(page + 1)}>下一页</button>

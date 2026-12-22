@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { convertLegacyFile } from './extract-legacy.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const dotenv = resolve(root, '.env.local');
+if (existsSync(dotenv)) process.loadEnvFile(dotenv);
 const dist = resolve(root, 'dist');
 const previousAssets = process.env.EDUCOURSE_PREVIOUS_DIST
   ? resolve(process.env.EDUCOURSE_PREVIOUS_DIST, 'assets')
@@ -33,16 +35,28 @@ async function start() {
     writeFileSync(temporary, JSON.stringify(Object.fromEntries(storage)), { mode: 0o600 });
     renameSync(temporary, storageFile);
   };
+  const updateStoredValue = (key, value) => {
+    const previous = storage.get(key);
+    if (value === undefined) storage.delete(key);
+    else storage.set(key, value);
+    try { persist(); }
+    catch (error) {
+      if (previous === undefined) storage.delete(key);
+      else storage.set(key, previous);
+      throw error;
+    }
+  };
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: {
       getItem: (key) => storage.get(key) ?? null,
-      setItem: (key, value) => { storage.set(key, String(value)); persist(); },
-      removeItem: (key) => { storage.delete(key); persist(); }
+      setItem: (key, value) => updateStoredValue(key, String(value)),
+      removeItem: (key) => updateStoredValue(key, undefined)
     }
   });
 
-  const { mockRequest } = await import('../dist-server/router.js');
+  const { mockRequest, requirePersistentExamStorage } = await import('../dist-server/router.js');
+  requirePersistentExamStorage?.();
   const sessionFile = resolve(dataDir, 'sessions.json');
   const sessions = new Map(Object.entries(existsSync(sessionFile) ? JSON.parse(readFileSync(sessionFile, 'utf8')) : {}));
   function persistSessions() {
@@ -95,11 +109,31 @@ async function start() {
           if (!session) return json(res, 401, error(401, 'AUTH_REQUIRED', '请先登录'));
           const key = url.searchParams.get('key') ?? '';
           if (!/^[A-Za-z0-9_./:-]{1,260}$/.test(key)) return json(res, 422, error(422, 'VALIDATION_FAILED', '素材编号无效'));
+          if (key.startsWith('model/') && !session.courseIds.includes(key.split('/')[1])) {
+            return json(res, 404, error(404, 'NOT_FOUND', '素材文件不存在'));
+          }
+          if (key.startsWith('portal/')) {
+            const [, courseId, mediaId, kind] = key.split('/');
+            if (!session.courseIds.includes(courseId) || !/^[\da-f-]{36}$/.test(mediaId ?? '') || !['cover', 'promo'].includes(kind) || key !== `portal/${courseId}/${mediaId}/${kind}`) {
+              return json(res, 404, error(404, 'NOT_FOUND', '素材文件不存在'));
+            }
+            if (session.role === 'student') {
+              const portal = await mockRequest('GET', `/courses/${courseId}/portal`, undefined, {}, session);
+              if (portal?.data?.[kind === 'cover' ? 'coverImage' : 'promo'] !== key) {
+                return json(res, 404, error(404, 'NOT_FOUND', '素材文件不存在'));
+              }
+            }
+          }
           const file = resolve(mediaDir, createHash('sha256').update(key).digest('hex'));
           if (method === 'PUT' && (session.role === 'teacher' || session.role === 'maintenance')) {
-            const bytes = await readBody(req, 100 * 1024 * 1024);
+            const mime = String(req.headers['content-type'] ?? 'application/octet-stream');
+            const isPortalMedia = key.startsWith('portal/');
+            const portalTypes = key.endsWith('/cover') ? ['image/png'] : ['video/mp4', 'video/webm'];
+            if (isPortalMedia && !portalTypes.includes(mime)) return json(res, 422, error(422, 'VALIDATION_FAILED', '课程素材格式不正确'));
+            const bytes = await readBody(req, (isPortalMedia ? 20 : 100) * 1024 * 1024);
+            if (isPortalMedia && !bytes.length) return json(res, 422, error(422, 'VALIDATION_FAILED', '课程素材为空'));
             const size = Buffer.alloc(4);
-            const contentType = Buffer.from(String(req.headers['content-type'] ?? 'application/octet-stream').slice(0, 300));
+            const contentType = Buffer.from(mime.slice(0, 300));
             size.writeUInt32BE(contentType.length);
             const temporary = file + randomBytes(6).toString('hex') + '.tmp';
             await writeFile(temporary, Buffer.concat([size, contentType, bytes]), { mode: 0o600 });
@@ -118,6 +152,12 @@ async function start() {
           return json(res, 403, error(403, 'FORBIDDEN', '当前角色无素材操作权限'));
         }
         const body = method === 'GET' || method === 'HEAD' ? undefined : await jsonBody(req);
+        if (method === 'PUT' && /^\/courses\/[^/]+\/portal$/.test(path) && (session?.role === 'teacher' || session?.role === 'maintenance')) {
+          const refs = [body?.coverImage, body?.promo].filter((key) => typeof key === 'string' && key.startsWith('portal/'));
+          if (refs.some((key) => !existsSync(resolve(mediaDir, createHash('sha256').update(key).digest('hex'))))) {
+            return json(res, 422, error(422, 'VALIDATION_FAILED', '课程素材文件尚未完整保存'));
+          }
+        }
         const ip = req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '';
         if (path === '/auth/maintenance' && method === 'POST') {
           if (!session || (session.role !== 'teacher' && session.role !== 'maintenance')) {

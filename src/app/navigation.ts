@@ -27,6 +27,9 @@ export function workspaces(cid: string): NavWorkspace[] {
     { key: 'assessment', name: '考核评价', modules: [
       { key: 'questions', name: '题库', path: `/c/${cid}/assessment/questions` },
       { key: 'papers', name: '组卷与阅卷', path: `/c/${cid}/assessment/papers` },
+      { key: 'exams', name: '考试管理', path: `/c/${cid}/assessment/exams` },
+      { key: 'grading', name: '阅卷', path: `/c/${cid}/assessment/grading` },
+      { key: 'peer', name: '作业互评', path: `/c/${cid}/assessment/peer` },
       { key: 'dedup', name: '作业智能查重', path: `/c/${cid}/assessment/dedup` }
     ]},
     { key: 'analytics', name: '学习分析', modules: [
@@ -40,6 +43,7 @@ export function workspaces(cid: string): NavWorkspace[] {
       { key: 'student-practice', name: '实践入口', path: `/c/${cid}/student/practice` },
       { key: 'student-exams', name: '考试作答', path: `/c/${cid}/student/exams` },
       { key: 'peer', name: '作业互评', path: `/c/${cid}/assessment/peer` },
+      { key: 'literature', name: '课程文献', path: `/c/${cid}/research/literature` },
       { key: 'recommendations', name: '资源推荐', path: `/c/${cid}/student/recommendations` }
     ]}
   ];

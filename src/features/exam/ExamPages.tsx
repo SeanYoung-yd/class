@@ -8,22 +8,56 @@ import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, DemoBadge, InfoNote, StatCard, DataTable, Pagination, FilterBar, Field, Modal, StatCard as Kpi, StatusTag, Progress, cx, useToast, PillTabs } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import { paperKpi } from './paperKpi';
-import type { AiGradeResult, AnswerSheet, Question, RubricPoint } from '@/types/domain';
-import { QUESTION_TYPE_LABEL, businessValueLabel, questionTypeKey, questionTypeLabel, sourceLabel } from '@/data/labels';
+import { useExamMutation } from './useExamMutation';
+import { ANSWER_SHEET_IMAGE_ACCEPT, ANSWER_SHEET_IMAGE_HINT, ANSWER_SHEET_IMAGE_LIMIT } from '@/domain/grading';
+import { isPaperRatePercent, MAX_PAPER_RATE_PERCENT, PAPER_RATE_INPUT_MESSAGE } from '@/domain/papers';
+import type { AiGradeResult, AnswerSheet, PaperItem, Question, RubricPoint } from '@/types/domain';
+import { QUESTION_TYPE_LABEL, businessValueLabel, questionTypeKey, questionTypeLabel } from '@/data/labels';
+
+function questionNumber(id: string) {
+  return `题 ${id.replace(/^Q-/, '')}`;
+}
+
+function QuestionPreview({ question, knowledgePoint, onClose }: { question?: Question; knowledgePoint?: string; onClose: () => void }) {
+  if (!question) return null;
+  const options = question.options ?? [];
+  return <Modal open title={`${questionNumber(question.id)} · 题目详情`} onClose={onClose} wide>
+    <div className="stack">
+      <div className="row">
+        <span className="tag blue">{questionTypeLabel(question.type)}</span>
+        {knowledgePoint && <span className="caption">知识点 {knowledgePoint}</span>}
+      </div>
+      <div><b>题干</b><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{question.stem}</p></div>
+      {question.type !== 'short_answer' && options.length > 0 && <div>
+        <b>选项</b>
+        <ul role="list" className="stack" style={{ gap: 6, margin: '6px 0 0', padding: 0, listStyle: 'none' }}>
+          {options.map((option, index) => <li key={index} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {question.type !== 'judge' && <b>{String.fromCharCode(65 + index)}. </b>}{option}
+          </li>)}
+        </ul>
+      </div>}
+      <div><b>答案</b><p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{question.answer}</p></div>
+    </div>
+  </Modal>;
+}
 
 export function QuestionsPage() {
   const cid = useCid();
   const { run, busy } = useAsyncAction();
   const { push } = useToast();
   const [kp, setKp] = useState(''); const [type, setType] = useState(''); const [page, setPage] = useState(1);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['questions', cid, kp, type, page], queryFn: () => api.assessment.questions(cid, { kpId: kp || undefined, type: type || undefined, page, pageSize: 20 }) });
   const statQ = useQuery({ queryKey: ['question-stats', cid], queryFn: () => api.assessment.stats(cid) });
+  useEffect(() => { setPreviewId(null); }, [cid, kp, type, page]);
   if (q.isLoading || statQ.isLoading) return <Loading />;
   if (q.isError || statQ.isError) return <StateView kind="error" />;
   const stats = statQ.data;
   const emptyBank = (stats?.total ?? 0) === 0;
   const kpOptions = Object.keys(stats?.byKp ?? {});
   const pointNames = stats?.pointNames ?? {};
+  const questions = q.data?.items ?? [];
+  const preview = questions.find((question) => question.id === previewId);
   const sub = emptyBank
     ? '0 题 · 0 个知识点（本课程题库为空；不读取其他课程题目）'
     : `${stats?.total ?? 0} 题 · ${stats?.kpCount ?? 0} 个知识点；单选 ${stats?.byType?.single ?? 0} / 多选 ${stats?.byType?.multiple ?? 0} / 判断 ${stats?.byType?.judge ?? 0}；题干指纹唯一。`;
@@ -42,55 +76,67 @@ export function QuestionsPage() {
       <Field label="知识点"><select className="select" value={kp} onChange={(e) => { setKp(e.target.value); setPage(1); }}><option value="">全部 {stats?.kpCount ?? 0} 个</option>{kpOptions.map((k) => <option key={k} value={k}>{pointNames[k] ?? k}</option>)}</select></Field>
       <Field label="题型"><select className="select" value={type ? questionTypeLabel(type) : ''} onChange={(e) => { setType(questionTypeKey(e.target.value)); setPage(1); }}><option value="">全部题型</option>{Object.keys(QUESTION_TYPE_LABEL).map((key) => <option key={key} value={QUESTION_TYPE_LABEL[key]}>{QUESTION_TYPE_LABEL[key]}</option>)}</select></Field>
     </FilterBar>
-    <Card title="题目列表" meta="筛选/排序/统计同源">
-      <DataTable rows={q.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
-        { key: 'id', title: '题目编号', render: (r: any) => <span className="mono">题 {String(r.id).replace(/^Q-/, '')}</span> },
-        { key: 'stem', title: '题干', render: (r: any) => <span title={r.stem}>{r.stem.length > 60 ? `${r.stem.slice(0, 60)}…` : r.stem}</span> },
-        { key: 'type', title: '题型', render: (r: any) => <span className="tag blue">{r.type === 'single' ? '单选' : r.type === 'multiple' ? '多选' : r.type === 'judge' ? '判断' : '简答'}</span> },
-        { key: 'kpId', title: '知识点', render: (r: any) => pointNames[r.kpId] ?? r.kpId }, { key: 'difficulty', title: '难度' }, { key: 'answer', title: '答案' }
+    <Card title="题目列表" meta="点击题号或题干查看选项与答案">
+      <DataTable rows={questions} rowKey={(r) => r.id} columns={[
+        { key: 'id', title: '题目编号', render: (r) => <button type="button" className="link-btn mono" aria-haspopup="dialog" onClick={() => setPreviewId(r.id)}>{questionNumber(r.id)}</button> },
+        { key: 'stem', title: '题干', render: (r) => <button type="button" className="link-btn" style={{ textAlign: 'left' }} title={r.stem} aria-haspopup="dialog" onClick={() => setPreviewId(r.id)}>{r.stem.length > 60 ? `${r.stem.slice(0, 60)}…` : r.stem}</button> },
+        { key: 'type', title: '题型', render: (r) => <span className="tag blue">{questionTypeLabel(r.type)}</span> },
+        { key: 'kpId', title: '知识点', render: (r) => pointNames[r.kpId] ?? r.kpId }, { key: 'difficulty', title: '难度' }, { key: 'answer', title: '答案' }
       ]} />
       <Pagination page={q.data?.page ?? 1} pageSize={20} total={q.data?.total ?? 0} onPage={setPage} />
     </Card>
+    <QuestionPreview question={preview} knowledgePoint={preview && (pointNames[preview.kpId] ?? preview.kpId)} onClose={() => setPreviewId(null)} />
     <div style={{ marginTop: 12 }}><InfoNote>{emptyBank ? '本课程题库为空：统计与列表均为 0，不聚合其他课程题目；请先在当前课程建设题库。' : `题库覆盖 ${kpOptions.join('、')} 共 ${stats?.kpCount ?? 0} 个知识点；可按知识点与题型筛选。`}</InfoNote></div>
   </div>;
 }
 
 export function PapersPage() {
   const cid = useCid();
-  const list = useQuery({ queryKey: ['papers', cid], queryFn: () => api.assessment.papers(cid) });
-  const { run, busy, error: generationError } = useAsyncAction();
-  const [percent, setPercent] = useState(20);
-  const [result, setResult] = useState<any>(null); const [genError, setGenError] = useState<any>(null);
-  useEffect(() => { setResult(null); setGenError(null); }, [cid]);
-  if (list.isLoading) return <Loading />;
+  const [search, setSearch] = useSearchParams();
+  const batchId = search.get('batch') ?? '';
+  const [paperPage, setPaperPage] = useState(1);
+  const [batchPage, setBatchPage] = useState(1);
+  const list = useQuery({ queryKey: ['papers', cid, paperPage], queryFn: () => api.assessment.papers(cid, { page: paperPage }) });
+  const batches = useQuery({ queryKey: ['paper-batches', cid, batchId, batchPage], queryFn: () => api.assessment.paperBatches(cid, { batchId, page: batchPage }) });
+  const { mutate, busy, error: generationError } = useExamMutation();
+  const [percent, setPercent] = useState<number | ''>(20);
+  const [genError, setGenError] = useState<string | null>(null);
+  useEffect(() => { setGenError(null); setPaperPage(1); setBatchPage(1); }, [cid]);
+  if (list.isLoading || (!batches.data && batches.isLoading && !batchId)) return <Loading />;
   if (list.isError) return <StateView kind="error" />;
   async function generate(ratePercent = percent) {
-    setGenError(null); setResult(null);
-    if (!Number.isInteger(ratePercent) || ratePercent < 1 || ratePercent > 80) { setGenError({ message: '重复率请输入 1%–80% 的整数' }); return; }
-    try {
-      const r = await run(() => api.assessment.generate(cid, { repeatRatePercent: ratePercent, setCount: 3, seed: 20261209 }));
-      if (r) { setResult(r); list.refetch(); }
-    } catch (e: any) { setGenError({ message: e.message, code: e.code }); }
+    setGenError(null);
+    if (!isPaperRatePercent(ratePercent)) { setGenError(PAPER_RATE_INPUT_MESSAGE); return; }
+    const saved = await mutate(JSON.stringify([cid, ratePercent]), (id) => api.assessment.generate(cid, { repeatRatePercent: ratePercent, setCount: 3, newBatch: true }, id), '三套试卷已保存');
+    if (saved) { setBatchPage(1); setSearch({ batch: saved.batchId }); }
   }
-  const plan = result?.plan;
+  const result = batches.data?.selected ?? batches.data?.items[0];
+  const first = result?.papers[0];
   return <div>
-    <PageHeader eyebrow="考核评价 · 组卷与阅卷" title="组卷与试卷" sub="设定套间重复率，生成三套试卷并查看两两题目差异。" actions={<Link className="btn" to={`/c/${cid}/assessment/exams/EXAM-001/monitor`}>考试监控</Link>} />
+    <PageHeader eyebrow="考核评价" title="组卷与试卷" sub="生成的三套试卷会自动保存为一个批次。" actions={<Link className="btn" to={`/c/${cid}/assessment/exams`}>考试管理</Link>} />
     <div className="workspace-split">
       <div className="stack">
-        <Card title="组卷参数" meta="重复率为 1%–80% 的整数；题量由系统自动推导">
+        <Card title="组卷参数" meta={`重复率可设为 0%–${MAX_PAPER_RATE_PERCENT}% 的整数，题量由系统自动推导`}>
           <div className="grid grid-3">
-            <Field label="重复率（%）"><input className="input" type="number" min={1} max={80} step={1} value={percent} onChange={(e) => setPercent(Number(e.target.value))} /></Field>
-            <div className="field"><span className="field-label">快捷设定</span><div className="row" style={{ gap: 4 }}>{[1,2,3,20,80].map((p) => <button key={p} className={cx('btn btn-sm', percent === p && 'btn-primary')} onClick={() => setPercent(p)}>{p}%</button>)}</div></div>
+            <Field label="重复率（%）"><input className="input" type="number" min={0} max={MAX_PAPER_RATE_PERCENT} step={1} value={percent} disabled={busy} onChange={(e) => setPercent(e.target.value === '' ? '' : e.target.valueAsNumber)} /></Field>
+            <div className="field"><span className="field-label">快捷设定</span><div className="row" style={{ gap: 4 }}>{[0,1,2,3,20,MAX_PAPER_RATE_PERCENT].map((p) => <button key={p} className={cx('btn btn-sm', percent === p && 'btn-primary')} disabled={busy} onClick={() => setPercent(p)}>{p}%</button>)}</div></div>
             <div className="field"><span className="field-label">操作</span><button className="btn btn-primary" disabled={busy} onClick={() => generate()}>{busy ? '生成中…' : '生成 3 套试卷'}</button></div>
           </div>
         </Card>
-        {(genError || generationError) && <Card title="组卷未完成"><div className="notice danger"><b>请检查输入</b><div style={{ marginTop: 4 }}>{genError?.message ?? generationError}</div></div><div className="btn-row" style={{ marginTop: 8 }}><button className="btn" onClick={() => generate(Math.max(1, Math.min(80, percent - 1)))}>降低 1% 重试</button><Link className="btn" to={`/c/${cid}/assessment/questions`}>去题库扩充</Link></div></Card>}
-        {result && <Card title="生成结果" meta={`${result.papers?.length ?? 0} 套 · 自动题量 ${plan?.n ?? 0} 题/套 · 实际重复率 ${Math.round((result.repeatRateActual ?? 0) * 100)}%`}>
+        {(genError || generationError) && <Card title="组卷未完成"><div className="notice danger">{genError ?? generationError}</div><div className="btn-row" style={{ marginTop: 8 }}>{isPaperRatePercent(percent) && percent > 0 && <button className="btn" disabled={busy} onClick={() => { setPercent(percent - 1); void generate(percent - 1); }}>降低 1% 重试</button>}<Link className="btn" to={`/c/${cid}/assessment/questions`}>去题库扩充</Link></div></Card>}
+        {batches.isError && <Card title="已保存的组卷"><StateView kind="error" actions={<button className="btn" onClick={() => batches.refetch()}>重试</button>} /></Card>}
+        {result && first && <Card title="生成结果" meta={`${result.papers.length} 套 · 自动题量 ${first.questionCount} 题/套 · 实际重复率 ${Math.round(first.repeatRateActual * 100)}%`}>
+          <Field label="已保存的组卷">
+            <select className="select" value={result.id} onChange={(event) => setSearch({ batch: event.target.value })}>
+              {[result, ...(batches.data?.items.filter((item) => item.id !== result.id) ?? [])].map((item) => <option key={item.id} value={item.id}>{fmtDate(item.createdAt)} · {Math.round(item.papers[0].repeatRateActual * 100)}% · {item.id}</option>)}
+            </select>
+          </Field>
+          {batches.data && batches.data.total > batches.data.pageSize && <Pagination page={batchPage} pageSize={batches.data.pageSize} total={batches.data.total} onPage={setBatchPage} />}
           <div className="grid grid-4" style={{ marginBottom: 12 }}>
-            <StatCard label="自动题量" value={plan?.n ?? 0} unit="题/套" />
-            <StatCard label="共同题" value={plan?.k ?? 0} unit="题" />
-            <StatCard label="两套差异合计" value={plan?.symmetricDiff ?? 0} unit="题" />
-            <StatCard label="唯一题" value={plan?.uniqueQuestionCount ?? 0} unit={`/ ${plan?.bankAvailable ?? 0}`} note="已用 / 题库可用" />
+            <StatCard label="自动题量" value={first.questionCount} unit="题/套" />
+            <StatCard label="共同题" value={first.sharedCount} unit="题" />
+            <StatCard label="两套差异合计" value={result.pairwise[0]?.symmetricDiff ?? 0} unit="题" />
+            <StatCard label="唯一题" value={result.uniqueQuestionCount} unit="题" />
           </div>
           <div className="grid grid-3">{result.papers?.map((p: any) => <div key={p.id} className="card card-pad" style={{ boxShadow: 'none' }}><div className="between"><b>{p.name}</b><span className="tag blue">第 {p.setNo} 套</span></div><div className="caption mono">{p.id}</div><div className="grid grid-3" style={{ marginTop: 8, gap: 6 }}><div><div className="caption">题量</div><b>{p.questionCount}</b></div><div><div className="caption">共同题</div><b>{p.sharedCount}</b></div><div><div className="caption">独有题</div><b>{p.questionCount - p.sharedCount}</b></div></div><Link className="btn btn-sm" style={{ marginTop: 8 }} to={`/c/${cid}/assessment/papers/${p.id}`}>查看试卷</Link></div>)}</div>
           <div className="divider" />
@@ -99,9 +145,8 @@ export function PapersPage() {
             { key: 'same', title: '共同题', kind: 'number' },
             { key: 'diff', title: '每套独有', kind: 'number' },
             { key: 'symmetricDiff', title: '两套差异合计', kind: 'number' },
-            { key: 'rate', title: '实际重复率', kind: 'number', render: (r: any) => `${Math.round((r.same / Math.max(1, plan?.n ?? 1)) * 100)}%` }
+            { key: 'rate', title: '实际重复率', kind: 'number', render: (r: any) => `${Math.round((r.same / first.questionCount) * 100)}%` }
           ]} />
-          <div className="caption" style={{ marginTop: 8 }}>{result.formula}</div>
         </Card>}
         <Card title="已有试卷" meta={`${list.data?.total ?? 0} 套`}>
           <DataTable rows={list.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
@@ -110,109 +155,108 @@ export function PapersPage() {
             { key: 'repeatRateActual', title: '重复率', kind: 'number', render: (r: any) => `${(r.repeatRateActual * 100).toFixed(0)}%` },
             { key: 'createdAt', title: '生成时间', render: (r: any) => fmtDate(r.createdAt) }
           ]} />
+          {list.data && list.data.total > list.data.pageSize && <Pagination page={paperPage} pageSize={list.data.pageSize} total={list.data.total} onPage={setPaperPage} />}
         </Card>
       </div>
-      <div className="stack"><Card title="考试发布"><p>组卷后打开试卷详情，将试卷用于当前课程的考试。</p><Link className="btn" to={`/c/${cid}/assessment/questions`}>查看题库</Link></Card></div>
+      <div className="stack"><Card title="考试发布"><p>选择已保存的试卷，可为本课程新增一场考试。</p><Link className="btn" to={`/c/${cid}/assessment/exams`}>新建考试或查看场次</Link></Card></div>
     </div>
   </div>;
 }
 
 export function PaperDetailPage() {
   const cid = useCid(); const { pid = '' } = useParams();
-  const q = useQuery({ queryKey: ['paper', cid, pid], queryFn: () => api.assessment.paper(cid, pid) });
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ['paper', cid, pid], queryFn: () => api.assessment.paper(cid, pid), refetchOnWindowFocus: 'always' });
   const { run, busy, error } = useAsyncAction();
+  useEffect(() => { setPreviewId(null); }, [cid, pid]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/assessment/papers'}>返回组卷</Link>} />;
   const d = q.data;
+  const items: (PaperItem & { question: (Question & { kpName?: string }) | null })[] = d.items ?? [];
+  const preview = items.find((item) => item.questionId === previewId)?.question ?? undefined;
   const kpi = paperKpi(d);
   return <div>
     <PageHeader eyebrow="组卷与阅卷 · 试卷详情" title={d.name} id={pid} sub={`${d.questionCount} 题 · 请求重复率 ${(d.repeatRateRequested * 100).toFixed(0)}% · 实际 ${(d.repeatRateActual * 100).toFixed(0)}%`} actions={<Link className="btn" to={`/c/${cid}/assessment/papers`}>返回组卷</Link>} />
     {error && <div className="notice danger" role="alert">{error}</div>}
-    <div className="btn-row" style={{ marginBottom: 12 }}><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.assessment.settings(cid, 'EXAM-001', { paperId: pid, published: true }), '试卷已发布到课程考试')}>发布到课程考试</button></div>
+    {d.paperLocked && <div className="notice">此试卷已用于考试，题目已锁定。可以用它新建独立的考试场次。</div>}
+    <div className="btn-row" style={{ marginBottom: 12 }}>{d.questionCount > 0 && <Link className="btn btn-primary" to={`/c/${cid}/assessment/exams?paperId=${encodeURIComponent(pid)}`}>用此试卷新建考试</Link>}</div>
     <div className="grid grid-4" style={{ marginBottom: 6 }}><StatCard label="共同题" value={kpi.same} /><StatCard label="每套独有" value={kpi.diff} /><StatCard label="两套差异合计" value={kpi.symmetricDiff} /><StatCard label="题量" value={d.questionCount} /></div>
-    <Card title="题目清单" meta="点击题号查看题干、答案与知识点">
-      <DataTable rows={d.items ?? []} rowKey={(r: any) => r.questionId} columns={[
-        { key: 'orderNo', title: '序号', kind: 'number' }, { key: 'questionId', title: '题号', render: (r: any) => <span className="mono">题 {String(r.questionId).replace(/^Q-/, '')}</span> },
-        { key: 'stem', title: '题干', render: (r: any) => r.question?.stem?.slice(0, 70) ?? '—' },
-        { key: 'type', title: '题型', render: (r: any) => r.question?.type === 'single' ? '单选' : r.question?.type === 'multiple' ? '多选' : r.question?.type === 'judge' ? '判断' : '简答' }, { key: 'kpId', title: '知识点', render: (r: any) => r.question?.kpName ?? '—' }, { key: 'answer', title: '答案', render: (r: any) => r.question?.answer },
-        { key: 'replace', title: '换题', render: (r: any) => <button className="btn btn-sm" disabled={busy} onClick={async () => { const changed = await run(() => request('POST', `/courses/${cid}/papers/${pid}/replace-question`, { questionId: r.questionId }), '已替换为同类试题'); if (changed) q.refetch(); }}>换题</button> }
+    <Card title="题目清单" meta="点击题号或题干查看选项与答案">
+      <DataTable rows={items.map((item) => ({ ...item, id: item.questionId }))} columns={[
+        { key: 'orderNo', title: '序号', kind: 'number' }, { key: 'questionId', title: '题号', render: (r) => r.question
+          ? <button type="button" className="link-btn mono" aria-haspopup="dialog" onClick={() => setPreviewId(r.questionId)}>{questionNumber(r.questionId)}</button>
+          : <span className="mono">{questionNumber(r.questionId)}</span> },
+        { key: 'stem', title: '题干', render: (r) => r.question
+          ? <button type="button" className="link-btn" style={{ textAlign: 'left' }} title={r.question.stem} aria-haspopup="dialog" onClick={() => setPreviewId(r.questionId)}>{r.question.stem.length > 70 ? `${r.question.stem.slice(0, 70)}…` : r.question.stem}</button>
+          : '—' },
+        { key: 'type', title: '题型', render: (r) => r.question ? questionTypeLabel(r.question.type) : '—' }, { key: 'kpId', title: '知识点', render: (r) => r.question?.kpName ?? '—' }, { key: 'answer', title: '答案', render: (r) => r.question?.answer },
+        { key: 'replace', title: '换题', render: (r) => <button className="btn btn-sm" disabled={busy || d.paperLocked} onClick={async () => { await run(() => request('POST', `/courses/${cid}/papers/${pid}/replace-question`, { questionId: r.questionId }), '已替换为同类试题'); void q.refetch(); }}>换题</button> }
       ]} />
     </Card>
+    <QuestionPreview question={preview} knowledgePoint={preview?.kpName ?? preview?.kpId} onClose={() => setPreviewId(null)} />
     <div style={{ marginTop: 12 }}><Card title="差异矩阵" meta="共同题与每套独有题"><DataTable rows={d.pairwise ?? []} rowKey={(r: any) => r.pair.join('-')} columns={[{ key: 'pair', title: '试卷对', render: (r: any) => r.pair.map((x: string) => x.replace(/-20261209$/, '')).join(' ↔ ') }, { key: 'same', title: '共同题', kind: 'number' }, { key: 'diff', title: '每套独有', kind: 'number' }, { key: 'symmetricDiff', title: '两套差异合计', kind: 'number' }]} /><div className="caption" style={{ marginTop: 8 }}>{d.diffDefinition}</div></Card></div>
-  </div>;
-}
-
-export function ExamMonitorPage() {
-  const cid = useCid(); const { eid = 'EXAM-001' } = useParams();
-  const q = useQuery({ queryKey: ['exam', cid, eid], queryFn: () => api.assessment.exam(cid, eid) });
-  const { run, busy } = useAsyncAction();
-  const [ips, setIps] = useState(''); const [simIp, setSimIp] = useState('127.0.0.1'); const [code, setCode] = useState(''); const [startMsg, setStartMsg] = useState<any>(null);
-  useEffect(() => { if (q.data) { setIps(q.data.ipAllowlist.join(', ')); setCode(q.data.accessCode); } }, [q.data]);
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
-  const d = q.data;
-  return <div>
-    <PageHeader eyebrow="考核评价 · 考试监控" title={d.name} id={eid} sub={`${fmtDate(d.startAt)} — ${fmtDate(d.endAt)} · ${d.durationMin} 分钟 · IP 白名单 + 考试码 + 切屏与抓拍事件`} actions={<button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api.assessment.addEvent(cid, eid, { type: '切屏', detail: '教师手动记录切屏事件', simulate: true }), '已记录切屏事件'); if (r) q.refetch(); }}>记录切屏事件</button>} />
-    {startMsg && <div className={cx('notice', startMsg.ok ? 'success' : 'danger')} style={{ marginBottom: 12 }}>{startMsg.ok ? 'IP 与考试码校验通过，允许开考。' : `开考被拦截：${startMsg.message}`}</div>}
-    <div className="workspace-split">
-      <div className="stack">
-        <Card title="事件时间线" meta={`${d.events?.length ?? 0} 条 · 抓拍/切屏/人脸/开考`}>
-          <div className="timeline">{d.events?.map((ev: any) => <div className="timeline-item" key={ev.id}><div className="t-head"><span>{businessValueLabel(ev.type, '考试事件')}</span><span className="caption">{fmtDate(ev.at)}</span></div><div className="t-body">{ev.studentId} · {ev.detail} · 来源 {sourceLabel(ev.source)}</div></div>)}</div>
-        </Card>
-        <Card title="答卷与考生" meta={`${d.roster?.length ?? 0} 名考生；名单与学生学习记录同源`}>
-          <DataTable rows={d.roster ?? []} rowKey={(r: any) => r.studentId} columns={[{ key: 'studentId', title: '学号' }, { key: 'name', title: '姓名' }, { key: 'status', title: '状态', render: (r: any) => <span className={cx('tag', r.status === '已提交' ? 'green' : 'blue')}>{businessValueLabel(r.status)}</span> }, { key: 'ip', title: '来源 IP' }, { key: 'switches', title: '切屏', kind: 'number' }]} />
-        </Card>
-      </div>
-      <div className="stack">
-        <Card title="考试设置" meta="IP 逐项校验；考试码 6 位随机">
-          <Field label="允许 IP（逗号分隔，CIDR/单 IP）"><textarea className="textarea" value={ips} onChange={(e) => setIps(e.target.value)} /></Field>
-          <Field label="考试码"><div className="row"><input className="input" readOnly value={code} /><button className="btn btn-sm" onClick={() => run(() => api.assessment.settings(cid, eid, { ipAllowlist: ips.split(',').map((s) => s.trim()).filter(Boolean), regenerateCode: true }), '考试码已重新生成').then(() => q.refetch())}>重生成</button></div></Field>
-          <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy} onClick={async () => { const r = await run(() => api.assessment.settings(cid, eid, { ipAllowlist: ips.split(',').map((s) => s.trim()).filter(Boolean), regenerateCode: false }), '考试设置已保存'); if (r) q.refetch(); }}>保存设置</button>
-          <div className="divider" />
-          <Field label="校验来源 IP"><input className="input" value={simIp} onChange={(e) => setSimIp(e.target.value)} /></Field>
-          <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={async () => { const r = await run(() => api.assessment.start(cid, eid, { ip: simIp, accessCode: code, simulate: true }), '已校验开考条件'); setStartMsg(r ? { ok: true } : { ok: false, message: 'IP/考试码校验失败' }); }}>校验开考条件</button>
-          <div className="caption" style={{ marginTop: 6 }}>本机部署使用回环地址。校验工具可检查任意 IPv4 地址与规则的匹配情况。</div>
-        </Card>
-        <Card title="学生警示"><div className="caption">学生端显示切屏次数与抓拍提示；提交后只读；防重复提交幂等。</div><Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/student/exams/${eid}`}>打开学生作答页</Link></Card>
-      </div>
-    </div>
   </div>;
 }
 
 export function GradingListPage() {
   const cid = useCid();
-  const q = useQuery({ queryKey: ['sheets', cid], queryFn: () => api.grading.sheets(cid) });
-  const [view, setView] = useState('person'); const [qid, setQid] = useState('');
+  const [params, setParams] = useSearchParams();
+  const exam = params.get('exam') ?? '';
+  const view = params.get('view') === 'question' ? 'question' : 'person';
+  const questionId = params.get('q') ?? '';
+  const page = Number(params.get('page')) || 1;
+  const q = useQuery({ queryKey: ['sheets', cid, exam, view, questionId, page], queryFn: () => api.grading.sheets(cid, { exam, view, questionId, page }) });
+  function filter(name: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(name, value); else next.delete(name);
+    if (name === 'exam') next.delete('q');
+    if (name !== 'page') next.delete('page');
+    setParams(next);
+  }
   if (q.isLoading) return <Loading />;
-  if (q.isError) return <StateView kind="error" />;
-  const rows: any[] = q.data?.items ?? [];
-  const questionIds = [...new Set(rows.flatMap((sheet) => (sheet.answers as AnswerSheet['answers']).map((answer) => answer.questionId)))];
-  const activeQid = questionIds.includes(qid) ? qid : questionIds[0] ?? '';
-  const questionRows = rows.filter((sheet) => sheet.answers.some((answer: any) => answer.questionId === activeQid));
-  const questionMeta = questionRows[0]?.questions?.find((answer: any) => answer.questionId === activeQid)?.question;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={`/c/${cid}/assessment/grading`}>查看全部考试答卷</Link>} />;
+  const { items: rows, selectedQuestion, exams, questions, total, pageSize } = q.data;
+  const scopedFilter = <Field label="考试"><select className="select" value={exam} onChange={(event) => filter('exam', event.target.value)}>
+    <option value="">{view === 'question' ? '请选择考试' : '全部考试'}</option>{exams.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+  </select></Field>;
+  const detailLink = (sheetId: string, qid?: string) => {
+    const next = new URLSearchParams(params);
+    if (qid) next.set('q', qid);
+    return `/c/${cid}/assessment/grading/${sheetId}${next.size ? '?' + next : ''}`;
+  };
+  const pagination = total > pageSize ? <Pagination page={q.data.page} pageSize={pageSize} total={total} onPage={(next) => filter('page', String(next))} /> : null;
 
   return <div>
-    <PageHeader eyebrow="考核评价 · 阅卷" title="阅卷列表" sub="按人/按题两种视图共享同一题级得分；图片批注使用归一化坐标。" actions={<PillTabs value={view} onChange={setView} items={[{ key: 'person', label: '按人' }, { key: 'question', label: '按题' }]} />} />
-    {view === 'person' ? <Card title="按人阅卷" meta="待阅/已阅；点击进入单份阅卷">
-      <DataTable rows={rows} rowKey={(r: any) => r.id} columns={[
-        { key: 'id', title: '答卷 ID', render: (r: any) => <Link className="mono" to={`/c/${cid}/assessment/grading/${r.id}`}>{r.id}</Link> },
-        { key: 'studentName', title: '学生' }, { key: 'studentId', title: '学号/ID' },
-        { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status} /> },
-        { key: 'score', title: '分数', align: 'right', render: (r: any) => r.score ?? '—' },
-        { key: 'annotations', title: '批注', align: 'right', render: (r: any) => r.annotations.length },
-        { key: 'actions', title: '操作', render: (r: any) => <Link className="link-btn" to={`/c/${cid}/assessment/grading/${r.id}`}>阅卷</Link> }
+    <PageHeader eyebrow="考核评价 · 阅卷" title="阅卷列表" actions={<PillTabs value={view} onChange={(value) => filter('view', value === 'person' ? '' : value)} items={[{ key: 'person', label: '按人' }, { key: 'question', label: '按题' }]} />} />
+    {view === 'person' ? <Card title="按人阅卷" meta={`${total} 份答卷`}>
+      <FilterBar>{scopedFilter}</FilterBar>
+      <DataTable rows={rows} rowKey={(r) => r.id} columns={[
+        { key: 'id', title: '答卷 ID', render: (r) => <Link className="mono" to={detailLink(r.id)}>{r.id}</Link> },
+        { key: 'examName', title: '考试' },
+        { key: 'studentName', title: '学生', render: (row) => <>{row.studentName}{row.sample && <span className="tag gray">样例答卷</span>}</> }, { key: 'studentId', title: '学号/ID' },
+        { key: 'status', title: '状态', render: (r) => <StatusTag status={r.status} /> },
+        { key: 'score', title: '分数', align: 'right', render: (r) => r.score ?? '—' },
+        { key: 'annotations', title: '批注', align: 'right', render: (r) => r.annotations.length },
+        { key: 'actions', title: '操作', render: (r) => <Link className="link-btn" to={detailLink(r.id)}>阅卷</Link> }
       ]} />
-    </Card> : <Card title="按题阅卷" meta="真实题号/题干/学生答案/题级得分；与按人视图共享同一数据">
-      <div className="row" style={{ gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>{questionIds.map((id: string, i: number) => <button key={id} className={cx('btn btn-sm', activeQid === id && 'btn-primary')} onClick={() => setQid(id)}>第 {i + 1} 题</button>)}</div>
-      {questionMeta && <div className="notice" style={{ marginBottom: 10 }}><b>题干：</b>{questionMeta.stem}<span className="caption" style={{ marginLeft: 8 }}>标准答案 {questionMeta.answer} · 单题满分 10</span></div>}
-      <DataTable rows={questionRows} rowKey={(r: any) => r.id} columns={[
-        { key: 'studentName', title: '学生' }, { key: 'answer', title: '学生答案', render: (r: any) => <span className="mono">{r.answers.find((a: any) => a.questionId === activeQid)?.answer ?? '—'}</span> },
-        { key: 'score', title: '本题得分（0–10）', align: 'right', render: (r: any) => <QuestionScoreEditor cid={cid} sheetId={r.id} qid={activeQid} initial={r.answers.find((a: any) => a.questionId === activeQid)?.score ?? null} onSaved={() => q.refetch()} /> },
-        { key: 'ann', title: '本题批注', render: (r: any) => <span className="caption">{r.annotations.filter((a: any) => a.questionId === activeQid).map((a: any) => a.note).join('；') || '无'}</span> },
-        { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status} /> },
-        { key: 'actions', title: '操作', render: (r: any) => <Link className="link-btn" to={`/c/${cid}/assessment/grading/${r.id}?q=${activeQid}`}>按题批注</Link> }
-      ]} />
-      <div className="caption" style={{ marginTop: 8 }}>按题保存后整卷分数自动复算；切换视图不产生第二套分数。</div>
+      {pagination}
+    </Card> : <Card title="按题阅卷" meta={`${total} 份答卷`}>
+      <FilterBar>{scopedFilter}<Field label="题目"><select className="select" value={selectedQuestion?.id ?? ''} onChange={(event) => filter('q', event.target.value)} disabled={!questions.length}>
+        {!questions.length && <option value="">暂无题目</option>}
+        {questions.map((question) => <option key={question.id} value={question.id}>{questionNumber(question.id)} · {question.stem.slice(0, 48)}</option>)}
+      </select></Field></FilterBar>
+      {selectedQuestion ? <>
+        <div className="notice" style={{ marginBottom: 10 }}>{selectedQuestion.stem}<div className="caption">标准答案 {selectedQuestion.answer} · 单题满分 10</div></div>
+        <DataTable rows={rows} rowKey={(r) => r.id} columns={[
+          { key: 'examName', title: '考试' }, { key: 'studentName', title: '学生', render: (row) => <>{row.studentName}{row.sample && <span className="tag gray">样例答卷</span>}</> },
+          { key: 'answer', title: '学生答案', render: (r) => <span>{r.answers.find((answer) => answer.questionId === selectedQuestion.id)?.answer || '未作答'}</span> },
+          { key: 'score', title: '本题得分（0–10）', align: 'right', render: (r) => <QuestionScoreEditor cid={cid} sheetId={r.id} qid={selectedQuestion.id} initial={r.answers.find((answer) => answer.questionId === selectedQuestion.id)?.score ?? null} onSaved={() => q.refetch()} /> },
+          { key: 'ann', title: '本题批注', render: (r) => <span className="caption">{r.annotations.filter((annotation) => annotation.questionId === selectedQuestion.id).map((annotation) => annotation.note).join('；') || '无'}</span> },
+          { key: 'status', title: '状态', render: (r) => <StatusTag status={r.status} /> },
+          { key: 'actions', title: '操作', render: (r) => <Link className="link-btn" to={detailLink(r.id, selectedQuestion.id)}>按题批注</Link> }
+        ]} />
+        {pagination}
+      </> : <StateView kind="empty" title={exam ? '本场考试暂无可阅答卷' : '请选择考试后按题阅卷'} />}
     </Card>}
   </div>;
 }
@@ -223,7 +267,7 @@ function QuestionScoreEditor({ cid, sheetId, qid, initial, onSaved }: { cid: str
   useEffect(() => { setValue(initial ?? ''); }, [initial, qid]);
   return <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
     <input className="input" style={{ width: 64 }} type="number" min={0} max={10} step={0.1} value={value} aria-label={`第 ${qid.replace(/^Q-/, '')} 题得分`} onChange={(e) => setValue(e.target.value === '' ? '' : Number(e.target.value))} />
-    <button className="btn btn-sm" disabled={busy || value === ''} onClick={async () => { const r = await run(() => api.grading.gradeQuestion(cid, sheetId, qid, Number(value)), '本题得分已保存'); if (r) onSaved(); }}>保存</button>
+    <button className="btn btn-sm" disabled={busy || value === '' || !Number.isFinite(value) || value < 0 || value > 10} onClick={async () => { const r = await run(() => api.grading.gradeQuestion(cid, sheetId, qid, Number(value)), '本题得分已保存'); if (r) onSaved(); }}>保存</button>
   </div>;
 }
 
@@ -231,16 +275,34 @@ export function GradingSheetPage() {
   const cid = useCid(); const { sheetId = '' } = useParams(); const [sp] = useSearchParams();
   const q = useQuery({ queryKey: ['sheet', cid, sheetId], queryFn: () => api.grading.sheet(cid, sheetId) });
   const { run, busy, error } = useAsyncAction();
-  const [score, setScore] = useState<number | ''>(''); const [comment, setComment] = useState('');
+  const [comment, setComment] = useState('');
   const [ann, setAnn] = useState({ x: .2, y: .2, w: .2, h: .08, color: '#C62828', note: '' }); const [click, setClick] = useState<{ x: number; y: number } | null>(null);
-  const [selectedQid, setSelectedQid] = useState(sp.get('q') ?? '');
-  useEffect(() => { if (q.data) { setScore(q.data.score ?? ''); setComment(q.data.comment ?? ''); if (!selectedQid && q.data.questions?.[0]) setSelectedQid(q.data.questions[0].questionId); } }, [q.data]);
-  useEffect(() => { const v = sp.get('q'); if (v) setSelectedQid(v); }, [sp]);
+  const [preferredQid, setSelectedQid] = useState(sp.get('q') ?? '');
+  useEffect(() => { setComment(q.data?.comment ?? ''); }, [sheetId, q.data?.comment]);
+  useEffect(() => { setSelectedQid(sp.get('q') ?? ''); setClick(null); setAnn((current) => ({ ...current, note: '' })); }, [sheetId, sp]);
+  const listPath = `/c/${cid}/assessment/grading${sp.size ? '?' + sp : ''}`;
   if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={'/c/' + cid + '/assessment/grading'}>返回阅卷列表</Link>} />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={listPath}>返回阅卷列表</Link>} />;
   const d = q.data; const questions: any[] = d.questions ?? [];
+  const selectedQid = questions.find((question) => question.questionId === preferredQid)?.questionId ?? questions[0]?.questionId;
+  async function uploadImage(file: File) {
+    const saved = await run(async () => {
+      if (file.size > ANSWER_SHEET_IMAGE_LIMIT || !ANSWER_SHEET_IMAGE_ACCEPT.split(',').includes(file.type)) throw new Error(ANSWER_SHEET_IMAGE_HINT);
+      const image = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('无法读取答卷图片'));
+        reader.onerror = () => reject(new Error('无法读取答卷图片'));
+        reader.readAsDataURL(file);
+      });
+      const preview = new Image();
+      preview.src = image;
+      await preview.decode().catch(() => { throw new Error('无法打开答卷图片，请检查文件后重试'); });
+      return api.grading.saveImage(cid, sheetId, image);
+    }, '答卷图片已保存');
+    if (saved) { setClick(null); await q.refetch(); }
+  }
   return <div>
-    <PageHeader eyebrow="考核评价 · 单份阅卷" title={`${d.studentName} 的答卷`} id={sheetId} sub={`${d.status} · ${d.annotations.length} 条批注 · 题级得分 · 归一化坐标`} actions={<Link className="btn" to={`/c/${cid}/assessment/grading`}>返回阅卷列表</Link>} />
+    <PageHeader eyebrow="考核评价 · 单份阅卷" title={`${d.studentName} 的答卷`} id={sheetId} sub={`${d.status} · ${d.annotations.length} 条批注`} actions={<Link className="btn" to={listPath}>返回阅卷列表</Link>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
     <div className="workspace-split workspace-split-wide">
       <div className="stack">
@@ -255,20 +317,22 @@ export function GradingSheetPage() {
           ]} />
           <div className="caption" style={{ marginTop: 8 }}>当前批注：<b>{selectedQid ? `第 ${questions.findIndex((q: any) => q.questionId === selectedQid) + 1} 题` : '未选择'}</b>；批注坐标绑定到该题并在按题视图回显。</div>
         </Card>
-        <Card title="答卷图与批注" meta="点击图片添加批注">
-          <div className="annotation-stage" onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); const x = (e.clientX - rect.left) / rect.width; const y = (e.clientY - rect.top) / rect.height; setClick({ x, y }); setAnn((a) => ({ ...a, x, y })); }}>
-            {d.image ? <img src={d.image} alt={`${d.studentName} 答卷图像`} style={{ width: '100%', display: 'block' }} /> : <div className="stack" style={{ padding: 20 }}>{questions.map((item, index) => <p key={item.questionId}>第 {index + 1} 题 · {item.answer || '未作答'}</p>)}</div>}
+        <Card title="答卷图片与批注" meta={d.image ? '点击图片标出批注位置' : undefined}>
+          <Field label="上传答卷图片" hint={ANSWER_SHEET_IMAGE_HINT}><input className="input" type="file" accept={ANSWER_SHEET_IMAGE_ACCEPT} disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void uploadImage(file); }} /></Field>
+          {d.image && <div className="annotation-stage" style={{ marginTop: 8 }} onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); const x = Math.min(1 - ann.w, Math.max(0, (e.clientX - rect.left) / rect.width)); const y = Math.min(1 - ann.h, Math.max(0, (e.clientY - rect.top) / rect.height)); setClick({ x, y }); setAnn((a) => ({ ...a, x, y })); }}>
+            <img src={d.image} alt={`${d.studentName} 答卷图像`} style={{ width: '100%', display: 'block' }} />
             {d.annotations.map((a: any) => <div key={a.id} className="annotation-box" style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%`, borderColor: a.color }} title={a.note}><span style={{ background: a.color }}>{a.note}</span></div>)}
-          </div>
+            {click && <div className="annotation-box" aria-hidden="true" style={{ left: `${click.x * 100}%`, top: `${click.y * 100}%`, width: `${ann.w * 100}%`, height: `${ann.h * 100}%`, borderStyle: 'dashed', borderColor: ann.color, pointerEvents: 'none' }} />}
+          </div>}
           <form className="row" style={{ alignItems: 'flex-end', marginTop: 8 }} onSubmit={async (event) => {
             event.preventDefault();
-            if (busy || !ann.note.trim() || !selectedQid) return;
+            if (busy || !ann.note.trim() || !selectedQid || (d.image && !click)) return;
             const result = await run(() => api.grading.annotate(cid, sheetId, { ...ann, questionId: selectedQid }), '批注已保存');
-            if (result) { setAnn((a) => ({ ...a, note: '' })); q.refetch(); }
+            if (result) { setAnn((a) => ({ ...a, note: '' })); setClick(null); q.refetch(); }
           }}>
             <div style={{ flex: '1 1 12rem', minWidth: 0 }}>
               <Field label="批注备注">
-                <input className="input" name="note" required placeholder="如：补充证据来源" value={ann.note} onChange={(e) => setAnn((a) => ({ ...a, note: e.target.value }))} />
+                <input className="input" name="note" required maxLength={500} placeholder="如：补充证据来源" value={ann.note} onChange={(e) => setAnn((a) => ({ ...a, note: e.target.value }))} />
               </Field>
             </div>
             <div className="row" style={{ alignItems: 'flex-end' }}>
@@ -277,23 +341,21 @@ export function GradingSheetPage() {
                   <input className="input" name="color" type="color" value={ann.color} onChange={(e) => setAnn((a) => ({ ...a, color: e.target.value }))} />
                 </Field>
               </div>
-              <button className="btn" type="submit" disabled={busy || !ann.note.trim() || !selectedQid}>添加批注</button>
+              <button className="btn" type="submit" disabled={busy || !ann.note.trim() || !selectedQid || (d.image && !click)}>添加批注</button>
             </div>
           </form>
           {!selectedQid && <div className="caption" style={{ marginTop: 4 }}>请先在左侧选择题目，再添加批注。</div>}
-          {click && <div className="caption" style={{ marginTop: 4 }}>最近点击坐标：x={click.x.toFixed(3)}, y={click.y.toFixed(3)}</div>}
         </Card>
         <Card title="批注记录" meta="按题绑定；可删除"><DataTable rows={d.annotations} rowKey={(a: any) => a.id} columns={[{ key: 'q', title: '题目', render: (a: any) => <span className="mono">{a.questionId ? `第 ${questions.findIndex((q: any) => q.questionId === a.questionId) + 1} 题` : '整卷'}</span> }, { key: 'note', title: '备注' }, { key: 'x', title: 'x', align: 'right', render: (a: any) => a.x.toFixed(2) }, { key: 'y', title: 'y', align: 'right', render: (a: any) => a.y.toFixed(2) }, { key: 'actions', title: '操作', render: (a: any) => <button className="link-btn danger" onClick={() => { if (window.confirm('删除这条批注？答卷和其他批注不受影响。')) run(() => api.grading.deleteAnnotation(cid, sheetId, a.id), '批注已删除').then(() => q.refetch()); }}>删除</button> }]} /></Card>
       </div>
       <div className="stack">
-        <Card title="整卷结果" meta="由各题得分合计（每题 10 分）">
+        <Card title="整卷结果" meta="各题评完后，按得分比例换算为百分制">
           <div className="rp-stat"><span>整卷分数（自动）</span><b>{d.score ?? '待评'}</b></div>
           <div className="rp-stat"><span>题级已评</span><b>{questions.filter((x: any) => x.score != null).length}/{questions.length}</b></div>
           <Field label="评语">
-            <textarea className="textarea" name="comment" placeholder="如：答题要点齐全，建议补充法律依据" value={comment} onChange={(e) => setComment(e.target.value)} />
+            <textarea className="textarea" name="comment" maxLength={2000} placeholder="如：答题要点齐全，建议补充法律依据" value={comment} onChange={(e) => setComment(e.target.value)} />
           </Field>
-          <button className="btn" style={{ width: '100%', marginTop: 8 }} disabled={busy} onClick={() => run(() => api.grading.grade(cid, sheetId, { score: Number(d.score ?? 0), comment }), '评语已保存')}>保存评语</button>
-          <div className="caption" style={{ marginTop: 8 }}>整卷分数只由题级得分合计，不提供第二套手填总分；保存后状态为已阅。</div>
+          <button className="btn" style={{ width: '100%', marginTop: 8 }} disabled={busy} onClick={() => run(() => api.grading.grade(cid, sheetId, { comment }), '评语已保存')}>保存评语</button>
         </Card>
         <RubricPanel key={sheetId} cid={cid} sheet={d} onSaved={() => q.refetch()} />
       </div>
@@ -382,62 +444,6 @@ function RubricPanel({ cid, sheet, onSaved }: { cid: string; sheet: RubricSheet;
           if (changed) onSaved();
         }}>采用得分点建议并保存本题成绩</button> : <span className="caption">此题不在该答卷内，建议分用于核对评分规则。</span>}
       </div>}
-    </div>
-  </Card>;
-}
-
-export function PeerPage() {
-  const cid = useCid(); const user = useSession((s) => s.user); const isStudent = user?.role === 'student';
-  const weightsQ = useQuery({ queryKey: ['peer-weights', cid], queryFn: () => api.peer.weights(cid) });
-  const listQ = useQuery({ queryKey: ['peer-assignments', cid, user?.account], queryFn: () => request<{ items: any[]; reviewsToDo?: PeerReviewItem[] }>('GET', `/courses/${cid}/peer/assignments`) });
-  const { run, busy } = useAsyncAction();
-  const [w, setW] = useState({ teacherWeight: 40, studentWeight: 30, participationWeight: 30 });
-  useEffect(() => { if (weightsQ.data) setW(weightsQ.data); }, [weightsQ.data]);
-  if (weightsQ.isLoading || listQ.isLoading) return <Loading />;
-  if (weightsQ.isError || listQ.isError) return <StateView kind="error" />;
-  const sum = w.teacherWeight + w.studentWeight + w.participationWeight;
-  return <div>
-    <PageHeader eyebrow="考核评价 · 互评" title="生生互评与权重" sub={`最终成绩 = 教师评分×${w.teacherWeight}% + 学生互评均分×${w.studentWeight}% + 参与率×${w.participationWeight}%；三项权重合计须为 100%，否则不可保存。`} />
-    {isStudent && <div className="grid grid-2" style={{ marginBottom: 16 }}>{listQ.data?.reviewsToDo?.map((item) => <PeerReviewCard key={item.id} cid={cid} item={item} />)}</div>}
-    <div className="workspace-split">
-      <Card title="互评任务与结果" meta="参与率=已提交/应评；结果可追溯">
-        <DataTable rows={listQ.data?.items ?? []} rowKey={(r: any) => r.id} columns={[
-          { key: 'studentName', title: '学生' }, { key: 'teacherScore', title: '教师评分', align: 'right' },
-          { key: 'score', title: '学生互评均分', align: 'right' },
-          { key: 'submitted', title: '参与率', align: 'right', render: (r: any) => `${Math.round(r.reviewerCount ? (r.submittedCount / r.reviewerCount) * 100 : 0)}%` },
-          { key: 'total', title: '最终分', align: 'right', render: (r: any) => { const p = r.reviewerCount ? (r.submittedCount / r.reviewerCount) * 100 : 0; return Math.round((r.teacherScore * w.teacherWeight + r.score * w.studentWeight + p * w.participationWeight) / 100 * 10) / 10; } }
-        ]} />
-        <div className="caption" style={{ marginTop: 8 }}>未被分配互评按参与率 0 计并标注；结果可追溯到每条互评。</div>
-      </Card>
-      <div className="stack">
-        {!isStudent && <Card title="权重配置" meta={`当前合计 ${sum}%`}>
-          <div className="stack">
-            <Field label="教师评分权重（%）"><input className="input" type="number" min={0} max={100} value={w.teacherWeight} onChange={(e) => setW({ ...w, teacherWeight: Number(e.target.value) })} /></Field>
-            <Field label="学生互评权重（%）"><input className="input" type="number" min={0} max={100} value={w.studentWeight} onChange={(e) => setW({ ...w, studentWeight: Number(e.target.value) })} /></Field>
-            <Field label="参与率权重（%）"><input className="input" type="number" min={0} max={100} value={w.participationWeight} onChange={(e) => setW({ ...w, participationWeight: Number(e.target.value) })} /></Field>
-          </div>
-          {sum !== 100 && <InlineError>三项权重合计必须为 100%，当前 {sum}%，请调整后再保存</InlineError>}
-          <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy || sum !== 100} onClick={() => run(() => api.peer.saveWeights(cid, w), '互评权重已保存')}>保存权重</button>
-          <div className="caption" style={{ marginTop: 8 }}>非 100% 保存按钮禁用；总分复算与表格一致。</div>
-        </Card>}
-        <Card title="计分公式"><div style={{ fontSize: 12.5 }}>最终分 = 教师评分×{w.teacherWeight}% + 学生互评均分×{w.studentWeight}% + 参与率×{w.participationWeight}%</div><div className="caption" style={{ marginTop: 6 }}>教师评分为教师给出的分数，学生互评均分为收到的有效互评平均分，参与率为已提交人数除以应评人数再乘以 100。</div></Card>
-      </div>
-    </div>
-  </div>;
-}
-function InlineError({ children }: { children: import('react').ReactNode }) { return <div className="field-error" role="alert" style={{ marginTop: 8 }}>{children}</div>; }
-
-
-interface PeerReviewItem { id: string; title: string; content: string; score: number | null; comment: string }
-function PeerReviewCard({ cid, item }: { cid: string; item: PeerReviewItem }) {
-  const { run, busy } = useAsyncAction();
-  const [score, setScore] = useState(item.score?.toString() ?? '');
-  const [comment, setComment] = useState(item.comment);
-  return <Card title={item.title} meta={item.score === null ? '待互评' : '已提交互评'}>
-    <div className="stack"><p style={{ whiteSpace: 'pre-wrap' }}>{item.content}</p>
-      <Field label="互评分数"><input className="input" type="number" min={0} max={100} value={score} disabled={item.score !== null} onChange={(event) => setScore(event.target.value)} /></Field>
-      <Field label="互评意见"><textarea className="textarea" value={comment} disabled={item.score !== null} onChange={(event) => setComment(event.target.value)} /></Field>
-      {item.score === null && <button className="btn btn-primary" disabled={busy || !score || Number(score) < 0 || Number(score) > 100 || !comment.trim()} onClick={() => run(() => request('POST', `/courses/${cid}/peer/reviews`, { assignmentId: item.id, score: Number(score), comment }), '互评已提交')}>提交互评</button>}
     </div>
   </Card>;
 }

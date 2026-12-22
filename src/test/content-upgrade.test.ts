@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mockRequest } from '@/mock/router';
-import { getDb, resetAll } from '@/mock/db';
+import { getDb, reloadDb, resetAll } from '@/mock/db';
 import type { SessionUser } from '@/types/domain';
 
 const cid = 'COURSE-CSI-001';
@@ -39,6 +39,63 @@ describe('原文导入与召回', () => {
 });
 
 describe('学习内容可见性与视频替换', () => {
+  it('开始学习会保存独立进度，完成前保持门禁锁定', async () => {
+    const learner = student('STU-01');
+    const learningPath = async (session = learner) => (await call('GET', `/learning-path/${session.studentId}`, undefined, session)).data;
+    const state = async (session = learner) => (await learningPath(session)).taskPoints.find((point: any) => point.id === 'TP-005').progress;
+    const start = (taskPointId: string, session = learner) => call('POST', '/progress/start', { taskPointId }, session);
+    expect(await state()).toBeNull();
+    expect((await start('TP-005', teacher)).error?.code).toBe('PREVIEW_READONLY');
+    expect((await start('TP-007')).error?.code).toBe('TASKPOINT_LOCKED');
+    const before = await learningPath();
+    const results = await Promise.all([start('TP-005'), start('TP-005')]);
+    expect(results.map((result) => result.data.status)).toEqual(['in_progress', 'in_progress']);
+    reloadDb();
+    expect(await state()).toMatchObject({ status: 'in_progress', score: null });
+    expect(await state(student('STU-02'))).toBeNull();
+    expect((await learningPath()).completion).toEqual(before.completion);
+    expect((await start('TP-007')).error?.code).toBe('TASKPOINT_LOCKED');
+    expect((await call('POST', '/progress', { taskPointId: 'TP-005', watchedSec: 511 }, learner)).data.progress.status).toBe('completed');
+    expect((await start('TP-005')).data.status).toBe('completed');
+    expect(await state()).toMatchObject({ status: 'completed' });
+  });
+
+  it('学生的现场访问和侦查实验任务点均返回对应的随包视频和实际时长', async () => {
+    const learner = student('STU-01');
+    for (const [id, file] of [['TP-005', 'scene-interviews.mp4'], ['TP-016', 'investigation-experiment.mp4']]) {
+      const video = await call('GET', `/video/${id}`, undefined, learner);
+      const task = await call('GET', `/taskpoints/${id}`, undefined, learner);
+      expect(video.data.asset.bundledUrl).toBe(`course-media/${file}`);
+      expect(task.data.learning.assetId).toBe(video.data.asset.id);
+      expect(task.data.learning.endSec).toBe(video.data.asset.durationSec);
+    }
+    expect((await call('GET', '/video/TP-003')).error?.status).toBe(404);
+  });
+
+  it('新建任务点和改写演示任务点时，不沿用演示完成状态', async () => {
+    const learner = student('STU-01');
+    const initial = await call('GET', '/learning-path/STU-01', undefined, learner);
+    expect(initial.data.taskPoints.find((point: any) => point.id === 'TP-001').progress.status).toBe('completed');
+
+    const created = await call('POST', '/taskpoints', { taskId: 'TASK-01', name: '新学习任务', type: 'doc' });
+    const edited = await call('PUT', '/taskpoints/TP-001', { name: '现场保护学习新任务' });
+    expect(edited.data.name).toBe('现场保护学习新任务');
+
+    const list = (await call('GET', '/learning-path/STU-01', undefined, learner)).data.taskPoints;
+    expect(list.find((point: any) => point.id === created.data.id).progress).toBeNull();
+    expect(list.find((point: any) => point.id === 'TP-001').progress).toBeNull();
+    expect(list.find((point: any) => point.id === 'TP-002').progress.status).toBe('completed');
+
+    await call('POST', '/progress', { taskPointId: 'TP-001', watchedSec: 600 }, learner);
+    await call('PUT', '/taskpoints/TP-001', { name: '现场保护学习任务改名' });
+    expect((await call('GET', '/taskpoints/TP-001', undefined, learner)).data.progress.status).toBe('completed');
+    expect((await call('PUT', '/taskpoints/TP-001/offline-grade', { studentId: 'STU-01', score: 97 })).data.score).toBe(97);
+    reloadDb();
+    expect(getDb().progress.filter((item) => item.studentId === 'STU-01' && item.taskPointId === 'TP-001')).toEqual([
+      expect.objectContaining({ status: 'completed', score: 97 })
+    ]);
+  });
+
   it('学生只能读取发布且班级允许的富媒体内容', async () => {
     const created = await call('POST', '/media-docs', { name: '学习材料', blocks: [{ id: 'BLOCK-NEW', type: 'text', text: '课程正文' }] });
     const id = created.data.id;

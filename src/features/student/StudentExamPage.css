@@ -1,0 +1,42 @@
+.exam-workspace:fullscreen {
+  overflow: auto;
+  padding: clamp(16px, 3vw, 44px) max(16px, calc((100vw - 1200px) / 2));
+  background: var(--color-bg, #f5f7fa);
+  color: var(--color-text);
+}
+
+.exam-monitor-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.exam-camera {
+  display: block;
+  width: min(100%, 11rem);
+  border-radius: var(--radius-sm);
+}
+
+.exam-question-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 16px;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+.exam-question-nav .btn {
+  min-width: 2.5rem;
+}
+
+.exam-workspace .exam-item {
+  scroll-margin-top: 2rem;
+}
+
+.exam-form-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}

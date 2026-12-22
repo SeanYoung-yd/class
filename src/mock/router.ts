@@ -4,19 +4,23 @@ import { coreRoutes } from './handlers/core';
 import { designRoutes } from './handlers/design';
 import { contentRoutes } from './handlers/content';
 import { assessmentRoutes } from './handlers/assessment';
+import { peerRoutes } from './handlers/peer';
 import { analyticsRoutes } from './handlers/analytics';
 import { researchRoutes } from './handlers/research';
 import { adminRoutes } from './handlers/admin';
 import { classroomRoutes } from './handlers/classroom';
 import { liveRoutes } from './handlers/live';
+import { modelRoutes } from './handlers/models';
 import type { SessionUser } from '@/types/domain';
+
+export { requirePersistentExamStorage } from './persistence';
 
 export interface Route {
   method: string;
   pattern: string;
   handler: (ctx: Ctx) => unknown | Promise<unknown>;
 }
-export const routes: Route[] = [...coreRoutes, ...designRoutes, ...contentRoutes, ...assessmentRoutes, ...analyticsRoutes, ...researchRoutes, ...adminRoutes, ...classroomRoutes, ...liveRoutes];
+export const routes: Route[] = [...coreRoutes, ...designRoutes, ...contentRoutes, ...modelRoutes, ...assessmentRoutes, ...peerRoutes, ...analyticsRoutes, ...researchRoutes, ...adminRoutes, ...classroomRoutes, ...liveRoutes];
 
 function match(pattern: string, path: string): Record<string, string> | null {
   const p = pattern.split('/').filter(Boolean);

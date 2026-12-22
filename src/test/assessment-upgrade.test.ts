@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SessionUser } from '@/types/domain';
-import { getDb, patchItem, resetAll } from '@/mock/db';
+import { getDb, patchItem, patchMeta, reloadDb, resetAll } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 
 const cid = 'COURSE-CSI-001';
@@ -14,10 +14,56 @@ const call = (method: string, route: string, body?: unknown, session = teacher, 
 beforeEach(() => resetAll());
 afterEach(() => resetAll());
 
+describe('作业互评分配', () => {
+  const reviewer: SessionUser = { ...student, userId: 'STU-02', account: 'STU-02', studentId: 'STU-02' };
+  const configure = (id: string, reviewerIds: string[]) => call('PUT', `/peer/configuration/${id}`, { reviewerIds });
+  const list = (session: SessionUser) => call('GET', '/peer/assignments', undefined, session);
+  const review = (id: string, session: SessionUser) => call('POST', '/peer/reviews', { assignmentId: id, score: 85, comment: '论证清楚，可以补充实例。' }, session);
+
+  it('按具体作业和学生分配，撤回待评保留已提交评语', async () => {
+    const draftId = 'ASSIGN-001';
+    const selectedId = 'ASSIGN-003';
+    expect((await list(reviewer)).data.reviewsToDo).toEqual([]);
+    expect((await configure(selectedId, ['STU-01'])).error?.status).toBe(422);
+    expect((await configure(selectedId, ['OTHER-COURSE'])).error?.status).toBe(422);
+    expect((await call('GET', '/peer/configuration', undefined, reviewer)).error?.status).toBe(403);
+    expect((await call('PUT', `/peer/configuration/${selectedId}`, { reviewerIds: ['STU-02'] }, reviewer)).error?.status).toBe(403);
+    expect((await configure(selectedId, ['STU-02', 'STU-02'])).data.reviewerIds).toEqual(['STU-02']);
+    expect((await configure('ASSIGN-002', ['STU-01'])).data.reviewerIds).toEqual(['STU-01']);
+    expect((await configure(draftId, ['STU-02'])).data.reviewerIds).toEqual(['STU-02']);
+    expect((await configure(draftId, [])).data.reviewerIds).toEqual([]);
+    reloadDb();
+
+    const todo = (await list(reviewer)).data.reviewsToDo;
+    expect(todo).toEqual([expect.objectContaining({ id: selectedId, title: '讯问规范作业', score: null })]);
+    expect((await list(student)).data.reviewsToDo.map((item: any) => item.id)).toEqual(['ASSIGN-002']);
+    expect((await review(draftId, reviewer)).error?.status).toBe(403);
+    expect((await review(selectedId, student)).error?.status).toBe(403);
+    expect((await review(selectedId, reviewer)).data.idempotent).toBe(false);
+    expect((await review(selectedId, reviewer)).data.idempotent).toBe(true);
+    expect((await configure(selectedId, [])).data.reviewerIds).toEqual([]);
+    const result = (await list(teacher)).data.items;
+    expect(result).toContainEqual(expect.objectContaining({ id: selectedId, score: 85, teacherScore: null }));
+    expect(result).toContainEqual(expect.objectContaining({ id: 'ASSIGN-002', reviewerCount: 1, submittedCount: 1, participation: 100 }));
+    expect((await list(reviewer)).data.reviewsToDo).toEqual([expect.objectContaining({ id: selectedId, score: 85 })]);
+    expect((await call('PUT', `/peer/assignments/${selectedId}/grade`, { score: 89 }, reviewer)).error?.status).toBe(403);
+    expect((await call('PUT', `/peer/assignments/${selectedId}/grade`, { score: 90 })).data.score).toBe(90);
+    expect((await call('GET', `/peer/configuration/${selectedId}`)).data).toMatchObject({ teacherScore: 90, reviews: [{ reviewer: 'STU-02', score: 85 }] });
+    expect((await list(student)).data.items).toContainEqual(expect.objectContaining({ id: selectedId, teacherScore: 90, total: 61.5 }));
+    expect((await call('PUT', '/peer/weights', { teacherWeight: -10, studentWeight: 50, participationWeight: 60 })).error?.code).toBe('WEIGHT_SUM_INVALID');
+  });
+
+  it('保留已有互评，并绑定到原来那一份作业', async () => {
+    patchMeta({ peerReviews: [{ assignmentId: 'PEER-001', courseId: cid, reviewer: 'STU-02', score: 79, comment: '旧评语' }] });
+    expect((await list(reviewer)).data.reviewsToDo).toEqual([expect.objectContaining({ id: 'ASSIGN-001', score: 79, comment: '旧评语' })]);
+    expect((await list(teacher)).data.items).toEqual([expect.objectContaining({ id: 'ASSIGN-001', score: 79, teacherScore: 90 })]);
+  });
+});
+
 describe('考核闭环', () => {
-  it('按 1%、2%、3%、80% 组出各三套，题干不重复并保留历次结果', async () => {
+  it('按 0%、1%、2%、3%、80% 组出各三套，题干不重复并保留历次结果', async () => {
     const ids = new Set<string>();
-    for (const repeatRatePercent of [1, 2, 3, 80]) {
+    for (const repeatRatePercent of [0, 1, 2, 3, 80]) {
       const result = await call('POST', '/papers/generate', { repeatRatePercent, setCount: 3 });
       expect(result.error).toBeUndefined();
       expect(result.data.papers).toHaveLength(3);
@@ -29,8 +75,34 @@ describe('考核闭环', () => {
       }
       expect(result.data.pairwise).toHaveLength(3);
       expect(result.data.pairwise.every((pair: any) => pair.same === result.data.plan.k)).toBe(true);
+      if (repeatRatePercent === 0) {
+        expect(result.data.plan).toMatchObject({ n: 100, k: 0, uniqueQuestionCount: 300 });
+        expect(new Set(result.data.papers.flatMap((paper: any) => paper.items.map((item: any) => item.questionId))).size).toBe(300);
+      }
     }
-    expect(ids.size).toBe(12);
+    expect(ids.size).toBe(15);
+  });
+
+  it('拒绝非整数的重复率，且题库无可用题时不会保存 0% 空卷', async () => {
+    for (const invalid of [-0.1, 0.5, 81, '']) {
+      expect((await call('POST', '/papers/generate', { repeatRatePercent: invalid })).error?.code).toBe('PAPER_RATE_INVALID');
+    }
+    const before = (await call('GET', '/papers')).data.total;
+    const request = await call('POST', '/papers/generate', { repeatRatePercent: 0, kpIds: ['无对应知识点'] });
+    expect(request.error?.code).toBe('PAPER_BANK_INSUFFICIENT');
+    expect((await call('GET', '/papers')).data.total).toBe(before);
+  });
+
+  it('同一重复率的两次组卷保存独立批次，重载后可查到各自的三套试卷', async () => {
+    const generate = () => call('POST', '/papers/generate', { repeatRatePercent: 0, setCount: 3, newBatch: true });
+    const first = (await generate()).data;
+    const second = (await generate()).data;
+    expect(second.batchId).not.toBe(first.batchId);
+    reloadDb();
+    const batches = (await call('GET', `/paper-batches?batchId=${encodeURIComponent(first.batchId)}`)).data;
+    expect(batches.items.map((batch: any) => batch.id)).toEqual([second.batchId, first.batchId]);
+    expect(batches.selected.papers.map((paper: any) => paper.id)).toEqual(first.papers.map((paper: any) => paper.id));
+    expect(batches.selected.pairwise.map((pair: any) => pair.same)).toEqual([0, 0, 0]);
   });
 
   it('学生不能提前取卷，错误来源 IP 或缺失考试码不能开考，答卷重复提交不改分', async () => {

@@ -1,10 +1,13 @@
 import { request } from './client';
-import type { VideoAttendanceEvent } from '@/domain/attendance';
+import type { AttendancePolicy, AttendanceReviewResult, VideoAttendanceEvent } from '@/domain/attendance';
+import type { PaperBatch } from '@/domain/papers';
+import type { PortalPlan } from '@/domain/portalMaterials';
+import type { InspectModel, ModelEmbedTarget, ModelGeneration, ModelPartLabel, TeachingHotspot } from '@/domain/model3d';
 import type {
   AnswerSheet, AssetSpec, AttendanceRecord, BenchmarkCourse, ChainMessage, ChainResource, ComplianceEvidence,
-  Course, CourseContext, DedupReport, Deliverable, ExhibitionBoard, Graph, GraphEdge, Job, KnowledgePoint, Literature,
-  MetricOverview, Notification, Paper, PeerAssignment, PeerWeight, PracticeScenario, PublicItem, Question,
-  SessionUser, StarChain, Student, TaskPoint, TierRule, Warning
+  Course, CourseContext, DedupReport, Deliverable, Exam, ExamListItem, ExamSettings, ExhibitionBoard, Graph, GraphEdge, Job, KbDocument, KnowledgePoint, Literature,
+  MetricOverview, Model3D, Notification, Paper, PeerAssignmentDetail, PeerConfiguration, PeerResult, PeerReview, PeerReviewItem, PeerWeight, PracticeScenario, Progress, PublicItem, Question,
+  ProctorEvent, SessionUser, StarChain, Student, TaskPoint, TierRule, Warning
 } from '@/types/domain';
 
 type Q = Record<string, unknown> | undefined;
@@ -76,10 +79,13 @@ export const api = {
     learningPath: (cid: string, sid: string) => get<any>(`${c(cid)}/learning-path/${sid}`),
     saveTier: (cid: string, tierId: string, body: any) => request<any>('PATCH', `${c(cid)}/tiers/${tierId}`, body),
     groupStatus: (cid: string, gid: string, studentId?: string) => get<any>(`${c(cid)}/groups/${gid}/status`, { studentId }),
+    start: (cid: string, taskPointId: string) => post<Progress>(`${c(cid)}/progress/start`, { taskPointId }),
     complete: (cid: string, taskPointId: string, evidence: Record<string, unknown> = {}) => post<any>(`${c(cid)}/progress`, { taskPointId, ...evidence })
   },
   portal: {
     get: (cid: string) => get<any>(`${c(cid)}/portal`),
+    materialsDraft: (cid: string) => get<{ intro: string; coverImage: string; promo: string }>(`${c(cid)}/portal/materials-draft`),
+    aiDraft: (cid: string) => request<PortalPlan>('POST', `${c(cid)}/portal/ai-draft`, undefined, { timeoutMs: 95000 }),
     save: (cid: string, body: any) => put<any>(`${c(cid)}/portal`, body)
   },
   exhibition: {
@@ -95,9 +101,13 @@ export const api = {
   kb: {
     sync: (cid: string, mode: 'full' | 'incremental') => post<any>(`${c(cid)}/kb/sync`, { mode }),
     status: (cid: string) => get<any>(`${c(cid)}/kb/sync/status`),
-    documents: (cid: string) => get<any[]>(`${c(cid)}/kb/documents`),
+    documents: (cid: string) => get<(Omit<KbDocument, 'chunks'> & { chunkCount: number; charCount: number })[]>(`${c(cid)}/kb/documents`),
     document: (cid: string, did: string) => get<any>(`${c(cid)}/kb/documents/${did}`),
     import: (cid: string, files: any[]) => post<any>(`${c(cid)}/kb/documents/import`, { files }),
+    importLiterature: (cid: string, libraryId: string, literatureIds: string[]) =>
+      post<{ documents: Pick<KbDocument, 'id' | 'name'>[]; imported: number; skipped: number }>(
+        `${c(cid)}/kb/documents/import-literatures`, { libraryId, literatureIds }
+      ),
     updateChunk: (cid: string, chid: string, body: any) => put<any>(`${c(cid)}/kb/chunks/${chid}`, body),
     deleteChunk: (cid: string, chid: string) => del<any>(`${c(cid)}/kb/chunks/${chid}`),
     ask: (cid: string, question: string) => post<any>(`${c(cid)}/kb/ask`, { question }),
@@ -129,20 +139,30 @@ export const api = {
     records: (cid: string, tpid: string) => get<any>(`${c(cid)}/video/${tpid}/records`)
   },
   models: {
-    list: (cid: string, query?: Q) => get<any>(`${c(cid)}/models`, query),
-    get: (cid: string, mid: string) => get<any>(`${c(cid)}/models/${mid}`),
-    saveHotspots: (cid: string, mid: string, hotspots: any[]) => put<any>(`${c(cid)}/models/${mid}/hotspots`, { hotspots }),
-    detect: (cid: string, mid: string) => post<any>(`${c(cid)}/models/${mid}/detect`),
-    generate: (cid: string, mid: string, body: any) => post<any>(`${c(cid)}/models/${mid}/generate`, body),
-    embed: (cid: string, mid: string, taskPointId: string) => post<any>(`${c(cid)}/models/${mid}/embed`, { taskPointId })
+    list: (cid: string, query?: Q) => get<{ items: (Omit<Model3D, 'spec'> & { publicModel: boolean; partCount: number })[]; total: number }>(`${c(cid)}/models`, query),
+    get: (cid: string, mid: string, publicModel = false) => get<Model3D>(`${c(cid)}/models/${mid}`, { public: publicModel ? '1' : undefined }),
+    status: (cid: string) => get<{ generation: boolean }>(`${c(cid)}/models/status`),
+    reuse: (cid: string, mid: string) => post<Model3D>(`${c(cid)}/models/${mid}/reuse`),
+    saveHotspots: (cid: string, mid: string, hotspots: TeachingHotspot[]) => put<Model3D>(`${c(cid)}/models/${mid}/hotspots`, { hotspots }),
+    detect: (cid: string, mid: string, input: InspectModel) => request<{ parts: ModelPartLabel[]; source: 'ai' | 'geometry' }>(
+      'POST', `${c(cid)}/models/${mid}/detect`, input, { timeoutMs: 100_000 }
+    ),
+    generate: (cid: string, body: ModelGeneration) => request<Model3D>('POST', `${c(cid)}/models/generate`, body, { timeoutMs: 100_000 }),
+    targets: (cid: string, mid: string) => get<ModelEmbedTarget[]>(`${c(cid)}/models/${mid}/targets`),
+    embed: (cid: string, mid: string, taskPointId: string, options: { autoplay?: boolean; enabled?: boolean } = {}) =>
+      post<{ embeddedAt: string; enabled: boolean }>(`${c(cid)}/models/${mid}/embed`, { taskPointId, ...options })
   },
   attendance: {
+    captureEntry: (cid: string, image: string, captureId: string) =>
+      request<{ record: AttendanceRecord }>('POST', `${c(cid)}/attendance/entry-capture`, { image }, { idempotencyKey: captureId }),
     captureVideo: (cid: string, tpid: string, event: VideoAttendanceEvent, image: string) =>
       post<{ record: AttendanceRecord; blocked: boolean }>(c(cid) + '/taskpoints/' + encodeURIComponent(tpid) + '/video-attendance', { event, image }),
-    policy: (cid: string) => get<any>(`${c(cid)}/attendance/policy`),
-    savePolicy: (cid: string, body: any) => put<any>(`${c(cid)}/attendance/policy`, body),
+    policy: (cid: string) => get<AttendancePolicy>(`${c(cid)}/attendance/policy`),
+    savePolicy: (cid: string, body: AttendancePolicy) => put<AttendancePolicy>(`${c(cid)}/attendance/policy`, body),
     capture: (cid: string, body: any) => post<any>(`${c(cid)}/attendance/capture`, body),
-    records: (cid: string, query?: Q) => get<any>(`${c(cid)}/attendance/records`, query),
+    records: (cid: string, query?: Q) => get<{ items: AttendanceRecord[]; page: number; pageSize: number; total: number }>(`${c(cid)}/attendance/records`, query),
+    review: (cid: string, rid: string, result: AttendanceReviewResult) =>
+      put<{ record: AttendanceRecord }>(`${c(cid)}/attendance/records/${encodeURIComponent(rid)}/review`, { result }),
     image: (cid: string, rid: string) => get<any>(`${c(cid)}/attendance/records/${rid}/image`),
     enter: (cid: string, body?: any) => post<any>(`${c(cid)}/attendance/enter`, body ?? {}),
     saveImage: (cid: string, rid: string, body: any) => put<any>(`${c(cid)}/attendance/records/${rid}/image`, body)
@@ -161,22 +181,35 @@ export const api = {
   assessment: {
     questions: (cid: string, query?: Q) => get<{ items: Question[]; total: number; page: number; pageSize: number; meta?: any }>(`${c(cid)}/questions`, query),
     stats: (cid: string) => get<any>(`${c(cid)}/questions/stats`),
-    papers: (cid: string) => get<{ items: Paper[]; total: number }>(`${c(cid)}/papers`),
-    generate: (cid: string, body: any) => post<any>(`${c(cid)}/papers/generate`, body),
+    papers: (cid: string, query?: Q) => get<{ items: Paper[]; total: number; page: number; pageSize: number }>(`${c(cid)}/papers`, query),
+    paperBatches: (cid: string, query?: Q) => get<{ items: PaperBatch[]; selected?: PaperBatch; total: number; pageSize: number }>(`${c(cid)}/paper-batches`, query),
+    generate: (cid: string, body: any, idempotencyKey?: string) => request<any>('POST', `${c(cid)}/papers/generate`, body, { idempotencyKey }),
     paper: (cid: string, pid: string) => get<any>(`${c(cid)}/papers/${pid}`),
     diff: (cid: string, pid: string) => get<any>(`${c(cid)}/papers/${pid}/diff`),
+    exams: (cid: string) => get<{ items: ExamListItem[]; teachingNow: string }>(`${c(cid)}/exams`),
+    createExam: (cid: string, body: ExamSettings, idempotencyKey?: string) => request<Exam>('POST', `${c(cid)}/exams`, body, { idempotencyKey }),
     exam: (cid: string, eid: string) => get<any>(`${c(cid)}/exams/${eid}`),
     settings: (cid: string, eid: string, body: any) => put<any>(`${c(cid)}/exams/${eid}/settings`, body),
     start: (cid: string, eid: string, body: any) => post<any>(`${c(cid)}/exams/${eid}/start`, body),
     addEvent: (cid: string, eid: string, body: any) => post<any>(`${c(cid)}/exams/${eid}/events`, body),
+    reviewExamEvent: (cid: string, eid: string, eventId: string, reviewStatus: 'confirmed' | 'flagged') => put<ProctorEvent>(`${c(cid)}/exams/${eid}/events/${eventId}/review`, { reviewStatus }),
+    examEventImage: (cid: string, eid: string, eventId: string) => get<{ image: string }>(`${c(cid)}/exams/${eid}/events/${eventId}/image`),
     events: (cid: string, eid: string) => get<any>(`${c(cid)}/exams/${eid}/events`),
     examPaper: (cid: string, eid: string) => get<any>(`${c(cid)}/exams/${eid}/paper`),
-    submitExam: (cid: string, eid: string, answers: Record<string, string>) => post<{ id: string; score: number | null; status: string }>(`${c(cid)}/exams/${eid}/submit`, { answers })
+    saveExamDraft: (cid: string, eid: string, changes: Record<string, string>) => put<{ answers: Record<string, string> }>(`${c(cid)}/exams/${eid}/draft`, { changes }),
+    submitExam: (cid: string, eid: string, changes: Record<string, string>) => post<{ id: string; score: number | null; status: string; comment: string; answers: Record<string, string>; idempotent: boolean }>(`${c(cid)}/exams/${eid}/submit`, { changes })
   },
   grading: {
-    sheets: (cid: string, query?: Q) => get<{ items: AnswerSheet[]; total: number }>(`${c(cid)}/answer-sheets`, query),
+    sheets: (cid: string, query?: Q) => get<{
+      items: (Omit<AnswerSheet, 'image' | 'aiGrade'> & { examName: string; sample?: boolean })[];
+      total: number; page: number; pageSize: number;
+      exams: { id: string; name: string }[];
+      questions: Pick<Question, 'id' | 'stem'>[];
+      selectedQuestion: Question | null;
+    }>(`${c(cid)}/answer-sheets`, query),
     sheet: (cid: string, sheetId: string) => get<any>(`${c(cid)}/answer-sheets/${sheetId}`),
     grade: (cid: string, sheetId: string, body: any) => put<any>(`${c(cid)}/answer-sheets/${sheetId}/grade`, body),
+    saveImage: (cid: string, sheetId: string, image: string) => put<{ image: string }>(`${c(cid)}/answer-sheets/${sheetId}/image`, { image }),
     annotate: (cid: string, sheetId: string, body: any) => post<any>(`${c(cid)}/answer-sheets/${sheetId}/annotations`, body),
     gradeQuestion: (cid: string, sheetId: string, qid: string, score: number, comment?: string) => put<any>(`${c(cid)}/answer-sheets/${sheetId}/answers/${qid}`, { score, comment }),
     aiGrade: (cid: string, sheetId: string, body: any) => post<any>(`${c(cid)}/answer-sheets/${sheetId}/ai-grade`, body),
@@ -184,10 +217,14 @@ export const api = {
   },
   peer: {
     weights: (cid: string) => get<PeerWeight>(`${c(cid)}/peer/weights`),
-    saveWeights: (cid: string, body: any) => put<PeerWeight>(`${c(cid)}/peer/weights`, body),
-    assignments: (cid: string) => get<{ items: PeerAssignment[]; total: number }>(`${c(cid)}/peer/assignments`),
-    assignment: (cid: string, aid: string) => get<any>(`${c(cid)}/peer/assignments/${aid}`),
-    review: (cid: string, assignmentId: string) => post<any>(`${c(cid)}/peer/reviews`, { assignmentId })
+    saveWeights: (cid: string, body: Pick<PeerWeight, 'teacherWeight' | 'studentWeight' | 'participationWeight'>) => put<PeerWeight>(`${c(cid)}/peer/weights`, body),
+    assignments: (cid: string, page = 1) => get<{ items: PeerResult[]; total: number; pageSize: number; reviewsToDo?: PeerReviewItem[] }>(`${c(cid)}/peer/assignments`, { page }),
+    assignment: (cid: string, aid: string) => get<PeerResult & { weights: PeerWeight }>(`${c(cid)}/peer/assignments/${encodeURIComponent(aid)}`),
+    configuration: (cid: string) => get<PeerConfiguration>(`${c(cid)}/peer/configuration`),
+    assignmentReview: (cid: string, assignmentId: string) => get<PeerAssignmentDetail>(`${c(cid)}/peer/configuration/${encodeURIComponent(assignmentId)}`),
+    gradeAssignment: (cid: string, assignmentId: string, score: number) => put<{ score: number }>(`${c(cid)}/peer/assignments/${encodeURIComponent(assignmentId)}/grade`, { score }),
+    saveConfiguration: (cid: string, assignmentId: string, reviewerIds: string[]) => put<{ assignmentId: string; reviewerIds: string[] }>(`${c(cid)}/peer/configuration/${encodeURIComponent(assignmentId)}`, { reviewerIds }),
+    review: (cid: string, assignmentId: string, score: number, comment: string) => post<{ review: PeerReview; idempotent: boolean }>(`${c(cid)}/peer/reviews`, { assignmentId, score, comment })
   },
   dedup: {
     assignments: (cid: string) => get<{ items: any[]; total: number }>(`${c(cid)}/assignments`),
@@ -211,7 +248,9 @@ export const api = {
     imports: (cid: string, iid: string) => get<any>(`${c(cid)}/analytics/imports/${iid}`)
   },
   research: {
-    literatures: (cid: string) => get<any[]>(`${c(cid)}/research/literatures`),
+    literatures: (cid: string) => get<Pick<Literature, 'id' | 'title' | 'authors' | 'language' | 'pageCount' | 'category' | 'status' | 'aiGenerated' | 'reviewStatus' | 'publishedToStudents' | 'sourceUrl'>[]>(`${c(cid)}/research/literatures`),
+    importLiterature: (cid: string, body: { title: string; authors: string; language: Literature['language']; content: string; sourceUrl: string }) => post<{ id: string }>(`${c(cid)}/research/literatures`, body),
+    publishLiterature: (cid: string, lid: string, published: boolean) => put<{ publishedToStudents: boolean }>(`${c(cid)}/research/literatures/${encodeURIComponent(lid)}/publication`, { published }),
     literature: (cid: string, lid: string, page?: number) => get<Literature & { currentPage: number; page: any }>(`${c(cid)}/research/literatures/${lid}`, { page }),
     ask: (cid: string, lid: string, question: string) => post<any>(`${c(cid)}/research/literatures/${lid}/ask`, { question }),
     wordcloud: (cid: string, lid: string, type?: string) => get<any>(`${c(cid)}/research/literatures/${lid}/wordcloud`, { type }),

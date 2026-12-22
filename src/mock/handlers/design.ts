@@ -1,11 +1,14 @@
 import type { Route } from '../router';
 import type { Graph, GraphEdge, GraphNode, KnowledgePoint, KpRelation, ProblemGraph, Progress, Score, LearningRecord, TaskPoint, TierRule, Task, SessionUser } from '@/types/domain';
-import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts } from '../db';
-import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError, courseObject } from './util';
+import { getDb, patchItem, patchMeta, createItem, deleteItem, replaceCollection, counts, reloadDb } from '../db';
+import { taskLearningChanged } from '../persistence';
+import { ok, courseOf, requireSession, requireTeacher, studentSelf, num, paginate, MockError, courseObject, type Ctx } from './util';
 import { evaluateGate, resolveTier, validateTiers, validateGraph, gateSummary, recomputeStudentScore } from '../rules';
 import { validateTierBinding, tierIntersection, visibleTaskPointIds } from '@/domain/tiers';
 import { isKnowledgeRelationType, knowledgeRelationType, KNOWLEDGE_RELATION_LABELS } from '@/domain/knowledgeRelations';
-import { portalView } from '../selectors/portal';
+import { portalDraft, portalView } from '../selectors/portal';
+import { completeCourseAi } from '../model-ai';
+import { isPortalMaterialKey, portalPlanSchema } from '@/domain/portalMaterials';
 import { computeCompletion } from '../selectors/student';
 import { tierLabel, taskPointTypeLabel, TASK_POINT_TYPE_LABEL } from '@/data/labels';
 
@@ -86,6 +89,17 @@ export function taskPointGate(db: ReturnType<typeof getDb>, sid: string, tp: Tas
 }
 export function requireStudentTask(db: ReturnType<typeof getDb>, sid: string, tp: TaskPoint) {
   if (!studentCanAccess(db, sid, tp)) throw new MockError(404, 'NOT_FOUND', '对象不存在或无权访问');
+}
+function learningProgressContext(ctx: Ctx) {
+  const { db, cid, session } = courseOf(ctx);
+  const sid = session.studentId;
+  if (session.role !== 'student' || !sid) throw new MockError(403, 'PREVIEW_READONLY', '请使用学生账号记录学习进度');
+  const tp = tpOf(db, String(ctx.body?.taskPointId ?? ctx.body?.tpid ?? ''), cid);
+  requireStudentTask(db, sid, tp);
+  if (!['video', 'doc', 'quiz', 'homework'].includes(tp.type)) throw new MockError(422, 'VALIDATION_FAILED', '本任务点由教师确认完成');
+  const gate = taskPointGate(db, sid, tp);
+  if (gate?.locked) throw new MockError(403, 'TASKPOINT_LOCKED', gate.notice ?? '任务点未解锁', gate);
+  return { db, cid, session, sid, tp };
 }
 function knowledgeVisible(db: ReturnType<typeof getDb>, kp: KnowledgePoint, sid?: string | null) {
   const classIds = (db.meta.resourceMetadata as Record<string, Record<string, { classIds?: string[] }>> | undefined)?.[kp.courseId]?.[`kp:${kp.id}`]?.classIds;
@@ -345,10 +359,15 @@ export const designRoutes: Route[] = [
     const realType = ['video','doc','quiz','homework'].includes(tp.type);
     const checkinOpen = tp.type === 'checkin' || tp.type === 'custom' && workspace(db, cid).checkins.includes(tp.id);
     const learning = locked ? null : realType ? learningFor(db, tp) : { kind: 'generic', typeLabel: taskPointTypeLabel(tp.type), checkinOpen, notice: tp.description };
+    const modelEmbeds = locked ? [] : (tp.modelEmbeds ?? []);
+    const embeddedModels = modelEmbeds.flatMap((embed) => {
+      const model = db.models.find((item) => item.courseId === cid && item.id === embed.modelId);
+      return model ? [{ ...embed, name: model.name }] : [];
+    });
     const submissions = tp.type === 'homework' ? db.assignments.filter((item) => item.courseId === cid &&
       item.id === `WORK-${tp.id}-${item.studentId}` &&
       (session.role !== 'student' || (!locked && item.studentId === sid))) : [];
-    return ok({ ...tp, typeLabel: taskPointTypeLabel(tp.type), resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), learning, submissions, rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null, materializedScore: db.scores.find((s) => s.studentId === sid && s.taskPointId === tp.id)?.score ?? null });
+    return ok({ ...tp, modelEmbeds, embeddedModels, typeLabel: taskPointTypeLabel(tp.type), resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), learning, submissions, rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null, materializedScore: db.scores.find((s) => s.studentId === sid && s.taskPointId === tp.id)?.score ?? null });
   }},
   { method: 'POST', pattern: '/courses/:cid/taskpoints', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
@@ -384,11 +403,16 @@ export const designRoutes: Route[] = [
   }},
   { method: 'PUT', pattern: '/courses/:cid/taskpoints/:tpid', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
-    const patch: Record<string, unknown> = {};
+    const patch: Partial<TaskPoint> = {};
     if (ctx.body?.type !== undefined && !Object.prototype.hasOwnProperty.call(TASK_POINT_TYPE_LABEL, ctx.body.type)) throw new MockError(422, 'VALIDATION_FAILED', '请选择任务点类型');
     if (ctx.body?.name !== undefined && !String(ctx.body.name).trim()) throw new MockError(422, 'VALIDATION_FAILED', '任务点名称不能为空');
-    ['name','description','type','elective','tierTag','durationSec','effectiveDurationSec','resourceId'].forEach((k) => { if (ctx.body?.[k] !== undefined) patch[k] = ctx.body[k]; });
+    (['name','description','type','elective','tierTag','durationSec','effectiveDurationSec','resourceId'] as const).forEach((k) => {
+      if (ctx.body?.[k] !== undefined) Object.assign(patch, { [k]: ctx.body[k] });
+    });
+    const learningChanged = !tp.learningEdited && taskLearningChanged(tp, patch);
+    if (learningChanged) patch.learningEdited = true;
     const next = patchItem('taskPoints', tp.id, patch, { actor: ctx.session?.userId ?? 'unknown', action: '编辑任务点', detail: tp.id });
+    if (learningChanged) reloadDb();
     return ok(next);
   }},
   { method: 'PUT', pattern: '/courses/:cid/taskpoints/:tpid/elective', handler: (ctx) => {
@@ -743,14 +767,16 @@ export const designRoutes: Route[] = [
     const { db, cid } = courseOf(ctx); const group = courseObject(db.taskGroups, ctx.params.gid, cid, '分组不存在'); const sid = String(ctx.query.studentId ?? (ctx.session?.role === 'student' ? ctx.session.studentId : 'STU-01'));
     return ok(gateStatusFor(db, sid ?? 'STU-01', group.id));
   }},
+  { method: 'POST', pattern: '/courses/:cid/progress/start', handler: (ctx) => {
+    const { db, cid, session, sid, tp } = learningProgressContext(ctx);
+    const previous = progressOf(db, sid, tp.id);
+    if (previous && previous.status !== 'not_started') return ok(previous);
+    const progress: Progress = { id: `PRG-${sid}-${tp.id}`, courseId: cid, studentId: sid, taskPointId: tp.id, status: 'in_progress', score: null, maxScore: 100, updatedAt: db.meta.teachingNow };
+    return ok(previous ? patchItem('progress', previous.id, { status: progress.status, updatedAt: progress.updatedAt })
+      : createItem('progress', progress, { actor: session.userId, action: '开始学习', detail: tp.id }));
+  }},
   { method: 'POST', pattern: '/courses/:cid/progress', handler: (ctx) => {
-    const { db, cid } = courseOf(ctx); const s = requireSession(ctx);
-    if (s.role !== 'student') throw new MockError(403, 'PREVIEW_READONLY', '教师预览不产生学习记录；请使用学生账号完成');
-    const tp = tpOf(db, String(ctx.body?.taskPointId ?? ctx.body?.tpid ?? ''), cid); const sid = s.studentId as string;
-    requireStudentTask(db, sid, tp);
-    if (!['video', 'doc', 'quiz', 'homework'].includes(tp.type)) throw new MockError(422, 'VALIDATION_FAILED', '本任务点由教师确认完成');
-    const group = db.taskGroups.find((g) => g.courseId === cid && g.taskPointIds.includes(tp.id));
-    if (group) { const gate = gateStatusFor(db, sid, group.id); if (gate.locked) throw new MockError(403, 'TASKPOINT_LOCKED', gate.notice ?? '任务点未解锁', gate); }
+    const { db, cid, session: s, sid, tp } = learningProgressContext(ctx);
     let score: number | null; let learningEvidence: Record<string, unknown>;
     if (tp.type === 'video') {
       const asset = db.videoAssets.find((a) => a.taskPointId === tp.id);
@@ -811,11 +837,36 @@ export const designRoutes: Route[] = [
     const view = portalView(db, cid);
     return ok({ ...view, mode: ctx.session?.role === 'student' ? 'learn' : 'edit' });
   }},
+  { method: 'GET', pattern: '/courses/:cid/portal/materials-draft', handler: (ctx) => {
+    requireTeacher(ctx);
+    const { db, course } = courseOf(ctx);
+    return ok(portalDraft(db, course));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/portal/ai-draft', handler: async (ctx) => {
+    requireTeacher(ctx);
+    const { db, course } = courseOf(ctx);
+    const context = portalDraft(db, course).intro;
+    const plan = await completeCourseAi(
+      '你为大学课程制作招生和学习导览。仅根据给出的课程名称、简介和章节撰写中文素材，避免添加未提供的学校承诺或案例细节。输出纯 JSON，包含 intro（课程简介，80 至 260 字），cover（headline 不超过 30 字，tagline 不超过 75 字），scenes（3 至 5 幕，每幕含 title 不超过 25 字、caption 不超过 95 字）。各幕应侧重不同的课程内容或学习目标，短句适合做动态字幕。',
+      JSON.stringify({ course: course.name, context }), undefined, portalPlanSchema, '课程素材草稿'
+    );
+    return ok(plan);
+  }},
   { method: 'PUT', pattern: '/courses/:cid/portal', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    const intro = String(ctx.body?.intro ?? '').trim();
+    requireTeacher(ctx); const { db, cid, course } = courseOf(ctx);
+    const current = portalView(db, cid);
+    const intro = String(ctx.body?.intro ?? current.intro).trim();
     if (!intro) throw new MockError(422, 'VALIDATION_FAILED', '课程简介不能为空');
-    const next = { intro: intro.slice(0, 1200), images: num(ctx.body?.images, 0), promo: String(ctx.body?.promo ?? ''), published: !!ctx.body?.published, embedded: !!ctx.body?.embedded, updatedAt: db.meta.teachingNow };
+    const materials = portalDraft(db, course);
+    const coverImage = String(ctx.body?.coverImage ?? current.coverImage);
+    const promo = String(ctx.body?.promo ?? current.promo);
+    if ((coverImage && coverImage !== materials.coverImage && coverImage !== current.coverImage && !isPortalMaterialKey(coverImage, cid, 'cover')) ||
+      (promo && promo !== materials.promo && promo !== current.promo && !isPortalMaterialKey(promo, cid, 'promo'))) {
+      throw new MockError(422, 'VALIDATION_FAILED', '请选择本课程的门户素材');
+    }
+    const next = { intro: Array.from(intro).slice(0, 1200).join(''), coverImage, promo,
+      images: coverImage ? 1 : num(ctx.body?.images, current.images), published: !!(ctx.body?.published ?? current.published),
+      embedded: !!(ctx.body?.embedded ?? current.embedded), updatedAt: db.meta.teachingNow };
     const portals = { ...(((db.meta as any).portals ?? {}) as Record<string, unknown>), [cid]: next };
     patchMeta({ portals });
     const view = portalView(getDb(), cid);

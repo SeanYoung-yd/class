@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { PageRequestError } from '@/components/PageRequestError';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, StatCard, StateView, Loading, Field, Progress } from '@/components/ui';
 import { fmtDate, useAsyncAction } from '../common';
 import { httpMode, request } from '@/api/client';
+import { CourseEntryCapture } from '@/features/attendance/CourseEntryCapture';
 import './CoursesPages.css';
 
 type CourseLink = { name: string; path: string; stat: string };
 
 export function CoursesPage() {
   const q = useQuery({ queryKey: ['courses'], queryFn: () => api.courses.list() });
+  const student = useSession((state) => state.user?.role === 'student');
   return <div>
     <PageHeader title="我的课程" />
     {q.isLoading ? <Loading /> : q.isError ? <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} /> : !q.data?.length ? <StateView title="暂无课程" /> : (
@@ -26,7 +28,7 @@ export function CoursesPage() {
             <p>{c.description}</p>
             <div className="courses-directory-id"><span>课程编号</span><span className="mono">{c.id}</span></div>
             <nav className="btn-row" aria-label={`${c.name}入口`}>
-              <Link className="btn btn-primary" to={`/c/${c.id}/overview`}>进入课程</Link>
+              <Link className="btn btn-primary" to={`/c/${c.id}/overview`} state={student ? { captureAttendance: true } : undefined}>进入课程</Link>
               {!c.shell && <Link className="btn" to={`/c/${c.id}/design/graph`}>知识图谱</Link>}
               <Link className="btn" to={`/c/${c.id}/design/portal`}>课程门户</Link>
             </nav>
@@ -41,7 +43,7 @@ export function OverviewPage() {
   const { cid = 'COURSE-CSI-001' } = useParams();
   const q = useQuery({ queryKey: ['course-overview', cid], queryFn: () => api.courses.overview(cid) });
   const user = useSession((state) => state.user);
-  if (user?.role === 'student') return <StudentOverview cid={cid} sid={user.studentId!} />;
+  if (user?.role === 'student') return <StudentOverview key={cid} cid={cid} sid={user.studentId!} />;
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to="/courses">返回课程列表</Link>} />;
   const d = q.data;
@@ -98,6 +100,7 @@ export function OverviewPage() {
 }
 
 function StudentOverview({ cid, sid }: { cid: string; sid: string }) {
+  const { state } = useLocation();
   const course = useQuery({ queryKey: ['course-overview', cid], queryFn: () => api.courses.overview(cid) });
   const path = useQuery({ queryKey: ['learning-path', cid, sid], queryFn: () => api.rules.learningPath(cid, sid) });
   const notifications = useQuery({ queryKey: ['notifications', cid, sid], queryFn: () => api.notifications.list(cid), refetchInterval: httpMode === 'http' ? 5000 : false });
@@ -118,6 +121,7 @@ function StudentOverview({ cid, sid }: { cid: string; sid: string }) {
         <div className="btn-row course-home-hero-actions">
           <Link className="btn course-home-primary" to={`${base}/student/tasks`}>继续学习</Link>
           <Link className="btn course-home-secondary" to={`/m/c/${cid}/graph`}>查看知识图谱</Link>
+          <CourseEntryCapture cid={cid} autoOpen={state?.captureAttendance === true} />
         </div>
       </div>
       <section className="course-home-graph course-home-progress" aria-labelledby="student-progress">

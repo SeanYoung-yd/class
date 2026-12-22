@@ -132,7 +132,10 @@ describe('组卷重复率自适应', () => {
     const plan = derivePaperPlan({ bankAvailable: 10, ratePercent: 1, setCount: 3 });
     expect(plan.ok).toBe(false);
     if (!plan.ok) expect(plan.message).toContain('题库');
-    expect(run(0).ok).toBe(false);
+    expect(derivePaperPlan({ bankAvailable: 8, ratePercent: 0, setCount: 3 })).toMatchObject({ ok: true, plan: { n: 2, k: 0, uniqueQuestionCount: 6 } });
+    expect(derivePaperPlan({ bankAvailable: 2, ratePercent: 0, setCount: 3 })).toMatchObject({ ok: false, code: 'PAPER_BANK_INSUFFICIENT' });
+    expect(run(-1).ok).toBe(false);
+    expect(run(0.5).ok).toBe(false);
     expect(run(81).ok).toBe(false);
   });
 });

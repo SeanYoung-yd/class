@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
+import { toMessage } from '@/api/errors';
 import { GroupWorkspace, TaskFolders, useTaskWorkspace } from './TaskWorkspace';
 import type { TaskPoint, TaskPointType } from '@/types/domain';
 import { useSession } from '@/app/session';
-import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, StatusTag, Progress, Field, Modal, DataTable, cx, useToast } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, StatusTag, TaskProgressTag, Progress, Field, Modal, DataTable, cx, useToast } from '@/components/ui';
 import { ENROLL_MODE_LABEL, PUBLISH_TARGET_LABEL, TASK_POINT_TYPE_LABEL, TASK_POINT_TYPE_ORDER, enrollModeLabel, keyOfLabel, publishTargetLabel, resourceTypeLabel, taskPointTypeLabel, tierLabel } from '@/data/labels';
 import { useVideoAttendance } from '@/features/attendance/useVideoAttendance';
 import { MediaPlayer, fmt } from '@/renderers/MediaPlayer';
+import { EmbeddedModels } from '@/features/models3d/ModelPages';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 
 
@@ -166,6 +168,9 @@ export function TaskPage() {
 
 export function TaskPointPage() {
   const cid = useCid(); const { tpid = '' } = useParams(); const user = useSession((s) => s.user);
+  const queryClient = useQueryClient();
+  const starting = useRef(new Set<string>());
+  const toast = useToast();
   const q = useQuery({ queryKey: ['taskpoint', cid, tpid], queryFn: () => api.competency.taskpoint(cid, tpid) });
   const capture = useVideoAttendance(cid, tpid, user?.role === 'student' && q.data?.type === 'video' && !q.data?.locked);
   const chain = useQuery({ queryKey: ['tp-chain', cid, tpid], queryFn: () => api.competency.chain(cid, tpid) });
@@ -191,6 +196,24 @@ export function TaskPointPage() {
   }
   const d = q.data; const isStudent = user?.role === 'student'; const locked = d.locked;
   const learning = d.learning;
+  async function startLearning() {
+    const key = `${cid}/${tpid}/${user?.studentId}`;
+    if (!isStudent || locked || (d.progress && d.progress.status !== 'not_started') || starting.current.has(key)) return;
+    starting.current.add(key);
+    try {
+      await api.rules.start(cid, tpid);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['taskpoint', cid, tpid] }),
+        queryClient.invalidateQueries({ queryKey: ['learning-path', cid, user?.studentId] }),
+        queryClient.invalidateQueries({ queryKey: ['mobile-path', cid, user?.studentId] }),
+        queryClient.invalidateQueries({ queryKey: ['student-profile', cid, user?.studentId] })
+      ]);
+    } catch (failure) {
+      toast.push('error', toMessage(failure));
+    } finally {
+      starting.current.delete(key);
+    }
+  }
   const ready = (() => {
     if (!learning || learning.kind === 'generic') return false;
     if (learning.kind === 'video') return !capture.blocked && watchedSec >= Number(learning.requireWatchSec ?? 0);
@@ -205,6 +228,7 @@ export function TaskPointPage() {
     if (r) { setLastResult(r); q.refetch(); chain.refetch(); }
   }
   function toggleAnswer(questionId: string, letter: string, multiple: boolean) {
+    void startLearning();
     setAnswers((a) => {
       if (!multiple) return { ...a, [questionId]: letter };
       const current = (a[questionId] ?? '').split(',').filter(Boolean);
@@ -218,11 +242,12 @@ export function TaskPointPage() {
     {locked && <div className="notice warn" style={{ marginBottom: 12 }}><b>任务点锁定：</b>{locked.notice ?? '需完成前置任务点'}；当前 {locked.completed}/{locked.total}。锁定状态下不返回学习内容。</div>}
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', alignItems: 'start' }}>
       <div className="stack">
+        {!!d.embeddedModels?.length && <EmbeddedModels key={tpid} cid={cid} embeds={d.embeddedModels} onOpen={startLearning} />}
         {isStudent && <Card title="学习内容" meta={locked ? '锁定：不展示内容' : '按任务点类型呈现；完成学习动作后才可提交'}>
           {locked ? <StateView kind="locked" description={locked.notice} /> : !learning ? <StateView kind="empty" title="未绑定学习内容" description="请联系教师绑定资源后再学习。" /> : <>
             {learning.kind === 'video' && <div className="stack">
               {capture.controls}
-              {!capture.blocked && (videoQ.data?.asset ? <MediaPlayer asset={videoQ.data.asset} title={learning.title} startSec={learning.startSec} endSec={learning.endSec} onPlaybackEvent={capture.onPlaybackEvent} onTime={(t) => setWatchedSec((previous) => Math.max(previous, t - Number(learning.startSec ?? 0)))} /> : <StateView kind="empty" title="视频素材待上传" description="请联系教师上传视频。" />)}
+              {!capture.blocked && (videoQ.data?.asset ? <MediaPlayer asset={videoQ.data.asset} title={learning.title} startSec={learning.startSec} endSec={learning.endSec} onPlaybackEvent={(event) => { capture.onPlaybackEvent(event); if (event === 'playing') void startLearning(); }} onTime={(t) => setWatchedSec((previous) => Math.max(previous, t - Number(learning.startSec ?? 0)))} /> : <StateView kind="empty" title="视频素材待上传" description="请联系教师上传视频。" />)}
               <div className="between"><span className="caption">已观看 {formatClock(watchedSec)} / 需 ≥ {formatClock(learning.requireWatchSec)}</span><span className="caption">片段 {formatClock(learning.startSec)}–{formatClock(learning.endSec)}</span></div>
               <Progress value={Math.min(100, (watchedSec / Math.max(1, learning.requireWatchSec)) * 100)} label="观看进度" />
               <div className="caption">由播放器实际播放进度记录；达到要求后方可提交完成。</div>
@@ -232,7 +257,7 @@ export function TaskPointPage() {
               {learning.pages.map((page: any, i: number) => <article key={page.chunkId} style={{ border: '1px solid var(--color-border)', borderRadius: 8, padding: 12, background: i < readPages ? '#F4FAF6' : '#fff' }}>
                 <div className="between"><b style={{ fontSize: 13 }}>{page.title}</b><span className="caption">第 {page.page} 页 · {i < readPages ? '已读' : '未读'}</span></div>
                 <p style={{ marginTop: 8, fontSize: 13, lineHeight: 1.8 }}>{page.content}</p>
-                {i === readPages && <button className="btn btn-sm" onClick={() => setReadPages(i + 1)}>标记本页已读</button>}
+                {i === readPages && <button className="btn btn-sm" onClick={() => { setReadPages(i + 1); void startLearning(); }}>标记本页已读</button>}
               </article>)}
               <div className="notice">阅读进度 {readPages}/{learning.requirePages} 页；全部阅读后才可提交完成。</div>
             </div>}
@@ -250,7 +275,7 @@ export function TaskPointPage() {
             </div>}
             {learning.kind === 'homework' && <div className="stack">
               <div className="notice">作业要求：{learning.prompt}</div>
-              <Field label={`提交内容（至少 ${learning.requireChars} 字）`}><textarea className="textarea" style={{ minHeight: 140 }} maxLength={20000} disabled={!!d.submissions?.length} value={d.submissions?.[0]?.content ?? submission} onChange={(e) => setSubmission(e.target.value)} placeholder="请结合课堂内容提交作业正文" /></Field>
+              <Field label={`提交内容（至少 ${learning.requireChars} 字）`}><textarea className="textarea" style={{ minHeight: 140 }} maxLength={20000} disabled={!!d.submissions?.length} value={d.submissions?.[0]?.content ?? submission} onChange={(e) => { setSubmission(e.target.value); if (e.target.value.trim()) void startLearning(); }} placeholder="请结合课堂内容提交作业正文" /></Field>
               <div className="caption">已输入 {submission.trim().length} 字</div>
             </div>}
           </>}
@@ -284,7 +309,7 @@ export function TaskPointPage() {
       <div className="stack">
         <Card title={isStudent ? '学习与完成' : '教师编辑'}>
           {isStudent ? <>
-            <div className="rp-stat"><span>我的进度</span><b>{d.progress?.status === 'completed' ? '已完成' : '未开始'}</b></div>
+            <div className="rp-stat"><span>我的进度</span><TaskProgressTag status={d.progress?.status} locked={!!locked} /></div>
             <div className="rp-stat"><span>我的成绩</span><b>{d.materializedScore ?? lastResult?.score ?? (d.submissions?.length ? '待批阅' : '未生成')}</b></div>
             <div className="rp-stat"><span>完成条件</span><b>{learning?.kind === 'generic' ? (d.progress?.status === 'completed' ? '已完成' : learning.checkinOpen ? '签到' : '按教师安排学习') : ready ? '已满足' : '未满足'}</b></div>
             {learning?.kind !== 'generic' && <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy || !!locked || !ready || d.progress?.status === 'completed'} onClick={complete}>{d.progress?.status === 'completed' ? '已完成' : locked ? '未解锁' : !ready ? '请先完成学习动作' : busy ? '提交中…' : '提交学习记录'}</button>}

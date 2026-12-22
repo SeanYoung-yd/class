@@ -1,8 +1,22 @@
 import type { DB, Paper, PairDiff, Question } from '@/types/domain';
 
+export const MAX_PAPER_RATE_PERCENT = 80;
+export const PAPER_RATE_INPUT_MESSAGE = `重复率请输入 0%–${MAX_PAPER_RATE_PERCENT}% 的整数`;
+
+export function isPaperRatePercent(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_PAPER_RATE_PERCENT;
+}
+
 export interface PaperPlan {
   ratePercent: number; setCount: number; n: number; k: number;
   diff: number; symmetricDiff: number; uniqueQuestionCount: number; bankAvailable: number;
+}
+export interface PaperBatch {
+  id: string;
+  papers: Omit<Paper, 'items'>[];
+  createdAt: string;
+  pairwise: PairDiff[];
+  uniqueQuestionCount: number;
 }
 export type PlanResult =
   | { ok: true; plan: PaperPlan }
@@ -10,7 +24,7 @@ export type PlanResult =
 
 /**
  * 给定重复率自动推导单套题量 n：
- * - r ∈ [1,80] 整数；
+ * - r ∈ [0,80] 整数；
  * - k = n·r/100 必须为整数；
  * - 三套共享 k 道、每套独有 n−k 道，唯一题 k + 3(n−k) 不超过题库；
  * - 取 ≤100 的最大可行题量，保证题目覆盖与差异可解释。
@@ -20,8 +34,8 @@ export function derivePaperPlan(input: { bankAvailable: number; ratePercent: num
   const rate = input.ratePercent;
   const bank = input.bankAvailable;
   const maxN = input.maxN ?? 100;
-  if (!Number.isFinite(rate) || !Number.isInteger(rate) || rate < 1 || rate > 80) {
-    return { ok: false, code: 'PAPER_RATE_INVALID', message: '重复率请输入 1%–80% 的整数' };
+  if (!isPaperRatePercent(rate)) {
+    return { ok: false, code: 'PAPER_RATE_INVALID', message: PAPER_RATE_INPUT_MESSAGE };
   }
   if (bank < 1) {
     return { ok: false, code: 'PAPER_BANK_INSUFFICIENT', message: '当前课程题库为空，请先建设题库', details: { bankAvailable: 0 } };
@@ -36,7 +50,9 @@ export function derivePaperPlan(input: { bankAvailable: number; ratePercent: num
   }
   return {
     ok: false, code: 'PAPER_BANK_INSUFFICIENT',
-    message: `当前题库 ${bank} 道，无法按 ${rate}% 生成 ${setCount} 套完整试卷；请降低重复率或扩充题库`,
+    message: rate === 0
+      ? `当前题库只有 ${bank} 道可用题，生成 ${setCount} 套题目互不重复的试卷至少需要 ${setCount} 道，请扩充题库`
+      : `当前题库 ${bank} 道，无法按 ${rate}% 生成 ${setCount} 套完整试卷；请降低重复率或扩充题库`,
     details: { bankAvailable: bank, ratePercent: rate, setCount }
   };
 }

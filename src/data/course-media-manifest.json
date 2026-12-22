@@ -74,5 +74,24 @@
     "sha256": "9669614ffba87cc1550400b398ff732abe6f72c58ca7b8ab9fb08b97d8a3e805",
     "source": "原创课程讲稿与课件，Windows 合成语音，配套课堂练习",
     "measuredAt": "2026-12-18T15:53:32.7590811Z"
+  },
+  {
+    "id": "investigation-experiment",
+    "name": "侦查实验教学视频",
+    "video": "course-media/investigation-experiment.mp4",
+    "subtitles": "course-media/investigation-experiment.vtt",
+    "durationSec": 36.0,
+    "width": 1920,
+    "height": 1080,
+    "frameRate": 25,
+    "videoCodec": "H.264",
+    "audioCodec": "AAC",
+    "bitrateKbps": 74,
+    "maxCharsPerLine": 11,
+    "lineCount": 6,
+    "size": 335142,
+    "sha256": "5338ac9f9b4628bf7ea21ecb03bd418b9ada2f836e2119d520035e7562c9e4c6",
+    "source": "原创课程演示课件",
+    "measuredAt": "2026-12-22T02:52:29.083054Z"
   }
 ]

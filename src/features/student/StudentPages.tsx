@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
-import { PageHeader, Card, Loading, StateView, InfoNote, StatCard, DataTable, Progress, StatusTag, Field, Sparkline, cx } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, InfoNote, StatCard, DataTable, Progress, StatusTag, TaskProgressTag, Field, Sparkline, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
-import { formatTeachingTime } from '@/domain/clock';
-import { businessValueLabel, enrollModeLabel, questionTypeLabel } from '@/data/labels';
+import { businessValueLabel, enrollModeLabel } from '@/data/labels';
 
 export function StudentTasksPage() {
   const cid = useCid(); const user = useSession((s) => s.user);
@@ -37,7 +36,7 @@ export function StudentTasksPage() {
         <Card title={`本档分层任务 · ${d.tierLabel}`}>
           <div className="stack" style={{ gap: 6 }}>{tierTasks.map((tp: any) => <div key={tp.id} className="between" style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '8px 10px' }}>
             <div><div className="mono caption">{tp.id} · {tp.typeLabel} · {tp.elective ? '选学' : '必做'}</div><b>{tp.name}</b></div>
-            <div className="row">{tp.progress?.status === 'completed' ? <StatusTag status="completed" /> : tp.locked ? <StatusTag status="locked" /> : <StatusTag status={tp.progress?.status ?? 'not_started'} />}{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
+            <div className="row"><TaskProgressTag status={tp.progress?.status} locked={tp.locked} />{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
           </div>)}</div>
         </Card>
         {d.gates.map((g: any) => {
@@ -49,11 +48,11 @@ export function StudentTasksPage() {
             {g.prerequisite && <div className={g.locked ? 'notice warn' : 'caption'}>前置组「{g.prerequisite.name}」必做 {g.prerequisite.total} 个 · 已完成 {g.prerequisite.completed} 个</div>}
             <div className="stack" style={{ gap: 6, marginTop: 8 }}>{groupTps.map((tp: any) => <div key={tp.id} className="between" style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '7px 9px', opacity: tp.locked ? .72 : 1 }}>
               <div><div className="mono caption">{tp.id} · {tp.typeLabel} · {tp.elective ? '选学' : '必做'}</div><b>{tp.name}</b></div>
-              <div className="row">{tp.progress?.status === 'completed' ? <StatusTag status="completed" /> : tp.locked ? <StatusTag status="locked" /> : <StatusTag status={tp.progress?.status ?? 'not_started'} />}{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
+              <div className="row"><TaskProgressTag status={tp.progress?.status} locked={tp.locked} />{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
             </div>)}</div>
           </Card>;
         })}
-        <Card title="其他任务点" meta="未进入闯关分组的任务点"><DataTable rows={baseTasks.filter((t: any) => !t.groupId)} rowKey={(r: any) => r.id} columns={[{ key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> }, { key: 'name', title: '名称' }, { key: 'typeLabel', title: '类型' }, { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.progress?.status === 'completed' ? 'completed' : 'not_started'} /> }, { key: 'actions', title: '操作', render: (r: any) => <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>学习</Link> }]} /></Card>
+        <Card title="其他任务点" meta="未进入闯关分组的任务点"><DataTable rows={baseTasks.filter((t: any) => !t.groupId)} rowKey={(r: any) => r.id} columns={[{ key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> }, { key: 'name', title: '名称' }, { key: 'typeLabel', title: '类型' }, { key: 'status', title: '状态', render: (r: any) => <TaskProgressTag status={r.progress?.status} locked={r.locked} /> }, { key: 'actions', title: '操作', render: (r: any) => <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>学习</Link> }]} /></Card>
       </div>
       <div className="stack">
         <Card title="学习路径规则"><div className="rp-stat"><span>分层</span><b>{d.tierLabel}</b></div><div className="rp-stat"><span>本档任务</span><b>{d.tierTaskPointCount} 个</b></div><div className="rp-stat"><span>非分层任务</span><b>{d.baseTaskPointCount} 个</b></div><div className="caption" style={{ marginTop: 6 }}>闯关分组之间按完成条件解锁；组内顺序为学习引导，可回看。</div></Card>
@@ -91,7 +90,7 @@ export function StudentGradesPage() {
       <div className="stack">
         <Card title="成绩记录趋势" meta={`共 ${d.scores.length} 条成绩记录`}>{d.trend.length ? <><Sparkline values={d.trend.map((t: any) => t.value)} /><div className="grid grid-5" style={{ marginTop: 8 }}>{d.trend.map((t: any) => <div key={t.label}><div className="caption">{t.label}</div><b>{t.value}</b></div>)}</div></> : <StateView kind="empty" title="暂无成绩记录" description="完成一次评分后这里会显示趋势。" />}<div className="caption" style={{ marginTop: 8 }}>趋势点与下方明细条数一致，均由同一份成绩记录生成。</div></Card>
         <Card title="成绩明细" meta={`${d.scores.length} 条`}>{d.scores.length ? <DataTable rows={d.scores} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'score', title: '得分', kind: 'number' }, { key: 'maxScore', title: '满分', kind: 'number' }, { key: 'gradedAt', title: '评分时间', render: (r: any) => fmtDate(r.gradedAt) }]} /> : <StateView kind="empty" title="暂无明细" description="完成课程任务后生成成绩记录。" />}</Card>
-        <Card title="完成记录" meta="任务点 / 状态 / 更新时间">{d.progress.length ? <DataTable rows={d.progress.slice(0, 20)} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'name', title: '名称', render: (r: any) => r.taskPoint?.name ?? '—' }, { key: 'status', title: '状态', render: (r: any) => <StatusTag status={r.status === 'completed' ? 'completed' : 'in_progress'} /> }, { key: 'updatedAt', title: '更新时间', render: (r: any) => fmtDate(r.updatedAt) }]} /> : <StateView kind="empty" title="暂无完成记录" description="从“我的任务”开始学习。" actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>去学习</Link>} />}</Card>
+        <Card title="学习记录" meta="任务点 / 状态 / 更新时间">{d.progress.length ? <DataTable rows={d.progress.slice(0, 20)} rowKey={(r: any) => r.id} columns={[{ key: 'taskPointId', title: '任务点', render: (r: any) => <span className="mono">{r.taskPointId}</span> }, { key: 'name', title: '名称', render: (r: any) => r.taskPoint?.name ?? '—' }, { key: 'status', title: '状态', render: (r: any) => <TaskProgressTag status={r.status} /> }, { key: 'updatedAt', title: '更新时间', render: (r: any) => fmtDate(r.updatedAt) }]} /> : <StateView kind="empty" title="暂无学习记录" description="从“我的任务”开始学习。" actions={<Link className="btn" to={`/c/${cid}/student/tasks`}>去学习</Link>} />}</Card>
       </div>
       <div className="stack">
         <Card title="我的分层"><div className="rp-stat"><span>分层</span><b>{d.tier.label}</b></div><div className="rp-stat"><span>任务集合</span><b>{d.tier.taskSet.join(' / ') || '—'}</b></div><div className="caption" style={{ marginTop: 6 }}>两档分层互不重叠；保存后本页同步刷新。</div></Card>
@@ -101,102 +100,7 @@ export function StudentGradesPage() {
   </div>;
 }
 
-export function StudentExamPage() {
-  const cid = useCid();
-  const { eid = 'EXAM-001' } = useParams();
-  const user = useSession((state) => state.user);
-  const preview = user?.role !== 'student';
-  const exam = useQuery({ queryKey: ['student-exam', cid, eid, user?.userId], queryFn: () => api.assessment.exam(cid, eid) });
-  const activated = preview || !!exam.data?.started;
-  const paper = useQuery({
-    queryKey: ['student-exam-paper', cid, eid, user?.userId],
-    queryFn: () => api.assessment.examPaper(cid, eid),
-    enabled: activated
-  });
-  const { run, busy, error } = useAsyncAction();
-  const [code, setCode] = useState('');
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [remaining, setRemaining] = useState<number | null>(null);
-  const [submitted, setSubmitted] = useState(false);
-  const readonly = preview || submitted || !!paper.data?.submission || !!exam.data?.submitted;
-  const duration = exam.data?.durationMin ?? 0;
-
-  useEffect(() => {
-    if (!activated || readonly || !duration) return;
-    const key = `educourse.exam.start.${cid}.${eid}.${user?.userId}`;
-    const saved = Number(sessionStorage.getItem(key)) || Date.now();
-    sessionStorage.setItem(key, String(saved));
-    const tick = () => setRemaining(Math.max(0, duration * 60 - Math.floor((Date.now() - saved) / 1000)));
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    const onVisibility = () => {
-      if (document.hidden) void api.assessment.addEvent(cid, eid, { type: '切屏', detail: '作答页面切到后台' }).catch(() => undefined);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisibility); };
-  }, [activated, readonly, duration, cid, eid, user?.userId]);
-
-  if (exam.isLoading || (activated && paper.isLoading)) return <Loading />;
-  if (exam.isError || !exam.data || (activated && paper.isError)) return <StateView kind="error" title="暂时无法访问本场考试" actions={<Link className="btn" to={`/c/${cid}/student/exams`}>返回考试列表</Link>} />;
-  const detail = exam.data;
-  const items = paper.data?.items ?? [];
-  const values = paper.data?.submission?.answers ?? answers;
-
-  async function submit() {
-    const saved = await run(() => api.assessment.submitExam(cid, eid, answers), '答卷已提交');
-    if (saved) {
-      setSubmitted(true);
-      await paper.refetch();
-    }
-  }
-
-  return <>
-    <PageHeader title={detail.name} sub={`${detail.durationMin} 分钟 · 教学日历 ${formatTeachingTime(detail.teachingNow)}`} actions={<>
-      <Link className="btn" to={`/c/${cid}/student/exams`}>返回考试列表</Link>
-      {activated && !readonly && remaining !== null && <span className={cx('tag', remaining < 300 ? 'red' : 'blue')}>剩余 {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</span>}
-    </>} />
-    {error && <p className="notice danger" role="alert">{error}</p>}
-    {!activated ? <Card title="开考校验">
-      <form className="stack" onSubmit={async (event) => {
-        event.preventDefault();
-        const started = await run(() => api.assessment.start(cid, eid, { accessCode: code }), '已开始考试');
-        if (started) {
-          sessionStorage.removeItem(`educourse.exam.start.${cid}.${eid}.${user?.userId}`);
-          await exam.refetch();
-        }
-      }}>
-        <Field label="考试码" hint="请输入任课教师发放的考试码"><input className="input" inputMode="numeric" required value={code} onChange={(event) => setCode(event.target.value)} /></Field>
-        <button className="btn btn-primary" type="submit" disabled={busy || !code.trim()}>开始考试</button>
-      </form>
-    </Card> : <Card title="试题" meta={`${items.length} 题`}>
-      {readonly && <p className="notice success">{preview ? '教师预览' : paper.data?.submission?.score == null ? '已提交，等待批阅' : `已提交，得分 ${paper.data.submission.score}`}</p>}
-      <div className="stack">{items.map((item: any) => {
-        const chosen = String(values[item.questionId] ?? '').split(',').filter(Boolean);
-        return <section key={item.questionId} className="exam-item">
-          <div className="between"><b>{item.orderNo}. {item.stem}</b><span className="tag">{questionTypeLabel(item.type)}</span></div>
-          {item.type === 'short_answer' ?
-            <textarea className="textarea" aria-label={`第 ${item.orderNo} 题作答`} disabled={readonly || remaining === 0} value={values[item.questionId] ?? ''} onChange={(event) =>
-              setAnswers((previous) => ({ ...previous, [item.questionId]: event.target.value }))} /> :
-            <div className="stack" style={{ gap: 6 }}>{item.options.map((option: string, index: number) => {
-              const letter = item.type === 'judge' ? option : String.fromCharCode(65 + index);
-              return <label key={index} className="check"><input
-                type={item.type === 'multiple' ? 'checkbox' : 'radio'} name={item.questionId}
-                disabled={readonly || remaining === 0} checked={chosen.includes(letter)}
-                onChange={() => setAnswers((previous) => ({
-                  ...previous, [item.questionId]: item.type === 'multiple'
-                    ? (chosen.includes(letter) ? chosen.filter((value) => value !== letter) : [...chosen, letter]).sort().join(',')
-                    : letter
-                }))}
-              />{option}</label>;
-            })}</div>}
-        </section>;
-      })}</div>
-      {!readonly && <div className="form-actions"><span>已作答 {Object.values(answers).filter((value) => value.trim()).length}/{items.length}</span>
-        <button className="btn btn-primary" disabled={busy} onClick={() => { if (window.confirm('确认提交答卷？提交后无法修改。')) void submit(); }}>提交答卷</button>
-      </div>}
-    </Card>}
-  </>;
-}
+export { StudentExamPage } from './StudentExamPage';
 
 export function StudentPracticePage() {
   const cid = useCid();

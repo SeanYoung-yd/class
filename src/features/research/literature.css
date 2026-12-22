@@ -27,6 +27,7 @@
 .reader-suggested-question { background: var(--color-bg); }
 .reader-pagination { margin-top: 16px; }
 .reader-source-active { background: var(--color-primary-soft); border-radius: 4px; }
+.literature-figure.reader-figure-active { border-color: var(--color-accent); }
 
 .reader-result {
   border: 1px solid var(--color-border);
@@ -37,7 +38,7 @@
 
 .reader-result p { margin: 6px 0; }
 .reader-result summary { cursor: pointer; }
-.reader-result .link-btn, .reader-tree .link-btn { text-align: left; white-space: normal; }
+.reader-result .link-btn { text-align: left; white-space: normal; }
 .reader-markdown { overflow-wrap: anywhere; margin: 0; }
 
 .literature-reader .word {
@@ -63,11 +64,48 @@
   position: absolute;
   width: 10px;
   height: 2px;
-  top: 22px;
+  top: 30px;
   left: -15px;
   background: var(--color-border);
 }
-.reader-tree li p { margin: 4px 0; font-size: 13px; }
+.reader-tree summary {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-bg);
+  cursor: pointer;
+  font-weight: 600;
+}
+.reader-tree-branch {
+  display: grid;
+  gap: 10px;
+  padding: 9px 0 3px 10px;
+  margin-left: 10px;
+  border-left: 2px solid var(--color-border);
+}
+.reader-tree-branch > .link-btn { justify-self: start; }
+.reader-tree-concepts { display: flex; flex-wrap: wrap; gap: 5px; }
+.reader-tree-concepts .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.reader-tree-relations { display: grid; gap: 4px; }
+.reader-tree-relation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  padding: 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+.reader-tree-relation > span { overflow-wrap: anywhere; }
+.reader-tree-relation > small {
+  border-block-end: 2px solid var(--color-border);
+  color: var(--color-secondary);
+  padding: 2px 4px;
+}
+.reader-tree-relation:hover { background: var(--color-primary-soft); }
 
 @container literature (min-width: 720px) {
   .literature-reader .reader-layout {

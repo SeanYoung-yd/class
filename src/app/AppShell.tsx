@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/api';
@@ -9,7 +9,7 @@ import { useSession } from './session';
 import { currentCourseId } from './courseScope';
 import { subscribe } from '@/mock/events';
 import { reloadDb } from '@/mock/db';
-import { cx } from '@/components/ui';
+import { cx, Loading } from '@/components/ui';
 import { formatTeachingTime } from '@/domain/clock';
 import type { NavModule, NavWorkspace } from './navigation';
 import type { MouseEvent } from 'react';
@@ -212,7 +212,9 @@ export function AppShell() {
                 {previewMode && <div className="notice warn" role="status">教师正在以学生视角预览，预览不产生学习记录。</div>}
                 {offline && <div className="notice warn" role="status">当前网络已断开，本地页面与课程数据仍可查看；在线服务将在恢复后继续。</div>}
               </div>}
-              <Outlet context={{ cid, courseName, counts }} />
+              <Suspense fallback={<Loading />}>
+                <Outlet context={{ cid, courseName, counts }} />
+              </Suspense>
             </div>
           </main>
           <footer className="context-footer">

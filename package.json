@@ -21,6 +21,7 @@
     "antd": "5.22.6",
     "echarts": "5.5.1",
     "jszip": "^3.10.1",
+    "mediabunny": "1.66.8",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "react": "18.3.1",

@@ -1,21 +1,112 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, Field, StatCard, Modal, DataTable, StatusTag, Toggle, cx, ConfirmDialog } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
 import { CourseExhibition, exhibitionKey } from './ExhibitionPages';
-import { loadEditor, readEditor } from '@/renderers/three/editorStorage';
+import { loadEditor, readEditor, safeMediaUrl } from '@/renderers/three/editorStorage';
 import { INITIAL_LAYOUT } from '@/renderers/three/ExhibitionViewer';
+import { portalMaterialKey } from '@/domain/portalMaterials';
+import { getMedia, putMedia } from '@/lib/mediaStore';
+
+type PortalMaterials = Awaited<ReturnType<typeof api.portal.materialsDraft>>;
+
+function usePortalMedia(value: string, preview?: Blob) {
+  const [loaded, setLoaded] = useState<{ value: string; preview?: Blob; url: string }>();
+  const stored = value?.startsWith('portal/');
+  useEffect(() => {
+    if (!preview && !stored) return;
+    let active = true;
+    let url = '';
+    void (preview ? Promise.resolve(preview) : getMedia(value)).then((blob) => {
+      if (!active || !blob) return;
+      url = URL.createObjectURL(blob);
+      setLoaded({ value, preview, url });
+    });
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [value, preview, stored]);
+  return preview || stored ? (loaded?.value === value && loaded.preview === preview ? loaded.url : '') : safeMediaUrl(value);
+}
+
+function PortalMedia({ coverImage, promo, name, preview }: Pick<PortalMaterials, 'coverImage' | 'promo'> & { name: string; preview?: { cover: Blob; promo: Blob } }) {
+  const coverUrl = usePortalMedia(coverImage, preview?.cover);
+  const promoUrl = usePortalMedia(promo, preview?.promo);
+  if (!coverUrl && !promoUrl) return null;
+  return <div className="grid grid-2">
+    {coverUrl && <div className="stack">
+      <b>课程封面</b>
+      <img src={coverUrl} alt={`${name}课程封面`} style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'contain', borderRadius: 8 }} />
+    </div>}
+    {promoUrl && <div className="stack">
+      <b>课程片花</b>
+      <video key={promoUrl} src={promoUrl} poster={coverUrl || undefined} controls playsInline preload="metadata" aria-label={`${name}课程片花`} style={{ width: '100%', aspectRatio: '16 / 9', background: '#101820', borderRadius: 8 }} />
+    </div>}
+  </div>;
+}
+
+function PortalEditor({ cid, materials, courseName }: { cid: string; materials: PortalMaterials; courseName: string }) {
+  const queryClient = useQueryClient();
+  const { run, busy, error } = useAsyncAction();
+  const [draft, setDraft] = useState<Partial<PortalMaterials>>({});
+  const [source, setSource] = useState<'template' | 'ai' | null>(null);
+  const [generated, setGenerated] = useState<{ id: string; cover: Blob; promo: Blob }>();
+  const preview = { ...materials, ...draft };
+  function discard() {
+    setDraft({}); setGenerated(undefined); setSource(null);
+  }
+  async function generate() {
+    const result = await run(async () => {
+      const plan = await api.portal.aiDraft(cid);
+      const { renderPortalMaterials } = await import('./renderPortalMaterials');
+      return { plan, media: await renderPortalMaterials(courseName, plan) };
+    });
+    if (result) {
+      setDraft({ intro: result.plan.intro });
+      setGenerated({ id: crypto.randomUUID(), ...result.media });
+      setSource('ai');
+    }
+  }
+  async function save() {
+    const result = await run(async () => {
+      if (!generated) return api.portal.save(cid, draft);
+      const coverImage = portalMaterialKey(cid, generated.id, 'cover');
+      const promo = portalMaterialKey(cid, generated.id, 'promo');
+      const uploaded = await Promise.all([putMedia(coverImage, generated.cover), putMedia(promo, generated.promo)]);
+      if (!uploaded.every((asset) => asset.persisted)) throw new Error('素材尚未完整保存，请重试。');
+      return api.portal.save(cid, { ...draft, coverImage, promo, images: 1 });
+    }, '课程门户已保存');
+    if (result) { queryClient.setQueryData(['portal', cid], result); discard(); }
+  }
+  return <Card title="门户编辑" actions={<div className="btn-row">
+    <button className="btn" disabled={busy} onClick={async () => {
+      const result = await run(() => api.portal.materialsDraft(cid));
+      if (result) { setDraft(result); setGenerated(undefined); setSource('template'); }
+    }}>使用课程模板</button>
+    <button className="btn btn-primary" disabled={busy} onClick={generate}>{busy ? '正在处理…' : 'AI 生成课程素材'}</button>
+  </div>}>
+    <div className="stack">
+      <Field label="课程简介"><textarea className="textarea" style={{ minHeight: 140 }} value={preview.intro} disabled={busy} onChange={(e) => setDraft({ ...draft, intro: e.target.value })} maxLength={1200} /></Field>
+      {source && <>
+        <p role="status" className="caption">{source === 'ai' ? 'AI 已根据课程资料生成简介、封面文案和分镜，并排版为封面和短片。' : '课程模板草稿已生成。'} 确认后保存到课程门户。</p>
+        <PortalMedia name={courseName} coverImage={preview.coverImage} promo={preview.promo} preview={generated} />
+        {!generated && !preview.coverImage && !preview.promo && <p className="caption">本课程暂无封面与片花。</p>}
+      </>}
+      {error && <div className="notice danger" role="alert">{error}</div>}
+      <div className="form-actions">
+        <span className="caption">{Array.from(preview.intro).length} / 1200 字</span>
+        {Object.keys(draft).length > 0 && <button className="btn" disabled={busy} onClick={discard}>放弃草稿</button>}
+        <button className="btn btn-primary" disabled={busy || !preview.intro.trim() || !Object.keys(draft).length} onClick={save}>保存门户</button>
+      </div>
+    </div>
+  </Card>;
+}
 
 export function PortalPage() {
   const cid = useCid(); const user = useSession((s) => s.user); const isStudent = user?.role === 'student';
-  const q = useQuery({ queryKey: ['portal', cid], queryFn: () => api.portal.get(cid) });
+  const q = useQuery({ queryKey: ['portal', cid], queryFn: () => api.portal.get(cid), refetchOnMount: 'always', refetchOnWindowFocus: 'always' });
   const layout = useQuery({ queryKey: ['exhibition-layout', cid], queryFn: () => loadEditor(cid, exhibitionKey(cid), INITIAL_LAYOUT) });
-  const { run, busy } = useAsyncAction();
-  const [intro, setIntro] = useState('');
-  useEffect(() => { if (q.data) setIntro(q.data.intro); }, [q.data]);
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
   const d = q.data;
@@ -28,15 +119,15 @@ export function PortalPage() {
       {showExhibition && <Link className="btn btn-primary" to={exhibitionHref}>进入虚拟展厅</Link>}
     </>} />
     <Card title={d.course.name} meta={`${d.course.college} · ${d.course.term}`}>
-      <p style={{ lineHeight: 1.8 }}>{d.intro}</p>
+      <div className="stack">
+        <p style={{ lineHeight: 1.8, whiteSpace: 'pre-line' }}>{d.intro}</p>
+        <PortalMedia name={d.course.name} coverImage={d.coverImage} promo={d.promo} />
+      </div>
     </Card>
     {showExhibition && <Card title={exhibition.title} meta={`${exhibition.template} · ${d.boards} 块展板`}>
       <div className="btn-row"><Link className="btn btn-primary" to={exhibitionHref}>进入展厅</Link><Link className="btn" to={`/m/exhibition/${cid}`}>移动布局</Link></div>
     </Card>}
-    {!isStudent && <Card title="门户编辑">
-      <Field label="课程简介"><textarea className="textarea" style={{ minHeight: 140 }} value={intro} onChange={(e) => setIntro(e.target.value)} maxLength={1200} /></Field>
-      <div className="form-actions" style={{ marginTop: 12 }}><span className="caption">{Array.from(intro).length} / 1200 字</span><button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.portal.save(cid, { intro, published: d.published, images: d.images, promo: d.promo, embedded: d.embedded }), '已保存')}>保存门户</button></div>
-    </Card>}
+    {!isStudent && <PortalEditor key={cid} cid={cid} materials={d} courseName={d.course.name} />}
   </div>;
 }
 

@@ -4,62 +4,135 @@ import { getDb, patchItem, createItem, deleteItem } from '../db';
 import { ok, courseOf, requireTeacher, requireSession, num, paginate, MockError, courseObject, type Ctx } from './util';
 
 import { chapterMarkdown, chapterQuizzes, extractDigest, foundTerms, literaturePassages, relevantPassages, safeUrl } from '@/features/research/literatureTools';
+import { extractLiteratureConcepts, literatureConceptMarkdown } from '@/features/research/literatureConcepts';
 
 const joinModes = [{ key: 'file', name: '本地文件' }, { key: 'url', name: '网页全文' }, { key: 'academic', name: '学术检索' }, { key: 'tool', name: 'Zotero 导入' }];
 const deliverableTypes = ['报告', '幻灯片', '教案'];
 
+function readingCourse(ctx: Ctx) {
+  const context = courseOf(ctx);
+  const { db, cid, session } = context;
+  if (session.role === 'student') {
+    courseObject(db.students, session.studentId ?? '', cid, '课程不存在或无权访问');
+  } else {
+    requireTeacher(ctx);
+  }
+  return context;
+}
+
+function readLiterature(ctx: Ctx) {
+  const { db, cid, session } = readingCourse(ctx);
+  const literature = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+  if (session.role === 'student' && !literature.publishedToStudents) throw new MockError(404, 'NOT_FOUND', '文献不存在');
+  return { db, literature };
+}
+
+function importReading(cid: string, body: Ctx['body']): Literature {
+  const title = typeof body?.title === 'string' ? body.title.trim() : '';
+  const authors = typeof body?.authors === 'string' ? body.authors.trim() : '';
+  const content = typeof body?.content === 'string' ? body.content.trim().replace(/\r\n?/g, '\n') : '';
+  const language = body?.language;
+  if (!title || title.length > 200 || authors.length > 200 || content.length < 30 || content.length > 50_000 || (language !== 'zh' && language !== 'en')) {
+    throw new MockError(422, 'VALIDATION_FAILED', '请填写文献标题、语言和 30–50000 字正文，标题和署名各不超过 200 字');
+  }
+  const source = typeof body?.sourceUrl === 'string' ? body.sourceUrl.trim() : '';
+  const sourceUrl = source.length <= 2000 ? safeUrl(source) : undefined;
+  if (source && !sourceUrl) throw new MockError(422, 'VALIDATION_FAILED', '请填写有效的 HTTP 或 HTTPS 来源网址');
+
+  const passages = content.split(/\n+/).flatMap((line: string) => line.trim().match(/[\s\S]{1,300}/gu) ?? []);
+  const pages: Literature['pages'] = [];
+  for (const paragraph of passages) {
+    const page = pages.at(-1);
+    if (page && page.paragraphs.length < 6 && page.paragraphs.join('').length + paragraph.length <= 670) {
+      page.paragraphs.push(paragraph);
+    } else {
+      const pageNo = pages.length + 1;
+      pages.push({ pageNo, title: `文献正文 ${pageNo}`, paragraphs: [paragraph] });
+    }
+  }
+  const id = `LIT-${crypto.randomUUID()}`;
+  return {
+    id, courseId: cid, title, authors, language, sourceUrl, category: '教师导入', status: 'parsed',
+    pageCount: pages.length, pages, documentKind: 'paper', pdfFileName: `${title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.pdf`,
+    defaultQuestions: [], wordCloud: [], summaries: [], mindmap: '', generatedQuizzes: [], translation: [], aiGenerated: false, reviewStatus: 'approved', publishedToStudents: false
+  };
+}
+
 export const researchRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/research/literatures', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    return ok(db.literatures.filter((l) => l.courseId === cid).map((l) => ({ id: l.id, title: l.title, authors: l.authors, language: l.language, pageCount: l.pageCount, category: l.category, status: l.status, aiGenerated: l.aiGenerated, reviewStatus: l.reviewStatus })));
+    const { db, cid, session } = readingCourse(ctx);
+    return ok(db.literatures.filter((l) => l.courseId === cid && (session.role !== 'student' || l.publishedToStudents)).map((l) => ({ id: l.id, title: l.title, authors: l.authors, language: l.language, pageCount: l.pageCount, category: l.category, status: l.status, aiGenerated: l.aiGenerated, reviewStatus: l.reviewStatus, publishedToStudents: !!l.publishedToStudents, sourceUrl: l.sourceUrl })));
+  }},
+  { method: 'POST', pattern: '/courses/:cid/research/literatures', handler: (ctx) => {
+    const teacher = requireTeacher(ctx);
+    const { cid } = courseOf(ctx);
+    const literature = importReading(cid, ctx.body);
+    createItem('literatures', literature, { actor: teacher.userId, action: '导入文献阅读资料', detail: literature.title });
+    return ok({ id: literature.id });
+  }},
+  { method: 'PUT', pattern: '/courses/:cid/research/literatures/:lid/publication', handler: (ctx) => {
+    const teacher = requireTeacher(ctx);
+    const { literature } = readLiterature(ctx);
+    const published = ctx.body?.published;
+    if (typeof published !== 'boolean') throw new MockError(422, 'VALIDATION_FAILED', '请选择是否向学生发布');
+    if (!!literature.publishedToStudents !== published) {
+      patchItem('literatures', literature.id, { publishedToStudents: published }, { actor: teacher.userId, action: published ? '发布课程文献' : '撤回课程文献', detail: literature.title });
+    }
+    return ok({ publishedToStudents: published });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     const page = Math.max(1, num(ctx.query.page, 1)); const p = l.pages[page - 1];
     return ok({ ...l, currentPage: page, page: p ?? null, aiNotice: 'AI 生成内容，导出正式成果前需责任教师复核' });
   }},
   { method: 'POST', pattern: '/courses/:cid/research/literatures/:lid/ask', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     const q = String(ctx.body?.question ?? '').trim(); if (!q) throw new MockError(422, 'VALIDATION_FAILED', '请输入问题');
     const matches = relevantPassages(q, literaturePassages(l));
     return ok({ question: q, answer: matches.length ? matches.map((match) => match.text).join('\n') : '当前文献没有检索到与问题匹配的段落，请调整关键词。', citations: matches.map((match) => ({ page: match.page, paragraph: match.paragraph, quote: match.text.slice(0, 180) })), table: null, aiGenerated: false, source: 'cached', reviewStatus: 'pending', noEvidence: matches.length === 0 });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pdf-info', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { db, literature: l } = readLiterature(ctx);
     const day = new Date(db.meta.teachingNow).toISOString().slice(0, 10).replace(/-/g, '');
     return ok({ id: l.id, title: l.title, pages: l.pages, pageCount: l.pageCount, pdfFileName: l.documentKind === 'handout' ? `刑事侦查学_课程讲义_${day}.pdf` : l.pdfFileName, documentKind: l.documentKind });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/wordcloud', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     const terms = foundTerms(l).filter((term) => !ctx.query.type || term.type === ctx.query.type);
     return ok({ terms, types: [{ key: 'person', name: '人物' }, { key: 'org', name: '机构' }, { key: 'place', name: '地名' }], source: '自动抽取' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/summary', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     const chapters = extractDigest(l);
     const markdown = chapterMarkdown(l.title, chapters);
     return ok({ summaries: chapters.map((chapter) => ({ ...chapter, pages: [chapter.page] })), mindmap: markdown, markdown, aiGenerated: false, source: '自动抽取' });
   }},
-  { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/concepts', handler: (ctx) => { requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在'); return ok({ mindmap: l.mindmap, nodes: l.wordCloud.map((w) => ({ id: w.term, label: w.term, type: w.type, pages: w.pages })) }); }},
+  { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/concepts', handler: (ctx) => {
+    const { literature } = readLiterature(ctx);
+    const map = extractLiteratureConcepts(literature);
+    const markdown = literatureConceptMarkdown(map);
+    const nodes = foundTerms(literature).map(({ term, type, pages }) => ({ id: term, label: term, type, pages }));
+    return ok({ map, markdown, mindmap: markdown, nodes, source: '原文提取' });
+  }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/quizzes', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     const generated = chapterQuizzes(l);
     const items = generated.filter((item) => (!ctx.query.chapter || item.chapter === ctx.query.chapter) && (!ctx.query.type || item.type === ctx.query.type));
     return ok({ items, chapters: [...new Set(generated.map((item) => item.chapter))], types: ['简答题'] });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/pages/:pageNo', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     const page = l.pages[num(ctx.params.pageNo, 1) - 1]; if (!page) throw new MockError(404, 'NOT_FOUND', '页码超出范围');
     return ok({ page, pageCount: l.pageCount, note: '课程讲义分页内容，可下载 PDF' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/search', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     const q = String(ctx.query.q ?? ''); if (!q) return ok({ results: [], q, total: 0 });
     const results = l.pages.flatMap((p) => p.paragraphs.map((para) => ({ page: p.pageNo, title: p.title, text: para }))).filter((x) => x.text.includes(q)).slice(0, 20);
     return ok({ results, q, total: results.length, source: '本地检索' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/literatures/:lid/translation', handler: (ctx) => {
-    requireTeacher(ctx); const { db, cid } = courseOf(ctx); const l = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
+    const { literature: l } = readLiterature(ctx);
     return ok({ segments: l.translation, language: l.language, note: '逐段对照；翻译服务不可用时保留原文' });
   }},
   { method: 'GET', pattern: '/courses/:cid/research/chains', handler: (ctx) => {

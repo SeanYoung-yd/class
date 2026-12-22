@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { request } from '@/api/client';
+import { isApiError } from '@/api/errors';
 import type { ChainResource, Deliverable, Literature, StarChain } from '@/types/domain';
+import { PageRequestError } from '@/components/PageRequestError';
 import { PageHeader, Card, Loading, StateView, Field, FileDropzone, Modal, DataTable, StatusTag, Progress, useToast } from '@/components/ui';
 import { GraphCanvas } from '@/renderers/GraphCanvas';
 import { downloadBlob, generatePdf } from '@/lib/pdf';
@@ -16,18 +18,24 @@ type ChainView = StarChain & { canEdit: boolean; subscribed: boolean; resourceCo
 type LiteratureOption = Pick<Literature, 'id' | 'title' | 'language' | 'authors'>;
 const types = ['报告', '幻灯片', '教案'];
 
+function retryChainRead(failureCount: number, error: Error) {
+  if (failureCount >= 2) return false;
+  if (isApiError(error)) return [408, 500, 502, 503, 504].includes(error.status);
+  return error instanceof TypeError || error.name === 'AbortError';
+}
+
 export function ChainsPage() {
   const cid = useCid();
   const nav = useNavigate();
-  const q = useQuery({ queryKey: ['chains', cid], queryFn: () => api.research.chains(cid) as Promise<ChainView[]> });
+  const q = useQuery({ queryKey: ['chains', cid], queryFn: () => api.research.chains(cid) as Promise<ChainView[]>, retry: retryChainRead });
   const { run, busy } = useAsyncAction();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [team, setTeam] = useState(true);
   const [subscribedOnly, setSubscribedOnly] = useState(false);
-  if (q.isLoading) return <Loading />;
-  if (q.isError) return <StateView kind="error" />;
+  if (q.isPending) return <Loading />;
+  if (q.isError) return <PageRequestError query={q} />;
   const items = (q.data ?? []).filter((item) => !subscribedOnly || item.subscribed);
   return <div>
     <PageHeader title="知识星链" sub="组织文献与教学资料，发布团队链并开展研讨。" actions={<><Link className="btn" to={`/c/${cid}/research/outputs`}>成果与海报</Link><button className="btn btn-primary" onClick={() => setOpen(true)}>新建星链</button></>} />
@@ -52,7 +60,7 @@ export function ChainsPage() {
 export function ChainDetailPage() {
   const cid = useCid();
   const { chainId = '' } = useParams();
-  const q = useQuery({ queryKey: ['chain', cid, chainId], queryFn: () => api.research.chain(cid, chainId) as Promise<ChainView>, refetchInterval: 2500 });
+  const q = useQuery({ queryKey: ['chain', cid, chainId], queryFn: () => api.research.chain(cid, chainId) as Promise<ChainView>, retry: retryChainRead, refetchInterval: 2500 });
   const literature = useQuery({ queryKey: ['literatures', cid], queryFn: () => api.research.literatures(cid) as Promise<LiteratureOption[]> });
   const { run, busy, error } = useAsyncAction();
   const { push } = useToast();
@@ -63,8 +71,8 @@ export function ChainDetailPage() {
   const [literatureIds, setLiteratureIds] = useState<string[]>([]);
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<{ question: string; matches: Passage[] } | null>(null);
-  if (q.isLoading) return <Loading />;
-  if (q.isError || !q.data) return <StateView kind="error" />;
+  if (q.isPending) return <Loading />;
+  if (q.isError || !q.data) return <PageRequestError query={q} back={<Link className="btn" to={`/c/${cid}/research/chains`}>返回星链</Link>} />;
   const chain = q.data;
   const modeNames: Record<string, string> = { chain: '知识链问答', single: '单篇对话', multi: '多篇对话', prompt: '自定义指令' };
   const mustSelect = questionMode !== 'chain';

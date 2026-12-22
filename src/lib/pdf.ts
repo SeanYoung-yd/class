@@ -65,7 +65,7 @@ function drawPage(page: LiteraturePage, total: number): string {
     }
   }
   ctx.fillStyle = '#6B7280'; ctx.font = '20px "Microsoft YaHei", sans-serif';
-  ctx.fillText('智慧课程平台 · 刑事侦查学课程讲义', 88, H - 80);
+  ctx.fillText('智慧课程平台 · 课程文献', 88, H - 80);
   ctx.textAlign = 'right'; ctx.fillText(`第 ${page.pageNo} / ${total} 页`, W - 88, H - 80); ctx.textAlign = 'left';
   return canvas.toDataURL('image/jpeg', 0.86);
 }

@@ -28,11 +28,13 @@ export function captureFrame(video: HTMLVideoElement): string {
   return canvas.toDataURL('image/jpeg', 0.78);
 }
 
-export function cameraErrorMessage(err: unknown): string {
+export function cameraErrorMessage(err: unknown, alternatives = true): string {
   const name = (err as any)?.name ?? '';
-  if (name === 'NotAllowedError' || name === 'SecurityError') return '摄像头未授权，可上传照片或跳过采集';
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return '未检测到摄像头，可上传照片或跳过采集';
-  if (name === 'NotReadableError' || name === 'TrackStartError') return '摄像头被其他程序占用，可关闭后重试或上传照片';
-  if (name === 'OverconstrainedError') return '当前摄像头不支持所需分辨率，可上传照片';
-  return cameraSupportReason() ?? '摄像头调用失败，可上传照片或跳过采集';
+  const fallback = alternatives ? '，可上传照片或跳过采集' : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return `摄像头未授权${fallback}`;
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return `未检测到摄像头${fallback}`;
+  if (name === 'NotReadableError' || name === 'TrackStartError') return `摄像头被其他程序占用${alternatives ? '，可关闭后重试或上传照片' : ''}`;
+  if (name === 'OverconstrainedError') return `当前摄像头不支持所需分辨率${alternatives ? '，可上传照片' : ''}`;
+  if (!alternatives && typeof window !== 'undefined' && !window.isSecureContext) return '请通过 HTTPS 地址或在本机打开课程以开启摄像头';
+  return cameraSupportReason() ?? `摄像头调用失败${fallback}`;
 }

@@ -1,9 +1,9 @@
 import { withBundledMedia } from './course-media';
 import { QUESTION_CONTEXTS, QUESTION_PERSPECTIVES } from './question-contexts';
-import { createTeachingModels } from './teaching-models';
+import { createPublicModels } from './teaching-models';
 import type {
   DB, Student, KnowledgePoint, GraphNode, GraphEdge, TaskPoint, Progress, Question, Paper,
-  DedupHit, DedupReport, Literature, LiteraturePage, PublicItem, ExhibitionBoard, Model3D,
+  DedupHit, DedupReport, Literature, LiteraturePage, PublicItem, ExhibitionBoard,
   PracticeAsset, StarChain, Course, Chapter, TaskGroup, GateRule, TierRule, Project, Task
 } from '@/types/domain';
 import { PUBLIC_LIBRARY } from '@/data/public-library';
@@ -199,10 +199,15 @@ export function createSeed(): DB {
 
   const videoAssets: DB['videoAssets'] = [
     { id: 'VID-001', courseId: COURSE_ID, taskPointId: 'TP-001', name: '现场保护教学视频', durationSec: 600, startSec: 30, endSec: 570, currentVersionId: 'VV-001', versions: [{ id: 'VV-001', assetId: 'VID-001', versionNo: 1, name: '现场保护教学视频', durationSec: 600, createdAt: at(-1440), isCurrent: true }], file: null, subtitles: null, measured: null, verifyStatus: 'not_run', specValid: false, specValidReason: '等待内容方提供授权视频文件', declared: { width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: false } },
-    { id: 'VID-002', courseId: COURSE_ID, taskPointId: 'TP-003', name: '现场访问示范视频', durationSec: 480, startSec: 0, endSec: 480, currentVersionId: 'VV-002', versions: [{ id: 'VV-002', assetId: 'VID-002', versionNo: 1, name: '现场访问示范视频', durationSec: 480, createdAt: at(-1200), isCurrent: true }], file: null, subtitles: null, measured: null, verifyStatus: 'not_run', specValid: false, specValidReason: '等待内容方提供授权视频文件', declared: { width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: false } },
+    { id: 'VID-002', courseId: COURSE_ID, taskPointId: 'TP-005', name: '现场访问示范视频', durationSec: 480, startSec: 0, endSec: 480, currentVersionId: 'VV-002', versions: [{ id: 'VV-002', assetId: 'VID-002', versionNo: 1, name: '现场访问示范视频', durationSec: 480, createdAt: at(-1200), isCurrent: true }], file: null, subtitles: null, measured: null, verifyStatus: 'not_run', specValid: false, specValidReason: '等待内容方提供授权视频文件', declared: { width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: false } },
     { id: 'VID-003', courseId: COURSE_ID, taskPointId: 'TP-004', name: '现场处置教学视频', durationSec: 300, startSec: 0, endSec: 300, currentVersionId: 'VV-003', versions: [{ id: 'VV-003', assetId: 'VID-003', versionNo: 1, name: '现场处置教学视频', durationSec: 300, createdAt: at(-900), isCurrent: true }], file: null, subtitles: null, measured: null, verifyStatus: 'not_run', specValid: false, specValidReason: '等待内容方提供授权视频文件', declared: { width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: false } },
     { id: 'VID-004', courseId: COURSE_ID, taskPointId: '', name: '微课：现场保护要点', durationSec: 480, startSec: 0, endSec: 480, currentVersionId: 'VV-004', versions: [{ id: 'VV-004', assetId: 'VID-004', versionNo: 1, name: '微课：现场保护要点', durationSec: 480, createdAt: at(-600), isCurrent: true }], file: null, subtitles: null, measured: null, verifyStatus: 'not_run', specValid: false, specValidReason: '等待内容方提供授权微课文件', declared: { width: 1920, height: 1080, fps: 25, videoCodec: 'H.264', audioCodec: 'AAC', subtitleMaxCharsPerLine: 14, isMicrocourse: true } }
   ];
+  videoAssets.push({ ...videoAssets[1],
+    id: 'VID-EXPERIMENT-01', taskPointId: 'TP-016', name: '侦查实验教学视频',
+    currentVersionId: 'VV-EXPERIMENT-01',
+    versions: [{ id: 'VV-EXPERIMENT-01', assetId: 'VID-EXPERIMENT-01', versionNo: 1, name: '侦查实验教学视频', durationSec: 36, createdAt: at(-600), isCurrent: true }],
+  });
   videoAssets.push({ ...videoAssets[3],
     id: 'VID-PROCEDURE-01', courseId: SHELL_ID, name: '证据审查与材料交接教学视频',
     currentVersionId: 'VV-PROCEDURE-01',
@@ -279,7 +284,6 @@ export function createSeed(): DB {
     layout: Array.from({ length: 60 }, (_, i) => ({ id: `BOOTH-${pad(i + 1)}`, assetId: practiceAssets[i].id, category: practiceAssets[i].category, name: practiceAssets[i].name, x: 40 + (i % 10) * 48, y: 40 + Math.floor(i / 10) * 60, scale: 1, rotation: 0 })),
     interactive: [{ id: 'IT-001', type: 'quiz', question: '进入现场前首先应做什么？', options: ['直接进入', '划定警戒并记录原始状态', '先询问嫌疑人'], answer: '划定警戒并记录原始状态' }, { id: 'IT-002', type: 'match', question: '将左侧工具与右侧用途一一连线', answer: '指纹刷-痕迹提取|物证袋-证据封装|相机-现场照相|记录板-原始记录', pairs: [{ left: '指纹刷', right: '痕迹提取' }, { left: '物证袋', right: '证据封装' }, { left: '相机', right: '现场照相' }, { left: '记录板', right: '原始记录' }] }]
   }];
-  const models: Model3D[] = Array.from({ length: 120 }, (_, i) => ({ id: `MODEL-${pad(i + 1)}`, courseId: COURSE_ID, name: ['入户门锁痕迹模型','现场血迹分布模型','足迹提取模型'][i] ?? `侦查教学模型 ${i + 1}`, category: ['痕迹物证','现场重建','工具痕迹','生物物证'][i % 4], description: `${['入户门锁痕迹','现场血迹分布','足迹提取'][i] ?? '侦查教学'}三维模型，支持旋转、缩放与热点查看。`, rich: i < 3, aiGenerated: false, templateId: i < 2 ? `TPL-${i + 1}` : undefined, hotspots: i < 3 ? Array.from({ length: 8 }, (_, h) => ({ id: `HS-${i + 1}-${h + 1}`, name: ['门锁结构','锁芯痕迹','把手接触面','门框擦痕','地面足迹','入口方向','光照条件','提取要点'][h], x: Math.cos((h / 8) * Math.PI * 2) * 0.6, y: Math.sin((h / 8) * Math.PI * 2) * 0.4, z: 0.5, intro: `热点 ${h + 1}：${['门锁结构','锁芯痕迹','把手接触面','门框擦痕','地面足迹','入口方向','光照条件','提取要点'][h]}的知识说明。`, media: h % 2 === 0 ? '图文' : '音视频' })) : [] }));
 
   // 360 道题：题干与指纹唯一；1% 需要 298 道唯一题，题库留有 62 道余量。
   const questions: Question[] = Array.from({ length: 360 }, (_, i) => {
@@ -407,7 +411,6 @@ export function createSeed(): DB {
   const wordCloud = [
     { term: '侦查员', type: 'person' as const, count: 18, pages: [1,2,5,8], context: '侦查员应当依法开展现场处置。' },
     { term: '见证人', type: 'person' as const, count: 12, pages: [3,6,9], context: '勘验检查应当有见证人签名。' },
-    { term: '云南警官学院', type: 'org' as const, count: 9, pages: [1,10], context: '云南警官学院侦查学院课程团队。' },
     { term: '公安机关', type: 'org' as const, count: 15, pages: [2,4,7], context: '公安机关应当依法立案侦查。' },
     { term: '昆明', type: 'place' as const, count: 6, pages: [4,8], context: '昆明市某区发生入室盗窃案。' },
     { term: '现场', type: 'place' as const, count: 31, pages: [2,3,4,5], context: '现场保护与现场访问是勘查基础。' },
@@ -435,7 +438,7 @@ export function createSeed(): DB {
     aiGenerated: true, reviewStatus: 'approved'
   });
   const literatures = [
-    literatureBase('LIT-001', HANDOUT_TITLE, '云南警官学院侦查学院课程团队', 'zh', 18, '课程讲义'),
+    literatureBase('LIT-001', HANDOUT_TITLE, '课程团队', 'zh', 18, '课程讲义'),
     literatureBase('LIT-002', 'Criminal Investigation and Evidence Review: A Practical Guide', 'Academic Research Team', 'en', 16, '英文文献')
   ];
   const chains: StarChain[] = [
@@ -507,7 +510,7 @@ export function createSeed(): DB {
 
   return {
     courses, chapters: [...chapters, ...sections, ...procedureChapters], kps: [...kps, ...procedurePoints], graphs, problems, jobGroups, jobs, projects, tasks, taskPoints, taskGroups, gates, tiers,
-    students, progress, records, scores, resources, videoAssets, assetSpecs, documents, qaPairs, publicItems, decks, attendance, practice, models: [...createTeachingModels(COURSE_ID), ...models], practiceAssets,
+    students, progress, records, scores, resources, videoAssets, assetSpecs, documents, qaPairs, publicItems, decks, attendance, practice, models: createPublicModels(COURSE_ID), practiceAssets,
     questions, papers, exams, proctorEvents, answerSheets, aiGrades: [], mediaDocs, pptxDecks: [], peerWeights: [{ id: 'PW-001', courseId: COURSE_ID, teacherWeight: 40, studentWeight: 30, participationWeight: 30 }], peerAssignments,
     assignments, dedupReports, warnings, notifications, dimensions, imports: [], literatures, chains, deliverables, researchJobs, boards, benchmarks, compliance, aiGenerations, tenderItems,
     kpRelations: [

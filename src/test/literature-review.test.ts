@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { HANDOUT_PAGES } from '@/data/handout';
+import { reloadDb, resetAll, resetLearningData } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 import type { SessionUser } from '@/types/domain';
 
@@ -7,8 +8,22 @@ const cid = 'COURSE-CSI-001';
 const session: SessionUser = { name: '教师', userId: 'T-01', account: 'T-01', role: 'teacher', studentId: null, courseIds: [cid], expiresAt: new Date(Date.now() + 60000).toISOString() };
 const url = '/courses/' + cid + '/research/literatures/LIT-001';
 const call = (method: string, suffix: string, body?: unknown, query = {}) => mockRequest(method, url + suffix, body, query, session) as Promise<any>;
+const student: SessionUser = { ...session, name: '学生', userId: 'STU-01', account: 'STU-01', role: 'student', studentId: 'STU-01' };
+const library = '/courses/' + cid + '/research/literatures';
+
+afterEach(() => resetAll());
 
 describe('课程讲义阅读工具', () => {
+  it('文献署名、讲义正文和导出内容使用通用课程信息', async () => {
+    const { data: list } = await mockRequest('GET', '/courses/' + cid + '/research/literatures', undefined, {}, session) as any;
+    expect(list.find((item: { id: string }) => item.id === 'LIT-001').authors).toBe('课程团队');
+    for (const path of ['', '/pdf-info', '/concepts', '/wordcloud']) {
+      const { data } = await call('GET', path);
+      expect(data).toBeDefined();
+      expect(JSON.stringify(data)).not.toContain('云南警官学院');
+    }
+  });
+
   it('返回可查到的原文段落和实体出现位置', async () => {
     const { data: answer } = await call('POST', '/ask', { question: '保管链应记录哪些环节？' });
     expect(answer.citations.length).toBeGreaterThan(0);
@@ -33,5 +48,60 @@ describe('课程讲义阅读工具', () => {
       expect(quiz.page).toBe(chapter.page);
       expect(quiz.answer).toBe(HANDOUT_PAGES[quiz.page - 1].paragraphs[quiz.paragraph]);
     }
+  });
+
+  it('脑图与 Markdown 展示同一原文关系，可以定位到段落或流程图', async () => {
+    const { data } = await call('GET', '/concepts');
+    const chapter = data.map.chapters.find((item: { page: number }) => item.page === 7);
+    const relation = chapter.relations.find((item: { kind: string }) => item.kind === '图示顺序');
+    expect(relation).toMatchObject({ from: '提取登记', to: '独立封装', evidence: { kind: 'figure', page: 7, title: '保管链' } });
+    expect(data.markdown).toContain('提取登记 图示顺序 独立封装（第 7 页图示《保管链》）');
+    const paragraphRelation = chapter.relations.find((item: { kind: string }) => item.kind === '原文同句');
+    const { from, to, evidence } = paragraphRelation;
+    expect(HANDOUT_PAGES[6].paragraphs[evidence.paragraph]).toContain(evidence.quote);
+    expect(evidence.quote).toContain(from);
+    expect(evidence.quote).toContain(to);
+    expect(data.markdown).toContain(`${from} 原文同句 ${to}`);
+  });
+
+  it('发布后学生才可读文献及其阅读工具，撤回后直接链接也关闭', async () => {
+    const studentCall = (method: string, suffix: string, body?: unknown) => mockRequest(method, url + suffix, body, { q: '证据' }, student) as Promise<any>;
+    const list = () => mockRequest('GET', library, undefined, {}, student) as Promise<any>;
+    const tools = ['', '/pages/1', '/concepts', '/summary', '/wordcloud', '/quizzes', '/search', '/pdf-info', '/translation'];
+    expect((await list()).data).toEqual([]);
+    for (const route of tools) expect((await studentCall('GET', route)).error.status).toBe(404);
+    expect((await studentCall('POST', '/ask', { question: '证据' })).error.status).toBe(404);
+    expect((await studentCall('PUT', '/publication', { published: true })).error.status).toBe(403);
+
+    expect((await call('PUT', '/publication', { published: true })).data).toEqual({ publishedToStudents: true });
+    reloadDb();
+    expect((await list()).data.map((entry: { id: string }) => entry.id)).toEqual(['LIT-001']);
+    for (const route of tools) expect((await studentCall('GET', route)).data).toBeDefined();
+    expect((await studentCall('GET', '/concepts')).data.markdown).toContain('原文同句');
+    expect((await studentCall('POST', '/ask', { question: '证据' })).data.citations.length).toBeGreaterThan(0);
+    const outsider = { ...student, studentId: 'STU-999' };
+    expect((await mockRequest('GET', url, undefined, {}, outsider) as any).error.status).toBe(404);
+
+    expect((await call('PUT', '/publication', { published: false })).data).toEqual({ publishedToStudents: false });
+    reloadDb();
+    expect((await list()).data).toEqual([]);
+    expect((await studentCall('GET', '/concepts')).error.status).toBe(404);
+    expect((await call('GET', '/concepts')).data.markdown).toContain('原文同句');
+  });
+
+  it('教师导入带来源的文献，发布和正文在重置学习进度后保留', async () => {
+    const content = '证据移交环节应填写交接记录，包括接收人员和接收时间。公安机关检查现场记录并核实材料。';
+    const payload = { title: '公开课堂材料', authors: '课程教师', language: 'zh', content, sourceUrl: 'https://example.org/course-reading' };
+    const submit = (body: unknown, user = session) => mockRequest('POST', library, body, {}, user) as Promise<any>;
+    expect((await submit(payload, student)).error.status).toBe(403);
+    expect((await submit({ ...payload, sourceUrl: 'javascript:alert(1)' })).error.status).toBe(422);
+    const { id } = (await submit(payload)).data;
+    const resource = `${library}/${id}`;
+    const open = (user = session) => mockRequest('GET', resource, undefined, {}, user) as Promise<any>;
+    expect((await open(student)).error.status).toBe(404);
+    expect((await open()).data).toMatchObject({ sourceUrl: payload.sourceUrl, pageCount: 1, pages: [{ paragraphs: [content] }] });
+    expect((await mockRequest('PUT', `${resource}/publication`, { published: true }, {}, session) as any).data.publishedToStudents).toBe(true);
+    resetLearningData();
+    expect((await open(student)).data.title).toBe('公开课堂材料');
   });
 });

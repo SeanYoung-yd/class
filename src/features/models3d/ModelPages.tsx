@@ -3,16 +3,24 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
-import { PageHeader, Card, Loading, StateView, Field, Modal, cx, FileDropzone, ConfirmDialog } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, Field, cx, FileDropzone, ConfirmDialog } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
 import { ModelScene, readModelFile, type TeachingHotspot, type ModelAnimation } from '@/renderers/three/ModelViewer';
 import { loadEditor, newEditorId, readEditor, safeMediaUrl, saveEditor } from '@/renderers/three/editorStorage';
 import { getMedia, putMedia } from '@/lib/mediaStore';
 import type { Model3D } from '@/types/domain';
-import { getBundledModelFile, isTeachingModel, TEACHING_EQUIPMENT_CATEGORY } from '@/data/teaching-models';
+import { getBundledModelFile, isTeachingModel, PUBLIC_MODEL_CATEGORIES, TEACHING_EQUIPMENT_CATEGORY } from '@/data/teaching-models';
+import { ModelGenerateDialog } from './ModelGenerateDialog';
+import type { ModelInspection } from '@/renderers/three/ModelInspection';
+import type { RenderedPart } from '@/renderers/three/ModelGeometry';
+import type { ModelEmbed, ModelPartLabel } from '@/domain/model3d';
+import { ModelEmbedDialog } from './ModelEmbedDialog';
+import { HotspotContent } from './HotspotContent';
 import '../portal/exhibition.css';
 
-const CATEGORIES = [TEACHING_EQUIPMENT_CATEGORY, '痕迹物证', '现场重建', '工具痕迹', '生物物证'];
+const CATEGORIES = [...new Set([
+  TEACHING_EQUIPMENT_CATEGORY, '痕迹物证', '现场重建', '工具痕迹', '生物物证', ...PUBLIC_MODEL_CATEGORIES, 'AI 教学模型'
+])];
 const BACKGROUNDS = ['深海蓝', '明亮展室', '暖色课堂'];
 const PAGE_SIZE = 12;
 const MODEL_LIMIT = 40 * 1024 * 1024;
@@ -31,6 +39,14 @@ const hotspotMedia = [
   { url: 'videoUrl', storage: 'videoKey', label: '视频', accept: '.mp4,.webm' },
   { url: 'audioUrl', storage: 'audioKey', label: '讲解音频', accept: '.mp3,.wav,.ogg,.m4a' },
 ] as const;
+
+function partHotspot(part: RenderedPart, label?: ModelPartLabel): TeachingHotspot {
+  const { id, name: meshName } = part.descriptor;
+  const name = label?.name || (/^(?:mesh|node|object)[\d_. -]*$/i.test(meshName) ? '' : meshName.trim()) || `部件 ${id.slice(5)}`;
+  return { ...part.point, id: `hotspot-${id}`, partId: id, name,
+    intro: label?.intro || part.intro || `转动模型，观察${name}的形状、位置及其与周围部件的连接。`,
+    media: '图文与讲解', narration: true };
+}
 
 function useHotspotMedia(url?: string, storageKey?: string) {
   const [objectUrl, setObjectUrl] = useState('');
@@ -54,18 +70,31 @@ function useHotspotMedia(url?: string, storageKey?: string) {
 
 export function ModelsPage() {
   const cid = useCid();
+  const role = useSession((s) => s.user?.role);
+  const isTeacher = role === 'teacher' || role === 'maintenance';
+  const [scope, setScope] = useState<'public' | 'course'>('public');
+  const [generate, setGenerate] = useState<'text' | 'image' | null>(null);
   const [category, setCategory] = useState('');
   const [qtext, setQtext] = useState('');
   const [page, setPage] = useState(1);
   const q = useQuery({
-    queryKey: ['models', cid, category, qtext, page],
+    queryKey: ['models', cid, scope, category, qtext, page],
     queryFn: () =>
-      api.models.list(cid, { category: category || undefined, q: qtext || undefined, page, pageSize: PAGE_SIZE }),
+      api.models.list(cid, { scope, category: category || undefined, q: qtext || undefined, page, pageSize: PAGE_SIZE }),
   });
   const total = q.data?.total ?? 0;
   return (
     <div>
-      <PageHeader title="3D 模型库" sub="按分类查找教学模型，进入模型查看结构、动画和知识热点。" />
+      <PageHeader title="3D 模型库" actions={isTeacher && <>
+        <button className="btn btn-primary" onClick={() => setGenerate('text')}>文生 3D</button>
+        <button className="btn" onClick={() => setGenerate('image')}>图生 3D</button>
+      </>} />
+      <div className="btn-row" style={{ marginBottom: 12 }} aria-label="模型范围">
+        {([['public', '公共模型'], ['course', '课程模型']] as const).map(([value, label]) =>
+          <button key={value} className={cx('btn', scope === value && 'btn-primary')} aria-pressed={scope === value}
+            onClick={() => { setScope(value); setCategory(''); setQtext(''); setPage(1); }}>{label}</button>
+        )}
+      </div>
       <div className="filter-bar">
         <Field label="分类">
           <select
@@ -115,17 +144,18 @@ export function ModelsPage() {
             <StateView kind="empty" />
           ) : (
             <div className="grid grid-4">
-              {q.data?.items?.map((m: Model3D) => (
+              {q.data?.items?.map((m) => (
                 <Link
                   key={m.id}
-                  to={`/c/${cid}/content/models/${m.id}`}
+                  to={`/c/${cid}/content/models/${m.id}${scope === 'public' ? '?public=1' : ''}`}
                   className="card card-pad"
                   style={{ boxShadow: 'none' }}
                 >
                   <b>{m.name}</b>
                   <div className="caption">
-                    {m.category} · {m.hotspots.length} 个热点
+                    {m.category} · {m.hotspots.length ? `${m.hotspots.length} 个热点` : `${m.partCount || ''}${m.partCount ? ' 个部件' : '三维模型'}`}
                   </div>
+                  <p className="caption" style={{ marginTop: 8 }}>{m.description}</p>
                   {isTeachingModel(m.id) && <span className="tag blue" style={{ marginTop: 8 }}>教学模拟</span>}
                 </Link>
               ))}
@@ -149,6 +179,7 @@ export function ModelsPage() {
           )}
         </>
       )}
+      {generate && <ModelGenerateDialog key={generate} cid={cid} mode={generate} onClose={() => setGenerate(null)} />}
     </div>
   );
 }
@@ -156,50 +187,98 @@ export function ModelsPage() {
 export function ModelDetailPage() {
   const cid = useCid();
   const { mid = 'MODEL-001' } = useParams();
-  const q = useQuery({ queryKey: ['model', cid, mid], queryFn: () => api.models.get(cid, mid) });
+  const [params] = useSearchParams();
+  const publicModel = params.get('public') === '1';
+  const q = useQuery({ queryKey: ['model', cid, mid, publicModel], queryFn: () => api.models.get(cid, mid, publicModel) });
   if (q.isLoading) return <Loading />;
   if (q.isError || !q.data) return <StateView kind="error" />;
-  return <ModelDetail key={`${cid}/${mid}`} cid={cid} model={q.data} />;
+  return <ModelDetail key={`${cid}/${mid}/${publicModel}`} cid={cid} model={q.data} publicModel={publicModel} />;
 }
 
-function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
-  const isTeacher = useSession((s) => s.user?.role === 'teacher');
+export function EmbeddedModels({ cid, embeds, onOpen }: {
+  cid: string;
+  embeds: (ModelEmbed & { name: string })[];
+  onOpen?: () => void;
+}) {
+  const [active, setActive] = useState(() => embeds.find(({ autoplay }) => autoplay)?.modelId ?? '');
+  const entry = embeds.find(({ modelId }) => modelId === active);
+  const q = useQuery({ queryKey: ['model', cid, active, false], queryFn: () => api.models.get(cid, active), enabled: !!entry });
+  return <Card title="交互式 3D 教学模型">
+    <div className="stack">
+      <div className="btn-row" aria-label="选择教学模型">
+        {embeds.map(({ modelId, name }) =>
+          <button key={modelId} className={cx('btn', active === modelId && 'btn-primary')}
+            aria-pressed={active === modelId} onClick={() => { setActive(modelId); onOpen?.(); }}>{name}</button>
+        )}
+      </div>
+      {entry && (q.isLoading ? <Loading /> : q.data ?
+        <ModelDetail key={entry.modelId} cid={cid} model={q.data} embedded autoplay={entry.autoplay} onInteract={onOpen} /> :
+        <StateView kind="error" title="模型无法打开" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} />)}
+    </div>
+  </Card>;
+}
+
+function ModelDetail({ cid, model, publicModel = false, embedded = false, autoplay = false, onInteract }: {
+  cid: string;
+  model: Model3D;
+  publicModel?: boolean;
+  embedded?: boolean;
+  autoplay?: boolean;
+  onInteract?: () => void;
+}) {
+  const role = useSession((s) => s.user?.role);
+  const isTeacher = role === 'teacher' || role === 'maintenance';
+  const canEdit = isTeacher && !publicModel && !embedded;
   const nav = useNavigate();
   const [params] = useSearchParams();
   const { run, busy } = useAsyncAction();
-  const bundledFile = getBundledModelFile(model.id);
+  const sourceId = model.templateId?.startsWith('MODEL-') ? model.templateId : model.id;
+  const bundledFile = getBundledModelFile(sourceId);
+  const inspectionRef = useRef<ModelInspection>();
+  const [scanReady, setScanReady] = useState(false);
+  const [lightbox, setLightbox] = useState({ part: '', url: '' });
+  const [scannedParts, setScannedParts] = useState(0);
   const [editorReady, setEditorReady] = useState(false);
   const key = `model.${cid}.${model.id}`;
-  const [settings, setSettings] = useState(() => readEditor(key, INITIAL));
+  const mediaPrefix = `model/${cid}/${model.id}`;
+  const [settings, setSettings] = useState(() => publicModel ? INITIAL : { ...INITIAL, ...readEditor(key, INITIAL) });
   const [hotspots, setHotspots] = useState<TeachingHotspot[]>(model.hotspots);
   const [selectedId, setSelectedId] = useState<string>();
   const [preview, setPreview] = useState(false);
   const [focusRevision, setFocusRevision] = useState(0);
-  const [editing, setEditing] = useState(isTeacher && params.get('edit') === '1');
+  const [editing, setEditing] = useState(canEdit && params.get('edit') === '1');
   const [placing, setPlacing] = useState(false);
   const [dragged, setDragged] = useState<string>();
   const [deleting, setDeleting] = useState<TeachingHotspot>();
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
   const [fileError, setFileError] = useState('');
   const [embedOpen, setEmbedOpen] = useState(false);
-  const [taskPoint, setTaskPoint] = useState('TP-025');
-  const [generate, setGenerate] = useState<'text' | 'image' | null>(null);
-  const [prompt, setPrompt] = useState('');
-  const [imageFile, setImageFile] = useState<File>();
-  const [slideshow, setSlideshow] = useState(false);
+  const [slideshow, setSlideshow] = useState(autoplay);
   const [repeat, setRepeat] = useState(false);
   const [animation, setAnimation] = useState<{ name: string; repeat: boolean; playing: boolean; revision: number }>();
   useEffect(() => {
+    if (publicModel) { setEditorReady(true); return; }
     let active = true;
-    void loadEditor(cid, key, INITIAL).then((saved) => { if (active) setSettings(saved); }).catch(() => undefined)
+    void loadEditor(cid, key, INITIAL).then((saved) => { if (active) setSettings({ ...INITIAL, ...saved }); }).catch(() => undefined)
       .finally(() => { if (active) setEditorReady(true); });
     return () => { active = false; };
-  }, [cid, key]);
+  }, [cid, key, publicModel]);
   const selected = hotspots.find((h) => h.id === selectedId);
-  const audio = useRef<HTMLAudioElement>(null);
   const hotspotImage = useHotspotMedia(selected?.imageUrl, selected?.imageKey);
   const hotspotVideo = useHotspotMedia(selected?.videoUrl, selected?.videoKey);
   const hotspotAudio = useHotspotMedia(selected?.audioUrl, selected?.audioKey);
+  useEffect(() => {
+    const inspection = inspectionRef.current;
+    if (!preview || !publicModel || !selected?.partId || !inspection) return;
+    let active = true;
+    let url = '';
+    void inspection.thumbnail(selected.partId).then((blob) => {
+      if (!blob || !active) return;
+      url = URL.createObjectURL(blob);
+      setLightbox({ part: selected.partId!, url });
+    });
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [preview, publicModel, selected?.partId]);
 
   useEffect(() => {
     if (!editorReady) return;
@@ -225,12 +304,14 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
         setSelectedId(hotspots[(index + 1) % hotspots.length].id);
         setPreview(true);
       },
-      Math.max(1, selected?.dwellSec ?? settings.interval) * 1000,
+      selected ? Math.max(1, selected.dwellSec ?? settings.interval) * 1000 : 0,
     );
     return () => clearTimeout(timer);
   }, [slideshow, hotspots, selectedId, selected?.dwellSec, settings.interval]);
 
   function select(h: TeachingHotspot, show = true) {
+    onInteract?.();
+    setSlideshow(false);
     setSelectedId(h.id);
     setPreview(show);
     setFocusRevision((value) => value + 1);
@@ -257,6 +338,67 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
     }
     setPlacing(false);
   }
+  function receiveInspection(inspection?: ModelInspection) {
+    inspectionRef.current = inspection;
+    setScanReady(!!inspection?.parts.length);
+    if (publicModel && !model.hotspots.length && inspection) {
+      setHotspots(inspection.parts.filter((part) => !!part.intro).map((part) => partHotspot(part)));
+    }
+  }
+  async function detectHotspots() {
+    const inspection = inspectionRef.current;
+    if (!inspection?.parts.length) return;
+    const detected = await run(async () => {
+      const source = inspection.parts;
+      const labels = new Map<string, ModelPartLabel>();
+      const unlabelled = source.filter(({ intro }) => !intro);
+      let aiLabels = false;
+      if (unlabelled.length) {
+        const response = await api.models.detect(cid, model.id, {
+          parts: unlabelled.map(({ descriptor }) => descriptor),
+          image: inspection.overview()
+        });
+        for (const part of response.parts) labels.set(part.id, part);
+        aiLabels = response.source === 'ai';
+        if (aiLabels && !labels.size && unlabelled.length === source.length) {
+          throw new Error('未能识别可讲解的部件。可使用含独立网格的模型，或在模型表面手动布设热点。');
+        }
+      }
+      const existing = new Set(hotspots.map((spot) => spot.partId));
+      const candidates = source.filter(({ descriptor, intro }) =>
+        !existing.has(descriptor.id) && (!aiLabels || !!intro || labels.has(descriptor.id))
+      ).slice(0, 120 - hotspots.length);
+      const additions: TeachingHotspot[] = [];
+      for (const part of candidates) {
+        const spot = partHotspot(part, labels.get(part.descriptor.id));
+        const thumbnail = await inspection.thumbnail(part.descriptor.id);
+        if (thumbnail) {
+          const imageKey = `${mediaPrefix}/hotspot/${spot.id}/part.jpg`;
+          if (!(await putMedia(imageKey, thumbnail)).persisted) throw new Error('热点部件图保存失败，请重试。');
+          spot.imageKey = imageKey;
+        }
+        additions.push(spot);
+      }
+      return additions;
+    });
+    if (detected) {
+      setScannedParts(detected.length);
+      setHotspots((current) => [...current, ...detected.filter((spot) => !current.some((existing) => spot.id === existing.id))]);
+      if (detected[0]) select(detected[0], false);
+    }
+  }
+  async function createPartVideo(spot: TeachingHotspot) {
+    const inspection = inspectionRef.current;
+    if (!inspection || !spot.partId) return;
+    const partId = spot.partId;
+    const videoKey = await run(async () => {
+      const blob = await inspection.video(partId);
+      const key = `${mediaPrefix}/hotspot/${spot.id}/${newEditorId()}.webm`;
+      if (!(await putMedia(key, blob)).persisted) throw new Error('部件视频保存失败，请重试。');
+      return key;
+    }, '部件视频已生成');
+    if (videoKey) updateHotspot(spot.id, { videoKey, videoUrl: '' });
+  }
   async function uploadModel(file: File) {
     setFileError('');
     if (file.size > MODEL_LIMIT) {
@@ -267,7 +409,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
       setFileError('模型文件格式须为 GLB 或 GLTF。');
       return;
     }
-    const storageKey = `${key}.${newEditorId()}`;
+    const storageKey = `${mediaPrefix}/source/${newEditorId()}`;
     const result = await run(async () => {
       await readModelFile(file);
       const stored = await putMedia(storageKey, file);
@@ -291,7 +433,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
   }
   function setBackground(background: string) {
     const next = { ...settings, background };
-    if (isTeacher) {
+    if (canEdit) {
       void run(async () => {
         await saveEditor(cid, key, next);
         setSettings(next);
@@ -299,9 +441,24 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
     } else setSettings(next);
   }
 
+  async function downloadModel() {
+    await run(async () => {
+      const blob = sourceBlob ?? (model.spec ? await (await import('@/renderers/three/ModelBuilder')).exportModelSpec(model.spec) : null);
+      if (!blob) throw new Error('模型文件尚未加载。');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = settings.fileName || `${model.name}.glb`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    });
+  }
+
   return (
     <div>
-      <PageHeader
+      {!embedded && <PageHeader
         title={model.name}
         sub={`${model.category} · ${hotspots.length} 个热点${isTeachingModel(model.id) ? ' · 教学模拟' : ''}`}
         actions={
@@ -309,7 +466,14 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
             <Link className="btn" to={`/c/${cid}/content/models`}>
               返回模型库
             </Link>
-            {isTeacher && (
+            {(model.spec || sourceBlob) && <button className="btn" disabled={busy} onClick={downloadModel}>
+              下载模型文件
+            </button>}
+            {publicModel && isTeacher && <button className="btn btn-primary" disabled={busy} onClick={async () => {
+              const reused = await run(() => api.models.reuse(cid, model.id), '已添加至课程模型');
+              if (reused) nav(`/c/${cid}/content/models/${reused.id}?edit=1`);
+            }}>复用到本课程</button>}
+            {canEdit && (
               <>
                 <button className="btn" onClick={() => setEmbedOpen(true)}>
                   嵌入章节
@@ -328,11 +492,11 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
           </>
         }
       >
-        {isTeachingModel(model.id) && <p className="muted" style={{ marginTop: 8 }}>{model.description}</p>}
-      </PageHeader>
+        <p className="muted" style={{ marginTop: 8 }}>{model.description}</p>
+      </PageHeader>}
       <div className={editing ? 'three-editor-layout' : 'stack'}>
         <div className="stack" style={{ minWidth: 0 }}>
-          <div className="btn-row">
+          {!embedded && <div className="btn-row">
             <Field label="背景">
               <select className="select" value={settings.background} onChange={(e) => setBackground(e.target.value)}>
                 {BACKGROUNDS.map((item) => (
@@ -341,18 +505,20 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
               </select>
             </Field>
             {settings.fileName ? <span className="caption">{settings.fileName}</span> : bundledFile && <span className="caption">内置 GLB</span>}
-          </div>
-          {bundledFile && !sourceBlob && !fileError && <Loading />}
-          {bundledFile && !sourceBlob && fileError && <StateView kind="error" title="模型无法打开" description={fileError} />}
-          {(!bundledFile || sourceBlob) && <ModelScene
+          </div>}
+          {(!editorReady || ((bundledFile || settings.storageKey) && !sourceBlob && !fileError)) && <Loading />}
+          {!!(bundledFile || settings.storageKey) && !sourceBlob && fileError && <StateView kind="error" title="模型无法打开" description={fileError} />}
+          {editorReady && ((!bundledFile && !settings.storageKey) || sourceBlob) && <ModelScene
             model={{ ...model, hotspots }}
             selectedId={selectedId}
             focusRevision={focusRevision}
             onSelect={select}
             background={settings.background}
             sourceBlob={sourceBlob}
+            height={embedded ? 360 : undefined}
             placing={placing}
             onPlace={addHotspot}
+            onInspection={publicModel || canEdit ? receiveInspection : undefined}
             animation={animation}
             onAnimations={(clips) => {
               if (sourceBlob)
@@ -387,6 +553,14 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
               {!hotspots.length && <p className="muted">当前模型尚无热点。</p>}
             </div>
           </Card>
+          {preview && selected && <HotspotContent
+            key={selected.id}
+            hotspot={selected}
+            image={hotspotImage || (selected.partId === lightbox.part ? lightbox.url : '')}
+            video={hotspotVideo}
+            audio={hotspotAudio}
+            onClose={() => { setPreview(false); setSlideshow(false); }}
+          />}
           {settings.animations.some((a) => a.enabled) && (
             <Card title="模型动画">
               <div className="btn-row">
@@ -414,12 +588,16 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
             </Card>
           )}
         </div>
-        {editing && isTeacher && (
+        {editing && canEdit && (
           <div className="stack" style={{ minWidth: 0 }}>
             <Card title="热点编辑">
               <div className="btn-row">
+                <button className="btn" disabled={!scanReady || busy || hotspots.length >= 120} onClick={detectHotspots}>
+                  批量识别部件
+                </button>
                 <button
                   className="btn"
+                  disabled={busy || hotspots.length >= 120}
                   onClick={() => {
                     setSelectedId(undefined);
                     setPreview(false);
@@ -434,6 +612,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                   </button>
                 )}
               </div>
+              {scannedParts > 0 && <p role="status" className="caption">已生成 {scannedParts} 个热点草稿。可修改图文、添加音视频，再保存。</p>}
               <div className="hotspot-list" style={{ marginBlock: 10 }}>
                 {hotspots.map((h, index) => (
                   <div
@@ -476,6 +655,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                     <input
                       className="input"
                       value={selected.name}
+                      maxLength={120}
                       onChange={(e) => updateHotspot(selected.id, { name: e.target.value })}
                     />
                   </Field>
@@ -483,6 +663,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                     <textarea
                       className="textarea"
                       value={selected.intro}
+                      maxLength={3000}
                       onChange={(e) => updateHotspot(selected.id, { intro: e.target.value })}
                     />
                   </Field>
@@ -508,7 +689,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                             if (!accept.split(',').some((extension) => file.name.toLowerCase().endsWith(extension))) {
                               throw new Error('热点文件格式不受支持，请按上传区的格式要求选择文件。');
                             }
-                            const storageKey = `${key}.hotspot.${selected.id}.${newEditorId()}`;
+                            const storageKey = `${mediaPrefix}/hotspot/${selected.id}/${newEditorId()}`;
                             if (!(await putMedia(storageKey, file)).persisted)
                               throw new Error('浏览器无法保存热点文件。');
                             updateHotspot(selected.id, { [url]: '', [storage]: storageKey });
@@ -517,6 +698,11 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                       />
                     </div>
                   ))}
+                  <label className="check">
+                    <input type="checkbox" checked={selected.narration ?? false}
+                      onChange={(event) => updateHotspot(selected.id, { narration: event.target.checked })} />
+                    朗读热点简介
+                  </label>
                   <Field label="扩展链接">
                     <input
                       className="input"
@@ -538,6 +724,8 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                     />
                   </Field>
                   <div className="btn-row">
+                    {selected.partId && <button className="btn" disabled={busy || !scanReady}
+                      onClick={() => createPartVideo(selected)}>生成部件视频</button>}
                     <button className="btn" onClick={() => setPlacing(true)}>
                       重新定位
                     </button>
@@ -632,62 +820,9 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
                 ))}
               </div>
             </Card>
-            {['MODEL-001', 'MODEL-002'].includes(model.id) && (
-              <Card title="模板建模">
-                <div className="btn-row">
-                  <button className="btn" onClick={() => setGenerate('text')}>
-                    依据文字建模
-                  </button>
-                  <button className="btn" onClick={() => setGenerate('image')}>
-                    依据参考图建模
-                  </button>
-                </div>
-              </Card>
-            )}
           </div>
         )}
       </div>
-      <Modal
-        open={preview && !!selected}
-        title={selected?.name}
-        onClose={() => {
-          setPreview(false);
-          setSlideshow(false);
-        }}
-      >
-        <div className="stack">
-          <p>{selected?.intro || '暂无简介'}</p>
-          {hotspotImage && (
-            <img
-              alt={selected?.name ?? '热点图片'}
-              src={hotspotImage}
-              style={{ width: '100%', maxHeight: 240, objectFit: 'contain' }}
-            />
-          )}
-          {hotspotVideo && <video controls preload="metadata" src={hotspotVideo} style={{ width: '100%' }} />}
-          {safeMediaUrl(selected?.linkUrl) && (
-            <a className="link-btn" href={safeMediaUrl(selected?.linkUrl)} target="_blank" rel="noreferrer">
-              查看扩展资料
-            </a>
-          )}
-          {preview && hotspotAudio && (
-            <div className="stack">
-              <audio key={selected?.id} ref={audio} controls autoPlay src={hotspotAudio} />
-              <button
-                className="btn btn-sm"
-                onClick={() => {
-                  if (audio.current) {
-                    audio.current.currentTime = 0;
-                    void audio.current.play().catch(() => undefined);
-                  }
-                }}
-              >
-                重播讲解
-              </button>
-            </div>
-          )}
-        </div>
-      </Modal>
       <ConfirmDialog
         busy={busy}
         open={!!deleting}
@@ -702,84 +837,7 @@ function ModelDetail({ cid, model }: { cid: string; model: Model3D }) {
           setDeleting(undefined);
         }}
       />
-      <Modal
-        open={embedOpen}
-        title="嵌入章节"
-        onClose={() => setEmbedOpen(false)}
-        footer={
-          <button
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={async () => {
-              if (await run(() => api.models.embed(cid, model.id, taskPoint), '已嵌入章节')) setEmbedOpen(false);
-            }}
-          >
-            确认嵌入
-          </button>
-        }
-      >
-        <Field label="目标任务点">
-          <select className="select" value={taskPoint} onChange={(e) => setTaskPoint(e.target.value)}>
-            <option value={'TP-' + '025'}>讯问模拟作业</option>
-            <option value={'TP-' + '026'}>证据审查测验</option>
-            <option value={'TP-' + '001'}>现场保护教学视频</option>
-          </select>
-        </Field>
-      </Modal>
-      <Modal
-        open={generate !== null}
-        title={generate === 'text' ? '依据文字建模' : '依据参考图建模'}
-        onClose={() => setGenerate(null)}
-        footer={
-          <button
-            className="btn btn-primary"
-            disabled={busy || (generate === 'text' ? !prompt.trim() : !imageFile)}
-            onClick={async () => {
-              const input = generate === 'text' ? prompt.trim() : imageFile;
-              if (!input || !generate) return;
-              const result = await run(async () => {
-                if (typeof input !== 'string' && input.size > 10 * 1024 * 1024) throw new Error('参考图片超过 10 MB。');
-                const { buildTeachingModel } = await import('@/renderers/three/ModelBuilder');
-                const blob = await buildTeachingModel(input, model.category, model.id);
-                const storageKey = `constructed-model.${cid}.${newEditorId()}`;
-                if (!(await putMedia(storageKey, blob)).persisted) throw new Error('浏览器无法保存生成的模型。');
-                const created = await api.models.generate(cid, model.id, {
-                  mode: generate,
-                  prompt: typeof input === 'string' ? input : input.name,
-                });
-                await saveEditor(cid, `model.${cid}.${created.model.id}`, {
-                  ...INITIAL,
-                  storageKey,
-                  fileName: '本地教学模型.glb',
-                });
-                return created;
-              }, '已建立可编辑模型');
-              if (result) nav(`/c/${cid}/content/models/${result.model.id}?edit=1`);
-            }}
-          >
-            建立模型
-          </button>
-        }
-      >
-        <p className="muted">
-          {generate === 'text'
-            ? '根据描述中的物体、颜色和宽高词组调整教学模板。'
-            : '依据像素的颜色和亮度生成可修改的三维浮雕。'}
-        </p>
-        {generate === 'text' ? (
-          <Field label="模型描述" hint="如蓝色加宽门锁、红色加高工具">
-            <textarea className="textarea" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-          </Field>
-        ) : (
-          <FileDropzone
-            accept="image/png,image/jpeg"
-            maxSize={10 * 1024 * 1024}
-            label="选择参考图片"
-            onFile={setImageFile}
-            hint={imageFile?.name || '支持 PNG、JPEG，单张不超过 10 MB'}
-          />
-        )}
-      </Modal>
+      {embedOpen && <ModelEmbedDialog cid={cid} model={model} onClose={() => setEmbedOpen(false)} />}
     </div>
   );
 }

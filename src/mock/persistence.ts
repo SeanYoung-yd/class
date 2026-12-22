@@ -1,4 +1,4 @@
-import type { DB } from '@/types/domain';
+import type { DB, TaskPoint } from '@/types/domain';
 import { createSeed, SCHEMA_VERSION, SEED_VERSION } from '@/data/seed';
 import { withBundledMedia } from '@/data/course-media';
 
@@ -19,13 +19,15 @@ type Coll = Record<string, unknown[]>;
 
 let memoryOnly = false;
 let memoryStore: DemoStore | undefined;
+let requireExamStorage = false;
 export function isMemoryOnly() { return memoryOnly; }
+export function requirePersistentExamStorage(required = true) { requireExamStorage = required; }
 
 export function emptyStore(): DemoStore {
   return { schemaVersion: SCHEMA_VERSION, seedVersion: SEED_VERSION, savedAt: new Date().toISOString(), overrides: { entities: {}, created: {}, deleted: {} }, audit: [] };
 }
 export function readStore(): DemoStore {
-  if (memoryOnly) return memoryStore ?? emptyStore();
+  if (memoryOnly) return memoryStore ? structuredClone(memoryStore) : emptyStore();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptyStore();
@@ -41,8 +43,15 @@ export function readStore(): DemoStore {
     return emptyStore();
   }
 }
-export function writeStore(store: DemoStore) {
+export function writeStore(store: DemoStore, examWrite = false) {
   store.savedAt = new Date().toISOString();
+  if (examWrite && requireExamStorage) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
+    catch { throw new Error('考试数据暂时无法保存，请重试'); }
+    memoryStore = store;
+    memoryOnly = false;
+    return;
+  }
   memoryStore = store;
   if (memoryOnly) return;
   try {
@@ -51,7 +60,16 @@ export function writeStore(store: DemoStore) {
     memoryOnly = true;
   }
 }
+export function taskLearningChanged(point: TaskPoint, next: Partial<TaskPoint>) {
+  const fields = ['name', 'description', 'type', 'resourceId'] as const;
+  return fields.some((field) => next[field] !== undefined && next[field] !== point[field]);
+}
 export function applyOverrides(db: DB, store: DemoStore): DB {
+  const editedPoints = new Set(db.taskPoints.filter((point) => {
+    const updated = store.overrides.entities[`taskPoints/${point.id}`] as TaskPoint | undefined;
+    return updated && (updated.learningEdited || taskLearningChanged(point, updated));
+  }).map((point) => point.id));
+  db.progress = db.progress.filter((record) => !editedPoints.has(record.taskPointId));
   const collections = db as unknown as Coll;
   for (const [coll, ids] of Object.entries(store.overrides.deleted ?? {})) {
     const arr = collections[coll];
@@ -70,7 +88,10 @@ export function applyOverrides(db: DB, store: DemoStore): DB {
     if (idx >= 0) arr[idx] = item as any;
     else arr.push(item as any);
   }
-  db.videoAssets = db.videoAssets.map((asset) => {
+  db.videoAssets = db.videoAssets.map((storedAsset) => {
+    const asset = storedAsset.id === 'VID-002' && storedAsset.taskPointId === 'TP-003'
+      ? { ...storedAsset, taskPointId: 'TP-005' }
+      : storedAsset;
     if (asset.file || asset.bundledUrl) return asset;
     const bundled = withBundledMedia(asset);
     if (!bundled.bundledUrl) return asset;

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
 import { useSession } from '@/app/session';
-import { Loading, StateView, StatusTag, cx } from '@/components/ui';
+import { Loading, StateView, StatusTag, TaskProgressTag, cx } from '@/components/ui';
 import { GraphCanvas } from '@/renderers/GraphCanvas';
 import { PRODUCT, taskPointTypeLabel } from '@/data/labels';
 
@@ -37,7 +37,7 @@ export function MobileLearnPage() {
       </div>)}
       {view === 'map' && (path.isLoading ? <Loading /> : path.isError || !path.data ? <StateView kind="error" /> : <div className="stack">
         <div className="mobile-card"><div className="between"><b>{path.data.student.name} 的学习地图</b><StatusTag status={path.data.tierLabel === '高阶拓展' ? 'in_progress' : 'not_started'} label={path.data.tierLabel} /></div><div className="caption">本档可见 {path.data.visibleTaskPointCount} 个任务点 · 课程必做完成率 {path.data.completion.rate}%</div></div>
-        {path.data.taskPoints.map((tp: any) => <div key={tp.id} className="mobile-card mobile-task"><div className="between"><b>{tp.name}</b><StatusTag status={tp.progress?.status ?? (tp.locked ? 'locked' : 'not_started')} /></div><div className="caption">{tp.typeLabel} · {tp.inTier ? '本档分层' : '非分层'}{tp.locked ? ' · 已锁定' : ''}</div><Link className="btn btn-sm" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>查看任务</Link></div>)}
+        {path.data.taskPoints.map((tp: any) => <div key={tp.id} className="mobile-card mobile-task"><div className="between"><b>{tp.name}</b><TaskProgressTag status={tp.progress?.status} locked={tp.locked} /></div><div className="caption">{tp.typeLabel} · {tp.inTier ? '本档分层' : '非分层'}{tp.locked ? ' · 已锁定' : ''}</div><Link className="btn btn-sm" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>查看任务</Link></div>)}
       </div>)}
     </main>
     <nav className="mobile-bottom" aria-label="移动端入口">
