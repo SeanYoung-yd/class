@@ -2,6 +2,26 @@
 
 《刑事侦查学》课程建设、资源管理、教学活动、学生学习、考核与科研工作区。改造依据为工作区中的《云南警官学院智慧课程项目_演示系统改造开发说明书_v3.2.docx》。
 
+## 从 Codeup 部署
+
+在装有 Git 和 Node.js 22 或更高版本的机器上执行这条命令。首次构建需要联网下载依赖。
+
+```sh
+git clone -b main https://codeup.aliyun.com/63f43e914d5c1c5f057358ae/class.git && cd class && npm ci && npm run build:local && npm start
+```
+
+打开 [http://localhost:8095](http://localhost:8095)。服务会读取随仓库拉取的 `.env.local`，内置课程素材随项目构建，课程数据默认保存在 `.educourse-data`。在 Windows PowerShell 5.1 中请分别执行各段命令。
+
+有 Docker Compose 的环境也可以用容器启动：
+
+```sh
+git clone -b main https://codeup.aliyun.com/63f43e914d5c1c5f057358ae/class.git && cd class && docker compose up -d --build
+```
+
+Compose 会读取同一份 `.env.local`，并把课程数据保存在 Docker 卷中。升级时在同一目录执行 `git pull && docker compose up -d --build`。
+
+从其他设备使用摄像头、麦克风时，需要通过设备信任的 HTTPS 访问。
+
 ## 本机启动
 
 在项目目录下使用 Node.js 20.12 或更高版本。
@@ -54,7 +74,7 @@ EDUCOURSE_MODEL_AI_KEY=<替换为该网关对应的密钥>
 
 ### Windows 构建和打包
 
-在 F 盘项目根目录执行。下面的发布包包含前端、教学模型、服务端模块和内置默认密钥的启动脚本。目标环境在解压后的目录执行 `npm ci --omit=dev`，按需设置持久数据目录，再执行 `npm start`。
+在 F 盘项目根目录执行。下面的发布包包含前端、教学模型、服务端模块和环境变量模板。目标环境在解压后的目录执行 `npm ci --omit=dev`，按需设置持久数据目录，再执行 `npm start`。
 
 ```powershell
 $packageWork = Join-Path (Get-Location) '.audit\package'
@@ -68,7 +88,7 @@ npm run build:local
 tar.exe -a -c -f EduCourse-release.zip dist dist-server scripts package.json package-lock.json README.md .env.example
 ```
 
-需要交接源码时，可另行打包下列文件。源码包和发布包都包含内置密钥，只交付给有权使用该密钥的人员。本机教学数据和临时文件单独管理。升级已有服务时保留 `EDUCOURSE_DATA_DIR` 指向的持久数据目录，包括课程模型、热点素材和嵌入关系。
+需要交接源码时，可另行打包下列文件。下面两个 ZIP 命令都只打包环境变量模板。升级已有服务时保留 `EDUCOURSE_DATA_DIR` 指向的持久数据目录，包括课程模型、热点素材和嵌入关系。
 
 ```powershell
 tar.exe -a -c -f EduCourse-source.zip src public scripts index.html vite.config.ts tsconfig.json tsconfig.node.json package.json package-lock.json README.md .env.example

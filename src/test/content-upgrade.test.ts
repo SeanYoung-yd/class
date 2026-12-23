@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockRequest } from '@/mock/router';
 import { getDb, reloadDb, resetAll } from '@/mock/db';
+import { getMedia } from '@/lib/mediaStore';
 import type { SessionUser } from '@/types/domain';
 
 const cid = 'COURSE-CSI-001';
@@ -70,6 +71,24 @@ describe('学习内容可见性与视频替换', () => {
       expect(task.data.learning.endSec).toBe(video.data.asset.durationSec);
     }
     expect((await call('GET', '/video/TP-003')).error?.status).toBe(404);
+  });
+
+  it('从静态目录读取随包 MP4 与字幕，并拒绝非单一文件名', async () => {
+    const fetchMedia = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('课程素材'));
+    try {
+      const { data: { asset } } = await call('GET', '/video/TP-005');
+      const paths = [asset.bundledUrl, asset.subtitles.storageKey.slice('public-media:'.length)];
+      for (const path of paths) {
+        expect(await getMedia('public-media:' + path)).toBeInstanceOf(Blob);
+        expect(fetchMedia).toHaveBeenCalledWith(import.meta.env.BASE_URL + path);
+      }
+      for (const path of ['course-media/..', 'course-media/../video.mp4', 'course-media/%2e%2e/video.mp4']) {
+        expect(await getMedia('public-media:' + path)).toBeNull();
+      }
+      expect(fetchMedia).toHaveBeenCalledTimes(paths.length);
+    } finally {
+      fetchMedia.mockRestore();
+    }
   });
 
   it('新建任务点和改写演示任务点时，不沿用演示完成状态', async () => {

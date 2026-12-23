@@ -1,3 +1,49 @@
+.competency-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+@container (max-width: 520px) {
+  .competency-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.competency-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 94px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.competency-types > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--color-surface-subtle, #f4f6f9);
+  font-size: 12px;
+}
+
+.competency-types dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.competency-guide summary {
+  width: fit-content;
+  color: var(--color-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.competency-guide-items {
+  margin-top: 8px;
+}
+
 .competency-stat-link {
   display: flex;
   flex-direction: column;

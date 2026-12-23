@@ -1,3 +1,4 @@
+import { CoursePracticeEntries } from './CoursePracticeEntries';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -18,6 +19,7 @@ export function PracticeListPage() {
   if (q.isError) return <StateView kind="error" />;
   return <div>
     <PageHeader eyebrow="教学运行 · AI 实践空间" title="AI 实践空间" sub="三维场景漫游、角色对话、四维评分、可视化布展与互动任务。" actions={<>{!isStudent && <button className="btn btn-primary" onClick={() => setOpen(true)}>新建实践场景</button>}</>} />
+    <CoursePracticeEntries cid={cid} student={isStudent} source="practice" />
     <div className="grid grid-3">{q.data?.map((s: any) => <Card key={s.id} title={s.topic} meta={`${s.id} · ${s.template}`} actions={<span className={cx('tag', s.status === 'completed' ? 'green' : 'blue')}>{s.status === 'completed' ? '已完成' : '进行中'}</span>}>
       <div className="grid grid-2" style={{ gap: 8 }}><div><div className="caption">对话轮次</div><b>{s.dialogCount}</b></div><div><div className="caption">布展项</div><b>{s.layoutCount}/60</b></div><div><div className="caption">评分</div><b>{s.total != null ? `${s.total}/100` : '未评分'}</b></div><div><div className="caption">素材库</div><b>520</b></div></div>
       <div className="btn-row" style={{ marginTop: 12 }}><Link className="btn btn-primary" to={`/c/${cid}/teaching/practice/${s.id}`}>进入场景</Link><Link className="btn" to={`/c/${cid}/student/practice`}>学生入口</Link></div>

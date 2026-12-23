@@ -14,8 +14,8 @@ describe('v2 种子基线', () => {
     expect(db.graphs[0].nodes).toHaveLength(82);
     expect(db.graphs[0].edges).toHaveLength(93);
     expect(db.projects).toHaveLength(3);
-    expect(db.tasks).toHaveLength(9);
-    expect(db.taskPoints).toHaveLength(27);
+    expect(db.tasks.filter(({ id }) => id !== 'TASK-GRADE-SAMPLES')).toHaveLength(9);
+    expect(db.taskPoints.filter(({ sample }) => !sample)).toHaveLength(27);
     expect(db.taskPoints.filter((t) => t.gateGroupIds.length > 0)).toHaveLength(12);
     expect(db.taskGroups).toHaveLength(3);
     expect(db.tiers).toHaveLength(2);

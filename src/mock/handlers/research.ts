@@ -1,7 +1,8 @@
 import type { Route } from '../router';
-import type { ChainMessage, ChainResource, Deliverable, Job, Literature, StarChain } from '@/types/domain';
+import type { ChainMessage, ChainResource, Deliverable, Job, Literature, Notification, StarChain } from '@/types/domain';
 import { getDb, patchItem, createItem, deleteItem } from '../db';
-import { ok, courseOf, requireTeacher, requireSession, num, paginate, MockError, courseObject, type Ctx } from './util';
+import { ok, courseOf, requireTeacher, requireSession, num, paginate, MockError, courseObject, operationRequestId, type Ctx } from './util';
+import { readDeliveryPageRange, validDeliveryEmail, type LiteratureDeliveryRequest, type StoredLiteratureDelivery } from '@/domain/documentDelivery';
 
 import { chapterMarkdown, chapterQuizzes, extractDigest, foundTerms, literaturePassages, relevantPassages, safeUrl } from '@/features/research/literatureTools';
 import { extractLiteratureConcepts, literatureConceptMarkdown } from '@/features/research/literatureConcepts';
@@ -24,8 +25,102 @@ function readLiterature(ctx: Ctx) {
   const { db, cid, session } = readingCourse(ctx);
   const literature = courseObject(db.literatures, ctx.params.lid, cid, '文献不存在');
   if (session.role === 'student' && !literature.publishedToStudents) throw new MockError(404, 'NOT_FOUND', '文献不存在');
-  return { db, literature };
+  return { db, literature, session };
 }
+
+const deliveryDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
+
+function deliveryRecords(notifications: Notification[], cid: string) {
+  return notifications.flatMap((notice) => notice.courseId === cid && notice.literatureDelivery ? [notice.literatureDelivery] : []);
+}
+
+function publicDelivery({ ownerId: _ownerId, operationId: _operationId, ...delivery }: StoredLiteratureDelivery): LiteratureDeliveryRequest {
+  return delivery;
+}
+
+function sampleDeliveries(cid: string, literatures: Literature[], requesterName: string): LiteratureDeliveryRequest[] {
+  if (cid !== 'COURSE-CSI-001') return [];
+  const literature = literatures.find((item) => item.id === 'LIT-001' && item.courseId === cid);
+  if (!literature) return [];
+  const samples = [
+    { status: 'pending', firstPage: 1, lastPage: literature.pageCount, requestedAt: '2026-12-23T09:30:00+08:00', searchStartedAt: null, processedAt: null },
+    { status: 'sent', firstPage: 1, lastPage: Math.min(6, literature.pageCount), requestedAt: '2026-12-22T15:20:00+08:00', searchStartedAt: '2026-12-22T16:00:00+08:00', processedAt: '2026-12-22T17:10:00+08:00' },
+    { status: 'sent', firstPage: Math.min(7, literature.pageCount), lastPage: Math.min(12, literature.pageCount), requestedAt: '2026-12-21T09:15:00+08:00', processedAt: '2026-12-21T14:20:00+08:00' }
+  ] as const;
+  return samples.map((sample, index) => ({
+    ...sample, id: `LIT-REQ-EX-${String(index + 1).padStart(3, '0')}`,
+    literatureId: literature.id, literatureName: literature.title, requesterName,
+    email: '', purpose: '文献阅读', sample: true
+  }));
+}
+
+const deliveryRoot = '/courses/:cid/research/document-requests';
+const deliveryRoutes: Route[] = [
+  { method: 'POST', pattern: '/courses/:cid/research/literatures/:lid/document-requests', handler: (ctx) => {
+    const { db, literature, session } = readLiterature(ctx);
+    const input = ctx.body;
+    const email = typeof input?.email === 'string' ? input.email.trim() : '';
+    const section = typeof input?.range === 'string' && input.range.length <= 40 ? readDeliveryPageRange(input.range, literature.pageCount) : null;
+    const purpose = typeof input?.purpose === 'string' ? input.purpose.trim() : '';
+    if (!validDeliveryEmail(email)) throw new MockError(422, 'VALIDATION_FAILED', '请输入有效的接收邮箱');
+    if (!section) throw new MockError(422, 'VALIDATION_FAILED', `请输入 1 至 ${literature.pageCount} 页之间的有效范围`);
+    if (purpose.length > 300) throw new MockError(422, 'VALIDATION_FAILED', '用途说明不能超过 300 字');
+    const operationId = operationRequestId(ctx);
+    const cid = literature.courseId;
+    const records = deliveryRecords(db.notifications, cid);
+    const previous = operationId && records.find((record) => record.ownerId === session.userId && record.operationId === operationId);
+    if (previous) {
+      if (previous.literatureId !== literature.id || previous.email !== email || previous.firstPage !== section.firstPage ||
+          previous.lastPage !== section.lastPage || previous.purpose !== purpose) {
+        throw new MockError(409, 'OPERATION_CONFLICT', '申请内容已变更，请重新提交');
+      }
+      return ok(publicDelivery(previous));
+    }
+    const now = new Date();
+    const prefix = `LIT-REQ-${deliveryDay.format(now).replace(/-/g, '')}-`;
+    const latest = db.notifications.reduce((max, notice) => notice.id.startsWith(prefix) ? Math.max(max, Number(notice.id.slice(prefix.length)) || 0) : max, 0);
+    const request: StoredLiteratureDelivery = {
+      ...section, id: prefix + String(latest + 1).padStart(3, '0'), ownerId: session.userId, operationId,
+      literatureId: literature.id, literatureName: literature.title, requesterName: session.name, email, purpose,
+      status: 'pending', requestedAt: now.toISOString(), searchStartedAt: null, processedAt: null
+    };
+    createItem('notifications', {
+      id: request.id, courseId: cid, userId: 'T-01', title: '文献传递申请',
+      body: `${session.name} 申请传递《${literature.title}》第 ${section.firstPage} 至 ${section.lastPage} 页。申请编号 ${request.id}。`,
+      at: request.requestedAt, read: false, warningId: null, literatureDelivery: request
+    });
+    return ok(publicDelivery(request));
+  }},
+  { method: 'GET', pattern: deliveryRoot, handler: (ctx) => {
+    const { db, cid, session } = readingCourse(ctx);
+    const own = deliveryRecords(db.notifications, cid).filter((record) => record.ownerId === session.userId).reverse().map(publicDelivery);
+    return ok([...own, ...sampleDeliveries(cid, db.literatures, session.name)]);
+  }},
+  { method: 'GET', pattern: deliveryRoot + '/inbox', handler: (ctx) => {
+    requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    return ok(deliveryRecords(db.notifications, cid).reverse().map(publicDelivery));
+  }},
+  { method: 'PUT', pattern: deliveryRoot + '/:requestId', handler: (ctx) => {
+    requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const request = deliveryRecords(db.notifications, cid).find(({ id }) => id === ctx.params.requestId);
+    if (!request) throw new MockError(404, 'NOT_FOUND', '文献传递申请不存在');
+    const status = ctx.body?.status;
+    if (status !== 'searching' && status !== 'sent' && status !== 'rejected') throw new MockError(422, 'VALIDATION_FAILED', '请选择实际处理状态');
+    if (request.status === status) return ok(publicDelivery(request));
+    if (request.status === 'sent' || request.status === 'rejected') throw new MockError(409, 'ALREADY_PROCESSED', '该申请已经处理');
+    if (status === 'sent' && request.status === 'pending' && request.searchStartedAt === null) {
+      throw new MockError(409, 'SEARCH_NOT_STARTED', '请先开始馆际检索');
+    }
+    const now = new Date().toISOString();
+    const next: StoredLiteratureDelivery = status === 'searching'
+      ? { ...request, status, searchStartedAt: now }
+      : { ...request, status, processedAt: now };
+    patchItem('notifications', request.id, { literatureDelivery: next, read: true });
+    return ok(publicDelivery(next));
+  }}
+];
 
 function importReading(cid: string, body: Ctx['body']): Literature {
   const title = typeof body?.title === 'string' ? body.title.trim() : '';
@@ -59,6 +154,7 @@ function importReading(cid: string, body: Ctx['body']): Literature {
 }
 
 export const researchRoutes: Route[] = [
+  ...deliveryRoutes,
   { method: 'GET', pattern: '/courses/:cid/research/literatures', handler: (ctx) => {
     const { db, cid, session } = readingCourse(ctx);
     return ok(db.literatures.filter((l) => l.courseId === cid && (session.role !== 'student' || l.publishedToStudents)).map((l) => ({ id: l.id, title: l.title, authors: l.authors, language: l.language, pageCount: l.pageCount, category: l.category, status: l.status, aiGenerated: l.aiGenerated, reviewStatus: l.reviewStatus, publishedToStudents: !!l.publishedToStudents, sourceUrl: l.sourceUrl })));

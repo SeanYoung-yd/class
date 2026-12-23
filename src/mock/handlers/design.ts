@@ -10,7 +10,10 @@ import { portalDraft, portalView } from '../selectors/portal';
 import { completeCourseAi } from '../model-ai';
 import { isPortalMaterialKey, portalPlanSchema } from '@/domain/portalMaterials';
 import { computeCompletion } from '../selectors/student';
-import { tierLabel, taskPointTypeLabel, TASK_POINT_TYPE_LABEL } from '@/data/labels';
+import { tierLabel, taskPointTypeLabel, TASK_POINT_TYPE_LABEL, TASK_POINT_GRADE_TYPES } from '@/data/labels';
+import { taskResourceCatalog, taskResourcePages } from '../selectors/taskResources';
+import { taskResourceKey } from '@/domain/taskResources';
+import { CHECKIN_SECONDS, gradeSampleRows, SAMPLE_ROSTER, type TaskCheckinSession, type TaskGradeRow } from '@/domain/taskPointResults';
 
 function graphSummary(g: Graph) {
   return { id: g.id, courseId: g.courseId, name: g.name, source: g.source, nodeCount: g.nodes.length, edgeCount: g.edges.length, maxLevel: Math.max(0, ...g.nodes.map((n) => n.level)), form: g.form, version: g.version, updatedAt: g.updatedAt, aiGenerated: !!g.aiGenerated, reviewStatus: g.reviewStatus ?? null };
@@ -81,6 +84,28 @@ function workspace(db: ReturnType<typeof getDb>, cid: string): DesignWorkspace {
 function saveWorkspace(db: ReturnType<typeof getDb>, cid: string, next: DesignWorkspace) {
   patchMeta({ designWorkspace: { ...(db.meta.designWorkspace as object ?? {}), [cid]: next } });
 }
+
+type StoredCheckin = TaskCheckinSession & { attempts: Record<string, number> };
+
+function checkins(db: ReturnType<typeof getDb>) {
+  return (db.meta.taskCheckinSessions ?? {}) as Record<string, StoredCheckin>;
+}
+
+function checkinKey(point: TaskPoint) { return `${point.courseId}/${point.id}`; }
+
+function activeCheckin(session: StoredCheckin | undefined, now = Date.now()) {
+  return session && !session.endedAt && Date.parse(session.endsAt) > now ? session : undefined;
+}
+
+function saveCheckin(db: ReturnType<typeof getDb>, point: TaskPoint, session: StoredCheckin) {
+  patchMeta({ taskCheckinSessions: { ...checkins(db), [checkinKey(point)]: session } });
+}
+
+function publicCheckin(session: StoredCheckin): TaskCheckinSession {
+  const { attempts: _, ...visible } = session;
+  return { ...visible, endedAt: session.endedAt ?? (activeCheckin(session) ? null : session.endsAt) };
+}
+
 export function studentCanAccess(db: ReturnType<typeof getDb>, sid: string, tp: TaskPoint) {
   const student = db.students.find((s) => s.id === sid && s.courseId === tp.courseId);
   const task = db.tasks.find((t) => t.id === tp.taskId && t.courseId === tp.courseId);
@@ -90,13 +115,48 @@ export function studentCanAccess(db: ReturnType<typeof getDb>, sid: string, tp: 
   return task.publishTargets.some((target) => target.type === 'individual' ? target.ids.includes(sid) : target.type === 'class' ? target.ids.includes(student.classId) : workspace(db, tp.courseId).pbl.groups.some((group) => target.ids.includes(group.id) && group.studentIds.includes(sid)));
 }
 
+function taskGradeRows(db: ReturnType<typeof getDb>, point: TaskPoint, studentId?: string): TaskGradeRow[] {
+  if (point.sample) return gradeSampleRows(point);
+  const matches = (entry: { courseId: string; taskPointId: string; studentId: string }) =>
+    entry.courseId === point.courseId && entry.taskPointId === point.id && (!studentId || entry.studentId === studentId);
+  const scores = new Map(db.scores.filter(matches).map((score) => [score.studentId, score]));
+  const progress = new Map(db.progress.filter(matches).map((item) => [item.studentId, item]));
+  const records = new Map(db.records.filter((record) => matches(record) && ['progress_complete', 'check_in'].includes(record.event))
+    .map((record) => [record.studentId, record]));
+  return db.students.filter((student) => (!studentId || student.id === studentId) && studentCanAccess(db, student.id, point)).map(({ id, name, studentNo }) => {
+    const mark = scores.get(id);
+    const state = progress.get(id);
+    const latest = records.get(id);
+    const work = db.assignments.find((item) => item.courseId === point.courseId && item.id === `WORK-${point.id}-${id}`);
+    const observed = latest?.positionSec;
+    const done = state?.status === 'completed' || Boolean(mark);
+    const details = [
+      point.type === 'video' && observed != null ? `观看时长 · ${Math.floor(observed / 60)} 分 ${observed % 60} 秒` : '',
+      point.type === 'doc' && latest ? '阅读进度 · 100%' : '',
+      latest?.event === 'check_in' ? '签到状态 · 已签到' : '',
+      work?.content ?? ''
+    ].filter(Boolean);
+    return {
+      id, name, studentNo, score: mark?.score ?? state?.score ?? null,
+      submittedAt: work?.submittedAt ?? latest?.at ?? (done ? state?.updatedAt ?? mark?.gradedAt : null) ?? null,
+      status: done ? 'completed' : work ? 'pending' : state?.status === 'in_progress' ? 'started' : 'not_started',
+      detail: details.join('\n') || (done ? '已完成任务流程' : work ? '已提交，等待教师批阅' : state?.status === 'in_progress' ? '已开始任务' : '尚未开始任务')
+    };
+  });
+}
+
 function competencyTasks(db: ReturnType<typeof getDb>, cid: string, session: SessionUser) {
   const isStudent = session.role === 'student';
   const pointsByTask = new Map<string, TaskPoint[]>();
   for (const point of db.taskPoints) {
     if (point.courseId !== cid || (isStudent && !studentCanAccess(db, session.studentId ?? '', point))) continue;
     const points = pointsByTask.get(point.taskId) ?? [];
-    points.push(point);
+    if (isStudent) {
+      const { resourceRefs, ...visiblePoint } = point;
+      points.push(visiblePoint);
+    } else {
+      points.push(point);
+    }
     pointsByTask.set(point.taskId, points);
   }
   return db.tasks.filter((task) => task.courseId === cid)
@@ -400,7 +460,10 @@ export const designRoutes: Route[] = [
     const gate = taskPointGate(db, sid ?? 'STU-01', tp);
     const locked = session.role === 'student' && gate ? gate.locked : false;
     const realType = ['video','doc','quiz','homework'].includes(tp.type);
-    const checkinOpen = tp.type === 'checkin' || tp.type === 'custom' && workspace(db, cid).checkins.includes(tp.id);
+    const checkinSession = tp.type === 'custom' ? checkins(db)[checkinKey(tp)] : undefined;
+    const legacyCheckin = tp.type === 'custom' && workspace(db, cid).checkins.includes(tp.id);
+    const checkinOpen = tp.type === 'checkin' || Boolean(activeCheckin(checkinSession) || legacyCheckin);
+    const checkinReleased = tp.type === 'custom' && session.role !== 'student' ? Boolean(checkinSession || legacyCheckin) : undefined;
     const learning = locked ? null : realType ? learningFor(db, tp) : { kind: 'generic', typeLabel: taskPointTypeLabel(tp.type), checkinOpen, notice: tp.description };
     const modelEmbeds = locked ? [] : (tp.modelEmbeds ?? []);
     const embeddedModels = modelEmbeds.flatMap((embed) => {
@@ -410,7 +473,7 @@ export const designRoutes: Route[] = [
     const submissions = tp.type === 'homework' ? db.assignments.filter((item) => item.courseId === cid &&
       item.id === `WORK-${tp.id}-${item.studentId}` &&
       (session.role !== 'student' || (!locked && item.studentId === sid))) : [];
-    return ok({ ...tp, modelEmbeds, embeddedModels, typeLabel: taskPointTypeLabel(tp.type), resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), learning, submissions, rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null, materializedScore: db.scores.find((s) => s.studentId === sid && s.taskPointId === tp.id)?.score ?? null });
+    return ok({ ...tp, checkinReleased, resourceRefs: locked ? [] : tp.resourceRefs ?? [], modelEmbeds, embeddedModels, typeLabel: taskPointTypeLabel(tp.type), resource: locked ? null : (tp.resourceId ? db.resources.find((r) => r.id === tp.resourceId) ?? null : null), learning, submissions, rule: { gateGroupIds: tp.gateGroupIds, tierSetIds: tp.tierSetIds, elective: tp.elective }, mode: session.role === 'student' ? 'learn' : 'edit', locked: locked ? { reason: gate?.reason ?? 'GATE_LOCKED', rate: gate?.rate ?? null, completed: gate?.completed ?? 0, total: gate?.total ?? 0, notice: gate?.notice } : null, sourceKp: tp.sourceKpId ? db.kps.find((k) => k.id === tp.sourceKpId) : null, generatedFromNode: tp.generatedFromNodeId, progress: db.progress.find((p) => p.studentId === sid && p.taskPointId === tp.id) ?? null, materializedScore: db.scores.find((s) => s.studentId === sid && s.taskPointId === tp.id)?.score ?? null });
   }},
   { method: 'POST', pattern: '/courses/:cid/taskpoints', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
@@ -433,7 +496,27 @@ export const designRoutes: Route[] = [
     requireStudentTask(db, s.studentId, tp);
     const group = db.taskGroups.find((g) => g.courseId === cid && g.taskPointIds.includes(tp.id));
     if (group && gateStatusFor(db, s.studentId, group.id).locked) throw new MockError(403, 'TASKPOINT_LOCKED', '请先完成前置任务');
-    if (tp.type !== 'checkin' && !(tp.type === 'custom' && workspace(db, cid).checkins.includes(tp.id))) throw new MockError(422, 'CHECKIN_CLOSED', '教师尚未发放签到');
+    const session = tp.type === 'custom' ? checkins(db)[checkinKey(tp)] : undefined;
+    if (session) {
+      const now = Date.now();
+      if (!activeCheckin(session, now)) throw new MockError(422, 'CHECKIN_CLOSED', '本轮签到已结束，请联系教师');
+      if (ctx.body?.sessionId && ctx.body.sessionId !== session.id) throw new MockError(422, 'CHECKIN_CLOSED', '该二维码已失效，请扫描当前二维码');
+      const studentId = s.studentId;
+      const row = session.rows.find((row) => row.id === studentId);
+      if (!row) throw new MockError(403, 'FORBIDDEN', '你不在本轮签到名单中');
+      if (row.signedAt) return ok({ ok: true, idempotent: true, message: '本轮已签到' });
+      if ((session.attempts[studentId] ?? 0) >= 8) throw new MockError(429, 'CHECKIN_ATTEMPTS', '本轮尝试次数已用完，请联系教师');
+      if (!/^\d{6}$/.test(ctx.body?.code ?? '') || ctx.body.code !== session.code) {
+        saveCheckin(db, tp, { ...session, attempts: { ...session.attempts, [studentId]: (session.attempts[studentId] ?? 0) + 1 } });
+        throw new MockError(422, 'CHECKIN_CODE', '签到码不正确，请核对后重试');
+      }
+      saveCheckin(db, tp, {
+        ...session, rows: session.rows.map((entry) => entry.id === studentId ? { ...entry, signedAt: new Date(now).toISOString() } : entry)
+      });
+      if (tp.sample) return ok({ ok: true, idempotent: false, message: '教学样例签到成功' });
+    } else if (tp.type !== 'checkin' && !(tp.type === 'custom' && workspace(db, cid).checkins.includes(tp.id))) {
+      throw new MockError(422, 'CHECKIN_CLOSED', '教师尚未发放签到');
+    }
     const existing = db.progress.find((p) => p.studentId === s.studentId && p.taskPointId === tp.id && p.status === 'completed');
     if (existing) return ok({ ok: true, idempotent: true, progress: existing, message: '今日已签到' });
     const now = db.meta.teachingNow;
@@ -465,7 +548,76 @@ export const designRoutes: Route[] = [
   }},
   { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid/chain', handler: (ctx) => {
     const { db, cid } = courseOf(ctx); const tp = tpOf(db, ctx.params.tpid, cid);
-    return ok({ taskPoint: tp, node: db.graphs[0]?.nodes.find((n) => n.id === tp.generatedFromNodeId) ?? null, kp: db.kps.find((k) => k.id === tp.sourceKpId) ?? null, resource: db.resources.find((r) => r.id === tp.resourceId) ?? null, records: db.records.filter((r) => r.taskPointId === tp.id).length, scores: db.scores.filter((s) => s.taskPointId === tp.id).length });
+    const { resourceRefs, ...taskPoint } = tp;
+    return ok({ taskPoint, node: db.graphs[0]?.nodes.find((n) => n.id === tp.generatedFromNodeId) ?? null, kp: db.kps.find((k) => k.id === tp.sourceKpId) ?? null, resource: db.resources.find((r) => r.id === tp.resourceId) ?? null, records: db.records.filter((r) => r.taskPointId === tp.id).length, scores: db.scores.filter((s) => s.taskPointId === tp.id).length });
+  }},
+  { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid/resource-options', handler: (ctx) => {
+    const teacher = requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const tp = tpOf(db, ctx.params.tpid, cid);
+    return ok({ options: taskResourceCatalog(db, teacher.courseIds), selected: tp.resourceRefs ?? [],
+      courses: db.courses.filter(({ id }) => teacher.courseIds.includes(id)).map(({ id, name }) => ({ id, name })) });
+  }},
+  { method: 'PUT', pattern: '/courses/:cid/taskpoints/:tpid/resource-refs', handler: (ctx) => {
+    const teacher = requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const tp = tpOf(db, ctx.params.tpid, cid);
+    const key = ctx.body?.key;
+    const attach = ctx.body?.attach;
+    if (typeof key !== 'string' || typeof attach !== 'boolean') throw new MockError(422, 'VALIDATION_FAILED', '请选择资源');
+    const refs = tp.resourceRefs ?? [];
+    const previous = refs.find((item) => taskResourceKey(item) === key);
+    if (attach) {
+      if (previous) return ok(refs);
+      if (refs.length >= 20) throw new MockError(422, 'VALIDATION_FAILED', '一个任务点最多引用 20 项资源');
+      const entry = taskResourceCatalog(db, teacher.courseIds).find((item) => taskResourceKey(item) === key);
+      if (!entry) throw new MockError(404, 'NOT_FOUND', '资源不存在或无权引用');
+      const next = [...refs, { kind: entry.kind, courseId: entry.courseId, id: entry.id }];
+      return ok(patchItem('taskPoints', tp.id, { resourceRefs: next }).resourceRefs);
+    }
+    if (!previous) return ok(refs);
+    return ok(patchItem('taskPoints', tp.id, { resourceRefs: refs.filter((item) => item !== previous) }).resourceRefs);
+  }},
+  { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid/resource-refs', handler: (ctx) => {
+    const { db, cid, session } = courseOf(ctx);
+    const tp = tpOf(db, ctx.params.tpid, cid);
+    if (session.role === 'student') {
+      requireStudentTask(db, session.studentId ?? '', tp);
+      if (taskPointGate(db, session.studentId ?? '', tp)?.locked) throw new MockError(403, 'TASKPOINT_LOCKED', '请先完成前置任务');
+    } else {
+      requireTeacher(ctx);
+    }
+    const refs = tp.resourceRefs ?? [];
+    const keys = new Set(refs.map(taskResourceKey));
+    const restrictions = db.meta.resourceMetadata as Record<string, Record<string, { classIds?: string[] }>> | undefined;
+    const student = db.students.find((item) => item.id === session.studentId && item.courseId === cid);
+    const allowedByClass = (courseId: string, id: string) => {
+      if (session.role !== 'student') return true;
+      const classes = restrictions?.[courseId]?.[id]?.classIds ?? [];
+      return !classes.length || courseId === cid && classes.includes(student?.classId ?? '');
+    };
+    const entries = taskResourceCatalog(db, refs.map(({ courseId }) => courseId)).filter((item) => {
+      if (!keys.has(taskResourceKey(item))) return false;
+      if (session.role !== 'student') return true;
+      if (!allowedByClass(item.courseId, item.id)) return false;
+      if (item.kind === 'video') {
+        const asset = db.videoAssets.find((video) => video.id === item.id && video.courseId === item.courseId);
+        return !!asset && allowedByClass(asset.courseId, asset.taskPointId);
+      }
+      if (item.kind !== 'knowledge') return true;
+      const source = db.documents.find((doc) => doc.id === item.id && doc.courseId === item.courseId)?.sourceLiteratureId;
+      return !source || db.literatures.some((lit) => lit.courseId === item.courseId && lit.id === source && lit.publishedToStudents);
+    });
+    if (ctx.query.key === undefined) return ok({ entries });
+    const selected = entries.find((item) => taskResourceKey(item) === ctx.query.key);
+    if (!selected) throw new MockError(404, 'NOT_FOUND', '引用的资源不可查看');
+    const video = selected.kind === 'video' ? db.videoAssets.find((asset) => asset.id === selected.id && asset.courseId === selected.courseId) : undefined;
+    const media = selected.kind === 'document' ? db.mediaDocs.find((doc) => doc.id === selected.id && doc.courseId === selected.courseId && doc.status === 'published') : undefined;
+    const blocks = media?.blocks.filter((block) => allowedByClass(media.courseId, block.id)).map((block) =>
+      block.url?.startsWith('course-deck:') && !session.courseIds.includes(media.courseId)
+        ? { id: block.id, type: 'text', text: (block.caption || '嵌入课件') + '（请联系教师单独引用此课件）' }
+        : block);
+    return ok({ entry: selected, pages: taskResourcePages(db, selected, session.role === 'student'), video, blocks });
   }},
   // 知识点检索、标签与跨课关联
   { method: 'GET', pattern: '/courses/:cid/kps', handler: (ctx) => {
@@ -705,11 +857,23 @@ export const designRoutes: Route[] = [
     }
     return ok({ released: true });
   }},
+  { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid/offline-grade', handler: (ctx) => {
+    const { db, cid, session } = courseOf(ctx);
+    const tp = tpOf(db, ctx.params.tpid, cid);
+    if (session.role === 'student' && session.studentId && !tp.sample) {
+      requireStudentTask(db, session.studentId, tp);
+      return ok(taskGradeRows(db, tp, session.studentId));
+    }
+    requireTeacher(ctx);
+    return ok(taskGradeRows(db, tp));
+  }},
   { method: 'PUT', pattern: '/courses/:cid/taskpoints/:tpid/offline-grade', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
     const tp = tpOf(db, ctx.params.tpid, cid);
-    if (!['video', 'doc', 'homework', 'live', 'online_class', 'offline_class', 'discussion', 'survey', 'approval', 'custom'].includes(tp.type)) throw new MockError(422, 'VALIDATION_FAILED', '该任务点类型不开放线下录分');
+    if (!TASK_POINT_GRADE_TYPES.has(tp.type)) throw new MockError(422, 'VALIDATION_FAILED', '该任务点类型不开放线下录分');
+    if (tp.sample) throw new MockError(422, 'VALIDATION_FAILED', '教学样例成绩用于预览');
     const student = courseObject(db.students, String(ctx.body?.studentId ?? ''), cid, '学生不存在');
+    if (!studentCanAccess(db, student.id, tp)) throw new MockError(404, 'NOT_FOUND', '该学生不属于任务点发布范围');
     const score = num(ctx.body?.score, -1);
     if (ctx.body?.score === '' || score < 0 || score > 100) throw new MockError(422, 'VALIDATION_FAILED', '请输入 0 至 100 分');
     const previous = db.scores.find((item) => item.studentId === student.id && item.taskPointId === tp.id);
@@ -721,6 +885,51 @@ export const designRoutes: Route[] = [
     recomputeStudentScore(db, student.id);
     patchItem('students', student.id, { overallScore: student.overallScore, completionRate: student.completionRate, band: student.band });
     return ok(grade);
+  }},
+  { method: 'GET', pattern: '/courses/:cid/taskpoints/:tpid/sign-in-session', handler: (ctx) => {
+    const { db, cid, session } = courseOf(ctx);
+    const point = tpOf(db, ctx.params.tpid, cid);
+    if (point.type !== 'custom') throw new MockError(422, 'VALIDATION_FAILED', '仅自定义任务点支持发放签到');
+    const state = checkins(db)[checkinKey(point)];
+    if (session.role === 'student' && session.studentId) {
+      requireStudentTask(db, session.studentId, point);
+      return ok({
+        active: Boolean(activeCheckin(state)), signed: Boolean(state?.rows.find(({ id }) => id === session.studentId)?.signedAt),
+        legacy: !state && workspace(db, cid).checkins.includes(point.id), id: state?.id ?? null
+      });
+    }
+    requireTeacher(ctx);
+    return ok(state ? publicCheckin(state) : null);
+  }},
+  { method: 'POST', pattern: '/courses/:cid/taskpoints/:tpid/sign-in-session', handler: (ctx) => {
+    requireTeacher(ctx);
+    const { db, cid } = courseOf(ctx);
+    const point = tpOf(db, ctx.params.tpid, cid);
+    if (point.type !== 'custom') throw new MockError(422, 'VALIDATION_FAILED', '仅自定义任务点支持发放签到');
+    const existing = checkins(db)[checkinKey(point)];
+    if (ctx.body?.action === 'end') {
+      if (!existing || existing.id !== ctx.body?.id) throw new MockError(409, 'CHECKIN_CHANGED', '签到轮次已更新，请重试');
+      const ended = { ...existing, endedAt: publicCheckin(existing).endedAt ?? new Date().toISOString() };
+      saveCheckin(db, point, ended);
+      return ok(publicCheckin(ended));
+    }
+    if (ctx.body?.action !== 'start') throw new MockError(422, 'VALIDATION_FAILED', '请选择发起或结束签到');
+    if (existing && activeCheckin(existing)) return ok(publicCheckin(existing));
+    const now = Date.now();
+    const sample = Boolean(point.sample && ctx.body?.sample === true);
+    const roster = sample ? SAMPLE_ROSTER : db.students.filter((student) => studentCanAccess(db, student.id, point) && !taskPointGate(db, student.id, point)?.locked);
+    if (!roster.length) throw new MockError(422, 'VALIDATION_FAILED', '请先将任务点发布给可以参加签到的学生');
+    const started: StoredCheckin = {
+      id: crypto.randomUUID(),
+      code: String(100_000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900_000),
+      startedAt: new Date(now).toISOString(), endsAt: new Date(now + CHECKIN_SECONDS * 1000).toISOString(), endedAt: null,
+      sample, attempts: {},
+      rows: roster.map(({ id, name, studentNo }, index) => ({
+        id, name, studentNo, signedAt: sample && index < 2 ? `2026-12-23T09:4${index + 1}:00+08:00` : null
+      }))
+    };
+    saveCheckin(db, point, started);
+    return ok(publicCheckin(started));
   }},
   // Rules
   { method: 'GET', pattern: '/courses/:cid/task-groups', handler: (ctx) => {
@@ -785,7 +994,7 @@ export const designRoutes: Route[] = [
     const student = db.students.find((s) => s.id === sid && s.courseId === cid); if (!student) throw new MockError(404, 'NOT_FOUND', '学生不存在');
     const tier = resolveTier(db, student.overallScore);
     const tierRule = db.tiers.find((t) => t.id === tier.tierId) ?? null;
-    const allCourseTps = db.taskPoints.filter((tp) => tp.courseId === cid && studentCanAccess(db, sid, tp));
+    const allCourseTps = db.taskPoints.filter((tp) => !tp.sample && tp.courseId === cid && studentCanAccess(db, sid, tp));
     const visible = new Set(visibleTaskPointIds(db, tierRule, allCourseTps.map((t) => t.id)));
     const list = allCourseTps.filter((tp) => visible.has(tp.id)).map((tp) => {
       const group = db.taskGroups.find((g) => g.taskPointIds.includes(tp.id));
@@ -802,7 +1011,9 @@ export const designRoutes: Route[] = [
     const baseCount = allCourseTps.filter((tp) => !tieredIds.has(tp.id)).length;
     return ok({
       student, tier: { ...tier, tierId: tier.tierId, label: tierLabel(tier.tierId), name: tierLabel(tier.tierId), taskSet: tierRule?.taskPointIds ?? [] },
-      taskPoints: list, gates, completion: computeCompletion(db, cid, sid), baseTaskPointCount: baseCount, tierTaskPointCount: list.filter((tp) => tp.inTier).length,
+      taskPoints: list, sampleTaskPoints: ctx.session?.role === 'teacher' || ctx.session?.role === 'maintenance'
+        ? db.taskPoints.filter((point) => point.courseId === cid && point.sample) : [],
+      gates, completion: computeCompletion(db, cid, sid), baseTaskPointCount: baseCount, tierTaskPointCount: list.filter((tp) => tp.inTier).length,
       visibleTaskPointCount: list.length, tierLabel: tierLabel(tier.tierId), otherTierHidden: true
     });
   }},

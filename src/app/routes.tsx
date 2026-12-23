@@ -58,6 +58,8 @@ const LiteratureListPage = lazy(() => import('@/features/research/LiteraturePage
 const LiteratureReaderPage = lazy(() => import('@/features/research/LiteraturePages').then((m) => ({ default: m.LiteratureReaderPage })));
 const ChainsPage = lazy(() => import('@/features/research/ResearchPages').then((m) => ({ default: m.ChainsPage })));
 const ChainDetailPage = lazy(() => import('@/features/research/ResearchPages').then((m) => ({ default: m.ChainDetailPage })));
+const ResearchAgentPage = lazy(() => import('@/features/research/ResearchAgentPage').then((m) => ({ default: m.ResearchAgentPage })));
+const AcademicFrontierPage = lazy(() => import('@/features/research/AcademicFrontierPage').then((m) => ({ default: m.AcademicFrontierPage })));
 const OutputsPage = lazy(() => import('@/features/research/ResearchPages').then((m) => ({ default: m.OutputsPage })));
 const JobsPage = lazy(() => import('@/features/research/ResearchPages').then((m) => ({ default: m.JobsPage })));
 const StudentTasksPage = lazy(() => import('@/features/student/StudentPages').then((m) => ({ default: m.StudentTasksPage })));
@@ -153,6 +155,8 @@ export function AppRoutes() {
         <Route path="/c/:cid/research/literature/:lid" element={<P roles={TS}><LiteratureReaderPage /></P>} />
         <Route path="/c/:cid/research/chains" element={<P roles={T}><ChainsPage /></P>} />
         <Route path="/c/:cid/research/chains/:chainId" element={<P roles={T}><ChainDetailPage /></P>} />
+        <Route path="/c/:cid/research/agent" element={<P roles={T}><ResearchAgentPage /></P>} />
+        <Route path="/c/:cid/research/frontier" element={<P roles={T}><AcademicFrontierPage /></P>} />
         <Route path="/c/:cid/research/outputs" element={<P roles={T}><OutputsPage /></P>} />
         <Route path="/c/:cid/research/jobs" element={<P roles={T}><JobsPage /></P>} />
         <Route path="/c/:cid/student/tasks" element={<P roles={TS}><StudentTasksPage /></P>} />

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { VideoAsset } from '@/types/domain';
-import { getLocalMedia, getMediaPlaybackPath } from '@/lib/mediaStore';
+import { bundledMediaPath, getLocalMedia, getMediaPlaybackPath } from '@/lib/mediaStore';
 
 export interface MeasuredMeta { durationSec: number; width: number; height: number; bitrateKbps: number }
 export type PlaybackEvent = 'start' | 'playing' | 'resume' | 'end' | 'pause';
@@ -33,15 +33,11 @@ export function MediaPlayer({ asset, title, startSec, endSec, onTime, onMeta, on
       return objectUrl;
     }
     function publicUrl(path: string) { return `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`; }
-    function publicPath(key?: string) {
-      const path = key?.slice('public-media:'.length);
-      return key?.startsWith('public-media:') && path && /^course-media\/[a-z.-]+$/i.test(path) ? path : undefined;
-    }
     async function read() {
       setLoading(true); setMedia(undefined); setError(''); setMeasured(asset.measured);
-      const bundled = publicPath(storageKey) ?? (!asset.file?.storageKey ? asset.bundledUrl : undefined);
+      const bundled = bundledMediaPath(storageKey) ?? (!asset.file?.storageKey ? asset.bundledUrl : undefined);
       const subtitleKey = asset.subtitles?.storageKey;
-      const bundledCaptions = publicPath(subtitleKey);
+      const bundledCaptions = bundledMediaPath(subtitleKey);
       const timeout = window.setTimeout(() => controller.abort(), 10000);
       let playbackPath: string | undefined;
       let failed = useLocal;

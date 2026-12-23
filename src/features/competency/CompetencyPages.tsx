@@ -1,3 +1,4 @@
+import { LearningPractice } from '@/features/practice/LearningPractice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
@@ -9,13 +10,16 @@ import type { TaskPoint, TaskPointType } from '@/types/domain';
 import { useSession } from '@/app/session';
 import { competencyNodePath, parentPage } from '@/app/navigation';
 import { usePageParent } from '@/app/usePageParent';
-import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, StatusTag, TaskProgressTag, Progress, Field, Modal, DataTable, cx, useToast } from '@/components/ui';
+import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, StatusTag, TaskProgressTag, Progress, Field, Modal, DataTable, Pagination, Tabs, cx, useToast } from '@/components/ui';
 import { ENROLL_MODE_LABEL, PUBLISH_TARGET_LABEL, TASK_POINT_TYPE_LABEL, TASK_POINT_TYPE_ORDER, enrollModeLabel, keyOfLabel, publishTargetLabel, resourceTypeLabel, taskPointTypeLabel, tierLabel } from '@/data/labels';
 import { useVideoAttendance } from '@/features/attendance/useVideoAttendance';
 import { MediaPlayer, fmt } from '@/renderers/MediaPlayer';
 import { EmbeddedModels } from '@/features/models3d/ModelPages';
 import { useAsyncAction, useCid, fmtDate } from '../common';
 import './competency.css';
+import { useTaskPointDialogs } from './TaskPointActions';
+import { StudentTaskPointCheckin } from './TaskPointCheckinDialog';
+import { TaskResourceList, TaskResourcePicker } from './TaskResourceReferences';
 
 const relationLabels = { projects: '项目', tasks: '任务', taskpoints: '任务点' } as const;
 const relationLayers = ['projects', 'tasks', 'taskpoints'] as const;
@@ -30,6 +34,8 @@ export function CompetencyPage() {
   const filtered = useQuery({ queryKey: ['competency', cid, user?.userId, projectId], queryFn: () => api.competency.tree(cid, projectId), enabled: !!projectId });
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [activeLayer, setActiveLayer] = useState<RelationLayer>();
+  const isStudent = user?.role === 'student';
+  const managed = useTaskPointDialogs(cid, user?.role === 'teacher' || user?.role === 'maintenance');
   if (all.isLoading) return <Loading />;
   if (all.isError || !all.data) return <StateView kind="error" actions={<button className="btn" onClick={() => all.refetch()}>重试</button>} />;
   const projects = all.data.groups.flatMap((group: any) => group.jobs.flatMap((job: any) => job.projects));
@@ -42,12 +48,11 @@ export function CompetencyPage() {
     tasks: visibleTasks,
     taskpoints: visibleTasks.flatMap((task: any) => task.taskPoints)
   };
-  const isStudent = user?.role === 'student';
   const context = `?${new URLSearchParams(projectId ? { from: 'competency', projectId } : { from: 'competency' })}`;
   return <div>
     <PageHeader eyebrow="课程设计" title="岗位能力图谱" sub="点击项目、任务或任务点名称打开对应页面。" actions={<Field label="关联项目"><select className="select" value={projectId} onChange={(e) => setSearch(e.target.value ? { projectId: e.target.value } : {})}><option value="">全部项目</option>{projectId && !projects.some((project: any) => project.id === projectId) && <option value={projectId}>当前项目</option>}{projects.map((project: any) => <option key={project.id} value={project.id}>{project.name} · {project.projectKey}</option>)}</select></Field>} />
     {q.isLoading ? <Loading /> : q.isError || !c ? <StateView kind="error" actions={<button className="btn" onClick={() => q.refetch()}>重试</button>} /> : <>
-    <div className="grid grid-5" style={{ marginBottom: 14 }}>
+    <div className="competency-counts">
       <StatCard label="岗位群 / 岗位" value={`${c.jobGroups} / ${c.jobs}`} accent />
       {relationLayers.map((layer) => <button key={layer} type="button" className="stat-card competency-stat-link"
         aria-label={`查看${relationLabels[layer]}列表`} aria-haspopup="dialog" disabled={!relations[layer].length} onClick={() => setActiveLayer(layer)}>
@@ -55,9 +60,8 @@ export function CompetencyPage() {
         <span className="stat-value">{relations[layer].length}</span>
         <span className="stat-note">查看列表 →</span>
       </button>)}
-      <StatCard label="类型分布" value={Object.entries(c.types).map(([k, v]) => `${taskPointTypeLabel(k)} ${v}`).join(' · ') || '—'} />
     </div>
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', alignItems: 'start' }}>
+    <div className="workspace-split competency-workspace">
       <div className="stack">
         {!q.data.groups.length && <StateView kind="empty" title={projectId ? '没有找到可访问的关联项目' : '暂无可查看的岗位与任务'} />}
         {q.data.groups.map((g: any) => <Card key={g.id} title={g.name} meta={`${g.id} · 岗位群`}>
@@ -81,22 +85,36 @@ export function CompetencyPage() {
           </div>)}
         </Card>)}
       </div>
-      <div className="stack">
-        <details><summary className="btn">查看操作指引</summary><Card title="操作指引">
-          <div className="rp-stat"><span>教师 · 项目</span><b>任务列表编辑</b></div>
-          <div className="rp-stat"><span>教师 · 任务</span><b>项目编辑</b></div>
-          <div className="rp-stat"><span>教师 · 任务点</span><b>资源/规则编辑</b></div>
-          <div className="rp-stat"><span>学生 · 全部</span><b>学习态 / 锁定提示</b></div>
-
-        </Card></details>
-        {!isStudent && <Card title="任务管理">
-
-          <div className="btn-row" style={{ marginTop: 8 }}><Link className="btn" to={`/c/${cid}/design/tasks`}>任务与闯关</Link><Link className="btn" to={`/c/${cid}/design/tasks/tiers`}>高阶分层</Link></div>
-        </Card>}
-      </div>
+      <aside className="stack" aria-label="图谱概况与操作">
+        <Card title="类型分布">
+          {Object.keys(c.types).length > 0 ? <dl className="competency-types">
+            {Object.entries(c.types).map(([type, count]) => <div key={type}>
+              <dt>{taskPointTypeLabel(type)}</dt><dd>{String(count)}</dd>
+            </div>)}
+          </dl> : <p className="caption">暂无任务点</p>}
+        </Card>
+        <Card title={isStudent ? '学习指引' : '任务管理'} bodyClass="stack">
+          {!isStudent && <div className="btn-row">
+            <Link className="btn" to={`/c/${cid}/design/tasks`}>任务与闯关</Link>
+            <Link className="btn" to={`/c/${cid}/design/tasks/tiers`}>高阶分层</Link>
+          </div>}
+          <details className="competency-guide">
+            <summary>查看操作指引</summary>
+            <div className="competency-guide-items">
+              {!isStudent && <>
+                <div className="rp-stat"><span>教师 · 项目</span><b>任务列表编辑</b></div>
+                <div className="rp-stat"><span>教师 · 任务</span><b>项目编辑</b></div>
+                <div className="rp-stat"><span>教师 · 任务点</span><b>资源/规则编辑</b></div>
+              </>}
+              <div className="rp-stat"><span>学生 · 全部</span><b>学习态 / 锁定提示</b></div>
+            </div>
+          </details>
+        </Card>
+      </aside>
     </div>
     </>}
-    {activeLayer && <Modal open title={`${relationLabels[activeLayer]}列表`} onClose={() => setActiveLayer(undefined)}>
+    {activeLayer === 'taskpoints' && !isStudent ? <TaskPointListDialog cid={cid} context={context} onClose={() => setActiveLayer(undefined)}
+      points={relations.taskpoints as TaskPoint[]} actions={managed.actions} /> : activeLayer && <Modal open title={`${relationLabels[activeLayer]}列表`} onClose={() => setActiveLayer(undefined)}>
       <ul className="competency-relation-list">
         {relations[activeLayer].map(({ id, name }) => <li key={id} className="between">
           <Link className="link-btn" to={competencyNodePath(cid, activeLayer, id, context)}>{name}</Link>
@@ -104,7 +122,29 @@ export function CompetencyPage() {
         </li>)}
       </ul>
     </Modal>}
+    {managed.dialogs}
   </div>;
+}
+
+function TaskPointListDialog({ cid, points, context, actions, onClose }: {
+  cid: string; points: TaskPoint[]; context: string; actions: (point: TaskPoint) => React.ReactNode; onClose: () => void;
+}) {
+  const samples = points.filter(({ sample }) => sample).sort((left, right) => left.orderNo - right.orderNo);
+  const [tab, setTab] = useState(samples.length ? 'examples' : 'all');
+  const [page, setPage] = useState(1);
+  const rows = tab === 'examples' ? samples : points;
+  return <Modal open wide title="任务点列表" onClose={onClose} footer={<button className="btn" onClick={onClose}>关闭</button>}>
+    <div className="task-point-example-list">
+      {samples.length > 0 && <Tabs value={tab} onChange={(next) => { setTab(next); setPage(1); }}
+        items={[{ key: 'examples', label: '八类任务点教学样例', count: samples.length }, { key: 'all', label: '全部任务点', count: points.length }]} />}
+      <DataTable rows={rows.slice((page - 1) * 8, page * 8)} columns={[
+        { key: 'name', title: '任务点名称', render: (point) => <Link className="link-btn" to={competencyNodePath(cid, 'taskpoints', point.id, context)}>{point.name}</Link> },
+        { key: 'type', title: '类型', render: (point) => <span className="tag blue">{taskPointTypeLabel(point.type)}</span> },
+        { key: 'actions', title: '操作', render: (point) => <div className="task-result-actions">{actions(point)}</div> }
+      ]} />
+      {rows.length > 8 && <Pagination page={page} pageSize={8} total={rows.length} onPage={setPage} />}
+    </div>
+  </Modal>;
 }
 
 export function ProjectPage() {
@@ -158,6 +198,8 @@ export function TaskPage() {
   const [publishIds, setPublishIds] = useState<string[]>([]);
   const [cloneOwner, setCloneOwner] = useState('');
   const [optedIn, setOptedIn] = useState<string[]>([]);
+  const managed = useTaskPointDialogs(cid, user?.role === 'teacher' || user?.role === 'maintenance');
+  const [resourcePoint, setResourcePoint] = useState<TaskPoint>();
   const { push } = useToast();
   useEffect(() => { if (q.data) setOptedIn(q.data.optInIds ?? []); }, [q.data]);
   useEffect(() => { if (q.data) setName(q.data.name); }, [q.data]);
@@ -184,14 +226,20 @@ export function TaskPage() {
       </section>)}</div>
     </Card>}
     {!student && <Card title="任务点" meta={`${points.length} 个 · 支持 17 类任务点`}>
-      <DataTable<any> rows={q.data.taskPoints} rowKey={(r) => r.id} columns={[
+      <DataTable rows={points} rowKey={(r) => r.id} columns={[
         { key: 'id', title: '编号', render: (r) => <span className="mono">{r.id}</span> },
         { key: 'name', title: '名称', render: (r) => <Link className="link-btn" to={competencyNodePath(cid, 'taskpoints', r.id, search)}>{r.name}</Link> },
         { key: 'type', title: '类型', render: (r) => <span className="tag blue">{taskPointTypeLabel(r.type)}</span> },
         { key: 'duration', title: '时长', align: 'right', render: (r) => `${r.effectiveDurationSec}s` },
-        { key: 'elective', title: '学习方式', render: (r) => r.elective ? <span className="tag orange">选学</span> : <span className="caption">必做</span> }
+        { key: 'elective', title: '学习方式', render: (r) => r.elective ? <span className="tag orange">选学</span> : <span className="caption">必做</span> },
+        { key: 'operations', title: '操作', render: (point) => <div className="btn-row">
+            {managed.actions(point)}
+            <button className="btn btn-sm" onClick={() => setResourcePoint(point)}>资源引用</button>
+          </div> }
       ]} />
     </Card>}
+    {managed.dialogs}
+    {resourcePoint && <TaskResourcePicker cid={cid} point={resourcePoint} onClose={() => setResourcePoint(undefined)} />}
     <GroupWorkspace cid={cid} student={student} />
     {(campaign || !student) && <Card title={student ? '任务报名' : '报名管理'}>
       {student ? <div className="stack"><span className="caption">{enrollModes[enrollMode]}</span>{enrollments.length ? <span>报名状态：{enrollments[0].status === 'approved' ? '已通过' : enrollments[0].status === 'rejected' ? '未通过' : '待审核'}</span> : <><Field label="报名说明"><textarea className="textarea" value={enrollNote} onChange={(e) => setEnrollNote(e.target.value)} /></Field><button className="btn btn-primary" disabled={busy || enrollMode === 'info' && !enrollNote.trim()} onClick={async () => { const result = await run(() => api.enrollment.join(cid, { campaignId: campaign.id, note: enrollNote }), '报名已提交'); if (result) enrollQ.refetch(); }}>提交报名</button></>}</div> : <div className="stack">
@@ -234,12 +282,15 @@ export function TaskPointPage() {
   const q = useQuery({ queryKey: ['taskpoint', cid, tpid, user?.userId], queryFn: () => api.competency.taskpoint(cid, tpid) });
   const isStudent = user?.role === 'student';
   const taskPath = q.data?.taskId ? competencyNodePath(cid, 'tasks', q.data.taskId, search) : undefined;
-  const fallback = parentPage(pathname, isStudent, search) ?? `/c/${cid}/design/competency`;
-  const mobile = fallback.startsWith('/m/');
+  const graphPath = `/c/${cid}/design/competency`;
+  const fallback = parentPage(pathname, isStudent, search) ?? graphPath;
   const fromGraph = new URLSearchParams(search).get('from') === 'competency';
-  const taskParent = !isStudent && !mobile && !fromGraph ? taskPath : undefined;
+  const taskParent = !isStudent && fallback === graphPath && !fromGraph ? taskPath : undefined;
   const backPath = taskParent ?? fallback;
-  const backLabel = mobile ? (backPath.split('?')[0].endsWith('/map') ? '返回学习地图' : '返回课程大纲')
+  const backLabel = fallback.startsWith('/m/') ? (backPath.split('?')[0].endsWith('/map') ? '返回学习地图' : '返回课程大纲')
+    : fallback.endsWith('/design/tasks') ? '返回任务与闯关'
+    : fallback.endsWith('/teaching/practice') ? '返回 AI 实践空间'
+    : fallback.endsWith('/student/practice') ? '返回实践入口'
     : fromGraph ? '返回岗位图谱' : isStudent ? '返回我的任务' : taskParent ? '返回任务' : '返回岗位图谱';
   usePageParent(taskParent);
   const capture = useVideoAttendance(cid, tpid, user?.role === 'student' && q.data?.type === 'video' && !q.data?.locked);
@@ -250,9 +301,8 @@ export function TaskPointPage() {
   const [watchedSec, setWatchedSec] = useState(0);
   const [details, setDetails] = useState('');
   const [pointType, setPointType] = useState<TaskPointType>('video');
-  const [gradeStudent, setGradeStudent] = useState('');
-  const [gradeValue, setGradeValue] = useState('');
-  const workspace = useTaskWorkspace(cid);
+  const managed = useTaskPointDialogs(cid, user?.role === 'teacher' || user?.role === 'maintenance');
+  const [resourceOpen, setResourceOpen] = useState(false);
   const [readPages, setReadPages] = useState(0); const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submission, setSubmission] = useState(''); const [lastResult, setLastResult] = useState<any>(null);
   useEffect(() => { if (q.data) { setName(q.data.name); setElective(q.data.elective); setDetails(q.data.description); setPointType(q.data.type); } }, [q.data]);
@@ -309,11 +359,12 @@ export function TaskPointPage() {
   return <div>
     <PageHeader title={d.name} id={tpid} sub={`${isStudent ? '任务点学习' : '任务点编辑'} · ${taskPointTypeLabel(d.type)} · ${d.durationSec}s · 有效时长 ${d.effectiveDurationSec}s`} actions={<><span className={cx('tag', d.status === 'published' ? 'green' : 'gray')}>{d.status === 'published' ? '已发布' : '未发布'}</span>{d.elective && <span className="tag orange">选学</span>}<Link className="btn" to={backPath}>{backLabel}</Link></>} />
     {error && <div className="notice danger" style={{ marginBottom: 12 }}>{error}</div>}
+    {d.type === 'ai_practice' && !locked && <LearningPractice key={cid + '/' + tpid + '/' + user?.userId} cid={cid} tpid={tpid} pointName={d.name} student={isStudent} />}
     {locked && <div className="notice warn" style={{ marginBottom: 12 }}><b>任务点锁定：</b>{locked.notice ?? '需完成前置任务点'}；当前 {locked.completed}/{locked.total}。锁定状态下不返回学习内容。</div>}
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', alignItems: 'start' }}>
       <div className="stack">
         {!!d.embeddedModels?.length && <EmbeddedModels key={tpid} cid={cid} embeds={d.embeddedModels} onOpen={startLearning} />}
-        {isStudent && <Card title="学习内容" meta={locked ? '锁定：不展示内容' : '按任务点类型呈现；完成学习动作后才可提交'}>
+        {isStudent && d.type !== 'ai_practice' && <Card title="学习内容" meta={locked ? '锁定：不展示内容' : '按任务点类型呈现；完成学习动作后才可提交'}>
           {locked ? <StateView kind="locked" description={locked.notice} /> : !learning ? <StateView kind="empty" title="未绑定学习内容" description="请联系教师绑定资源后再学习。" /> : <>
             {learning.kind === 'video' && <div className="stack">
               {capture.controls}
@@ -341,7 +392,8 @@ export function TaskPointPage() {
             </div>}
             {learning.kind === 'generic' && <div className="stack">
               <div className="notice">{learning.notice}</div>
-              {learning.checkinOpen && <button className="btn btn-primary" disabled={busy || d.progress?.status === 'completed'} onClick={async () => { const r = await run(() => api.competency.checkIn(cid, tpid), '签到成功'); if (r) { setLastResult(r); q.refetch(); } }}>{d.progress?.status === 'completed' ? '已签到' : '签到'}</button>}
+              {d.type === 'custom' ? <StudentTaskPointCheckin key={tpid} cid={cid} tpid={tpid} onSigned={() => void q.refetch()} /> :
+                learning.checkinOpen && <button className="btn btn-primary" disabled={busy || d.progress?.status === 'completed'} onClick={async () => { const r = await run(() => api.competency.checkIn(cid, tpid), '签到成功'); if (r) { setLastResult(r); q.refetch(); } }}>{d.progress?.status === 'completed' ? '已签到' : '签到'}</button>}
             </div>}
             {learning.kind === 'homework' && <div className="stack">
               <div className="notice">作业要求：{learning.prompt}</div>
@@ -361,12 +413,14 @@ export function TaskPointPage() {
           </div>
           <p className="muted" style={{ marginTop: 10, fontSize: 12.5 }}>{d.description}</p>
         </Card>
-        <Card title="资源与规则" meta={locked ? '锁定态不展示资源内容' : '资源绑定后学生端按规则呈现'}>
+        <Card title="资源与规则" meta={locked ? '锁定态不展示资源内容' : '资源绑定后学生端按规则呈现'} actions={!isStudent && <button className="btn btn-sm" onClick={() => setResourceOpen(true)}>资源引用</button>}>
           {locked ? <StateView kind="locked" description={locked.notice} /> : <div className="grid grid-2" style={{ gap: 10 }}>
             <div className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">资源</div><b>{d.resource?.name ?? '未绑定资源'}</b><div className="caption">{d.resource ? `${resourceTypeLabel(d.resource.type)} · ${d.resource.size}` : '请教师绑定资源'}</div></div>
             <div className="card card-pad" style={{ boxShadow: 'none' }}><div className="caption">规则</div><b>门禁组：{d.rule.gateGroupIds.join(', ') || '无'}</b><div className="caption">分层集合：{d.rule.tierSetIds.map((id: string) => tierLabel(id)).join('、') || '无'} · 选学：{d.rule.elective ? '是' : '否'}</div></div>
           </div>}
         </Card>
+        {!locked && !!d.resourceRefs?.length && <TaskResourceList key={tpid} cid={cid} tpid={tpid} />}
+        {resourceOpen && <TaskResourcePicker key={tpid} cid={cid} point={d} onClose={() => setResourceOpen(false)} />}
         <Card title="来源与被引用（数据贯通）" meta="同一稳定 ID 双向可查">
           <div className="grid grid-3" style={{ gap: 10 }}>
             <div><div className="caption">知识点</div><Link className="mono" to={`/c/${cid}/design/graph/G-001`}>{chain.data?.kp?.name ?? d.sourceKpId ?? '—'}</Link></div>
@@ -391,20 +445,20 @@ export function TaskPointPage() {
             <Field label="任务点类型"><select className="select" value={taskPointTypeLabel(pointType)} onChange={(e) => setPointType(keyOfLabel(TASK_POINT_TYPE_LABEL, e.target.value, pointType))}>{[...new Set([pointType, ...TASK_POINT_TYPE_ORDER])].map((type) => <option key={type}>{taskPointTypeLabel(type)}</option>)}</select></Field><Field label="任务点说明"><textarea className="textarea" value={details} onChange={(e) => setDetails(e.target.value)} /></Field>
             <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={elective} onChange={(e) => setElective(e.target.checked)} />选学（不计入完成率分母）</label>
             <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} disabled={busy} onClick={async () => { const result = await run(() => api.competency.updateTaskpoint(cid, tpid, { name, elective, description: details, type: pointType }), '已保存'); if (result) q.refetch(); }}>保存任务点</button>
-            {d.type === 'custom' && <button className="btn" style={{ marginTop: 10 }} disabled={busy || d.learning?.checkinOpen} onClick={async () => { const result = await run(() => request('POST', `/courses/${cid}/taskpoints/${tpid}/sign-in-release`), '签到已发放'); if (result) q.refetch(); }}>{d.learning?.checkinOpen ? '签到已发放' : '发放签到'}</button>}
-            {['video', 'doc', 'homework', 'live', 'online_class', 'offline_class', 'discussion', 'survey', 'approval', 'custom'].includes(d.type) && <details style={{ marginTop: 10 }}><summary className="btn">成绩</summary><div className="stack" style={{ marginTop: 8 }}><Field label="学生"><select className="select" value={gradeStudent} onChange={(e) => setGradeStudent(e.target.value)}><option value="">选择学生</option>{workspace.data?.students.map((student) => <option value={student.id} key={student.id}>{student.name}</option>)}</select></Field><Field label="线下成绩"><input className="input" type="number" min={0} max={100} value={gradeValue} onChange={(e) => setGradeValue(e.target.value)} /></Field><button className="btn btn-primary" disabled={busy || !gradeStudent || gradeValue === ''} onClick={() => run(() => request('PUT', `/courses/${cid}/taskpoints/${tpid}/offline-grade`, { studentId: gradeStudent, score: Number(gradeValue) }), '成绩已保存')}>保存成绩</button></div></details>}
+            <div className="btn-row" style={{ marginTop: 10 }}>{managed.actions(d, d.checkinReleased)}</div>
           </>}
         </Card>
         {!isStudent && d.type === 'homework' && <Card title="作业提交">
           <div className="stack">{d.submissions?.length ? d.submissions.map((item: { id: string; studentId: string; studentName: string; content: string }) =>
             <details key={item.id}><summary>{item.studentName}</summary><p className="prewrap">{item.content}</p>
-              <button className="btn btn-sm" onClick={() => setGradeStudent(item.studentId)}>选择该学生录分</button>
+              <button className="btn btn-sm" onClick={() => managed.gradeFor(d, item.studentId)}>选择该学生录分</button>
             </details>
           ) : <p className="caption">尚无学生提交作业</p>}</div>
         </Card>}
         <Card title="学习说明"><div className="caption">任务点与知识点、图谱节点、学习记录双向可查；锁定状态下不返回学习内容。</div><div className="btn-row" style={{ marginTop: 8 }}><Link className="btn" to={`/c/${cid}/student/tasks`}>学生任务列表</Link></div></Card>
       </div>
     </div>
+    {managed.dialogs}
   </div>;
 }
 

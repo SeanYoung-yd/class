@@ -9,7 +9,7 @@ export const PRODUCT = {
 
 export const TASK_POINT_TYPE_LABEL: Record<TaskPointType, string> = {
   video: '视频', doc: '文档', quiz: '测验', homework: '作业',
-  checkin: '签到', discussion: '讨论', live: '直播', survey: '问卷', vote: '投票',
+  checkin: '签到', discussion: '主题讨论', live: '直播', survey: '问卷', vote: '投票',
   quick_answer: '抢答', experiment: '实验', training: '实训', case: '案例',
   reading: '阅读', audio: '音频', image: '图片', external_link: '外部链接',
   course: '课程', chapter: '章节', knowledge: '知识点', offline_class: '线下课堂',
@@ -22,6 +22,11 @@ export const TASK_POINT_TYPE_ORDER: TaskPointType[] = [
   'discussion', 'ai_practice', 'homework', 'quiz', 'self_test', 'survey', 'approval',
   'task', 'custom', 'checkin'
 ];
+
+export const TASK_POINT_GRADE_TYPES: ReadonlySet<TaskPointType> = new Set([
+  'video', 'doc', 'online_class', 'offline_class', 'discussion', 'survey', 'approval', 'custom',
+  'homework', 'live'
+]);
 
 export function taskPointTypeLabel(type: string): string {
   return (TASK_POINT_TYPE_LABEL as Record<string, string>)[type] ?? '课程内容';

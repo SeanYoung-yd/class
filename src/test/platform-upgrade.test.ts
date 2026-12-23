@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TASK_POINT_TYPE_ORDER } from '@/data/labels';
+import { taskResourceKey } from '@/domain/taskResources';
+import { CHECKIN_SECONDS, GRADE_SAMPLE_TASK_ID, TASK_POINT_GRADE_SAMPLES } from '@/domain/taskPointResults';
 import type { AttendanceRecord, SessionUser } from '@/types/domain';
-import { getAudit, getDb, patchItem, reloadDb, resetAll } from '@/mock/db';
+import { getAudit, getDb, patchItem, patchMeta, reloadDb, resetAll } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 
 const cid = 'COURSE-CSI-001';
@@ -219,6 +221,7 @@ describe('按课程与角色贯通', () => {
     for (const type of TASK_POINT_TYPE_ORDER) {
       const created = await courseCall('POST', '/taskpoints', { taskId: 'TASK-01', name: `课程活动 ${type}`, type });
       expect(created.data?.type).toBe(type);
+      expect((await courseCall('GET', `/taskpoints/${created.data.id}/offline-grade`)).error).toBeUndefined();
     }
     const point = getDb().taskPoints.slice().reverse().find((item) => item.type === 'custom')!;
     expect((await courseCall('POST', '/tasks/TASK-01/publish', {
@@ -227,8 +230,114 @@ describe('按课程与角色贯通', () => {
     expect((await courseCall('GET', `/taskpoints/${point.id}`, undefined, b)).error.status).toBe(404);
     expect((await courseCall('POST', `/taskpoints/${point.id}/sign-in-release`)).data.released).toBe(true);
     expect((await courseCall('POST', `/taskpoints/${point.id}/check-in`, undefined, a)).data.ok).toBe(true);
+    expect((await courseCall('GET', `/taskpoints/${point.id}/offline-grade`)).data.map((row: { id: string }) => row.id)).toEqual([a.userId]);
+    expect((await courseCall('GET', `/taskpoints/${point.id}/offline-grade`, undefined, b)).error.status).toBe(404);
+    expect((await courseCall('PUT', `/taskpoints/${point.id}/offline-grade`, { studentId: a.userId, score: 100 }, a)).error.status).toBe(403);
+    expect((await courseCall('PUT', `/taskpoints/${point.id}/offline-grade`, { studentId: b.userId, score: 90 })).error.status).toBe(404);
     expect((await courseCall('PUT', `/taskpoints/${point.id}/offline-grade`, { studentId: a.userId, score: 90 })).error).toBeUndefined();
     expect(getDb().scores.find((score) => score.taskPointId === point.id && score.studentId === a.studentId)?.score).toBe(90);
+    expect((await courseCall('POST', '/tasks/TASK-01/publish', {
+      targets: [{ type: 'individual', ids: [a.userId, b.userId] }], taskPointIds: [point.id]
+    })).error).toBeUndefined();
+    const grades = `/taskpoints/${point.id}/offline-grade`;
+    expect((await courseCall('GET', grades)).data).toHaveLength(2);
+    expect((await courseCall('GET', grades, undefined, a)).data).toEqual([
+      expect.objectContaining({ id: a.studentId, score: 90, status: 'completed' })
+    ]);
+    expect((await courseCall('GET', grades, undefined, b)).data).toEqual([
+      expect.objectContaining({ id: b.studentId, score: null, status: 'not_started' })
+    ]);
+  });
+
+  it('八类教学样例提供三人完整成绩表且不生成正式课程成绩', async () => {
+    const { data: task } = await courseCall('GET', `/tasks/${GRADE_SAMPLE_TASK_ID}`);
+    expect(task.taskPoints.map((point: { type: string }) => point.type)).toEqual(TASK_POINT_GRADE_SAMPLES.map(([type]) => type));
+    const summaries = new Set<string>();
+    for (const point of task.taskPoints) {
+      const endpoint = `/taskpoints/${point.id}/offline-grade`;
+      const { data: roster } = await courseCall('GET', endpoint);
+      expect(roster).toHaveLength(3);
+      summaries.add(JSON.stringify(roster.map(({ score, status, submittedAt }: { score: number | null; status: string; submittedAt: string | null }) => [score, status, !!submittedAt])));
+      if (point.type === 'approval') expect(roster.map((row: { score: number | null }) => row.score)).toEqual([92.6, 80, null]);
+      expect(roster[0].detail).toBeTruthy();
+      expect((await courseCall('GET', endpoint, undefined, a)).error.status).toBe(403);
+      expect(getDb().scores.some((row) => row.taskPointId === point.id)).toBe(false);
+    }
+    expect(summaries.size).toBe(8);
+  });
+
+  it('现场签到按本轮验证签到码、期满和结束，重试不会增加人数', async () => {
+    const point = (await courseCall('POST', '/taskpoints', { taskId: 'TASK-01', type: 'custom', name: '设备归还记录' })).data;
+    const path = `/taskpoints/${point.id}`;
+    const session = path + '/sign-in-session';
+    const sign = path + '/check-in';
+    expect((await courseCall('GET', path)).data.checkinReleased).toBe(false);
+    expect((await courseCall('POST', session, { action: 'start' }, a)).error.status).toBe(403);
+    const started = (await courseCall('POST', session, { action: 'start' })).data;
+    expect((await courseCall('GET', path)).data.checkinReleased).toBe(true);
+    expect(started.code).toMatch(/^\d{6}$/);
+    expect(Date.parse(started.endsAt) - Date.parse(started.startedAt)).toBe(CHECKIN_SECONDS * 1000);
+    expect((await courseCall('GET', session, undefined, a)).data).toEqual({ active: true, signed: false, legacy: false, id: started.id });
+    expect((await courseCall('POST', sign, { code: '' }, a)).error.code).toBe('CHECKIN_CODE');
+    expect((await courseCall('POST', sign, { code: started.code, sessionId: started.id }, a)).data.ok).toBe(true);
+    expect((await courseCall('POST', sign, { code: started.code, sessionId: started.id }, a)).data.idempotent).toBe(true);
+    expect((await courseCall('GET', session)).data.rows.filter((row: { signedAt: string }) => row.signedAt)).toHaveLength(1);
+    const ended = (await courseCall('POST', session, { action: 'end', id: started.id })).data;
+    expect(ended.endedAt).toBeTruthy();
+    expect((await courseCall('POST', sign, { code: started.code, sessionId: started.id }, b)).error.code).toBe('CHECKIN_CLOSED');
+    const refreshed = (await courseCall('POST', session, { action: 'start' })).data;
+    expect(refreshed.id).not.toBe(started.id);
+    expect((await courseCall('POST', sign, { code: started.code, sessionId: started.id }, b)).error.code).toBe('CHECKIN_CLOSED');
+    const future = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(refreshed.endsAt) + 1);
+    try {
+      expect((await courseCall('GET', session)).data.endedAt).toBe(refreshed.endsAt);
+      expect((await courseCall('POST', sign, { code: refreshed.code, sessionId: refreshed.id }, b)).error.code).toBe('CHECKIN_CLOSED');
+    } finally {
+      future.mockRestore();
+    }
+  });
+
+  it('引用其他课程资源后只允许发布对象从任务点预览', async () => {
+    const point = (await courseCall('POST', '/taskpoints', { taskId: 'TASK-01', name: '参考资料实践', type: 'custom' })).data;
+    const root = `/taskpoints/${point.id}`;
+    const catalog = (await courseCall('GET', `${root}/resource-options`)).data;
+    const video = catalog.options.find((entry: { courseId: string; kind: string }) => entry.courseId === otherCourse && entry.kind === 'video');
+    const key = taskResourceKey(video);
+    const restrictedTeacher = { ...teacher, courseIds: [cid] };
+    expect((await courseCall('PUT', `${root}/resource-refs`, { key, attach: true }, restrictedTeacher)).error.status).toBe(404);
+    expect((await courseCall('GET', `${root}/resource-options`, undefined, a)).error.status).toBe(403);
+    expect((await courseCall('PUT', `${root}/resource-refs`, { key, attach: true })).data).toHaveLength(1);
+    expect((await courseCall('PUT', `${root}/resource-refs`, { key, attach: true })).data).toHaveLength(1);
+    await courseCall('POST', '/tasks/TASK-01/publish', { targets: [{ type: 'individual', ids: [a.userId] }], taskPointIds: [point.id] });
+    reloadDb();
+    const preview = `${root}/resource-refs?key=${encodeURIComponent(key)}`;
+    const asset = (await courseCall('GET', preview, undefined, a)).data.video;
+    expect(asset.id).toBe(video.id);
+    expect((await courseCall('GET', preview, undefined, b)).error.status).toBe(404);
+    patchMeta({ resourceMetadata: { [otherCourse]: { [asset.taskPointId]: { classIds: ['OTHER-CLASS'] } } } });
+    expect((await courseCall('GET', preview, undefined, a)).error.status).toBe(404);
+    await courseCall('PUT', `${root}/resource-refs`, { key, attach: false });
+    expect((await courseCall('GET', preview, undefined, a)).error.status).toBe(404);
+    const deck = getDb().decks.find((item) => item.courseId === cid)!;
+    const allowedPage = deck.pages[1];
+    patchItem('decks', deck.id, { startPage: allowedPage.pageNo, endPage: allowedPage.pageNo });
+    const slidesKey = taskResourceKey({ kind: 'slides', id: deck.id, courseId: cid });
+    await courseCall('PUT', `${root}/resource-refs`, { key: slidesKey, attach: true });
+    expect((await courseCall('GET', `${root}/resource-refs?key=${encodeURIComponent(slidesKey)}`, undefined, a)).data.pages)
+      .toEqual([{ title: allowedPage.title, text: allowedPage.body.join('\n') }]);
+  });
+
+  it('学生文献传递仅可申请推荐文献，重复提交不产生第二条通知', async () => {
+    const path = '/student/document-requests';
+    const request = { literatureId: 'LIT-001', method: 'email', email: 'learner@example.org' };
+    expect((await courseCall('POST', path, { ...request, email: 'invalid' }, a)).error.status).toBe(422);
+    expect((await courseCall('POST', path, { ...request, literatureId: '不存在' }, a)).error.status).toBe(404);
+    const submitted = (await courseCall('POST', path, request, a)).data;
+    reloadDb();
+    expect((await courseCall('POST', path, request, a)).data).toEqual(submitted);
+    expect((await courseCall('GET', path, undefined, a)).data).toEqual([submitted]);
+    expect((await courseCall('GET', path, undefined, b)).data).toEqual([]);
+    expect(getDb().notifications.filter((notice) => notice.title === '文献传递申请')).toHaveLength(1);
   });
 
   it('两名学生的实践对话独立', async () => {

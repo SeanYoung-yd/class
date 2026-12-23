@@ -84,6 +84,16 @@ describe('course return navigation', () => {
     }
   });
 
+  it.each([
+    ['?from=gate-tasks', false, '/design/tasks'],
+    ['?from=practice', false, '/teaching/practice'],
+    ['?from=student-practice', true, '/student/practice'],
+    ['?from=gate-tasks', true, '/student/tasks'],
+    ['', false, '/design/competency'],
+  ] as const)('returns a task point opened with %s and student=%s to %s', (search, student, expected) => {
+    expect(parentPage(course + '/design/competency/taskpoints/TP-028', student, search)).toBe(course + expected);
+  });
+
   it('keeps the classroom entry when leaving an exam detail', () => {
     expect(parentPage(`${course}/assessment/exams/EXAM-01/monitor`, false, '?entry=classroom')).toBe(`${course}/assessment/exams?entry=classroom`);
     expect(parentPage(`${course}/student/exams/EXAM-01`, true, '?entry=classroom')).toBe(`${course}/student/exams?entry=classroom`);

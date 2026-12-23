@@ -2,10 +2,41 @@ import type { Route } from '../router';
 import { createItem, patchItem, patchMeta } from '../db';
 import { courseObject, courseOf, MockError, ok, requireTeacher } from './util';
 import { computeCompletion } from '../selectors/student';
-import type { ClassroomActivity } from '@/types/domain';
+import type { ClassroomActivity, Literature, Notification } from '@/types/domain';
+import { DOCUMENT_DELIVERY_METHODS, validDeliveryEmail } from '@/domain/documentDelivery';
+import type { DocumentDeliveryReceipt, RecommendedReading } from '@/domain/documentDelivery';
 import { studentCanAccess } from './design';
 
 const kinds: ClassroomActivity['kind'][] = ['resource', 'checkin', 'question', 'rapid', 'vote'];
+const recommendationPreviewIds = new Set(['LIT-001', 'LIT-002']);
+
+function canRecommendLiterature(item: Literature, role: string) {
+  return role !== 'student' || item.publishedToStudents || recommendationPreviewIds.has(item.id);
+}
+
+function recommendedReadings(courseId: string, items: Literature[], role: string): RecommendedReading[] {
+  const readings = items.filter((item) => item.courseId === courseId && canRecommendLiterature(item, role))
+    .map((item) => {
+      const preview = role === 'student' && !item.publishedToStudents;
+      return { id: item.id, title: item.title, pages: preview ? item.pages.slice(0, 2) : item.pages,
+        kind: item.documentKind, source: item.authors, sourceUrl: item.sourceUrl, preview };
+    });
+  if (!readings.length) return readings;
+  return [...readings, {
+    id: 'recommended-journal-preview', title: '学术研读通讯 · 证据审查专题', source: '课程团队预设期刊导读',
+    kind: 'journal', preview: true, pages: [{
+      pageNo: 1, title: '以来源、记录与论证核对为线索阅读论文',
+      paragraphs: [
+        '研读论文时，先记录研究问题和资料范围，再核对各项主张对应的原始文献页码。',
+        '课程讨论可比较两篇论文如何解释相同材料，并列出可复核的原文、作者的论证和读者的判断。'
+      ]
+    }]
+  }];
+}
+
+function documentReceipt(notice: Notification & { delivery: NonNullable<Notification['delivery']> }): DocumentDeliveryReceipt {
+  return { id: notice.id, literatureId: notice.delivery.literatureId, method: notice.delivery.method, receivedAt: notice.at, status: 'received' };
+}
 
 export const classroomRoutes: Route[] = [
   { method: 'GET', pattern: '/courses/:cid/editor', handler: (ctx) => {
@@ -30,8 +61,7 @@ export const classroomRoutes: Route[] = [
     const points = db.kps.filter((point) => point.courseId === cid);
     const topic = points.find((point) => point.id === ctx.query.kpId) ?? points.find((point) => point.name.includes('现场保护')) ?? points[0];
     if (!topic) return ok({ points: [], topic: null, documents: [], tasks: [] });
-    const documents = db.literatures.filter((item) => item.courseId === cid)
-      .map((item) => ({ id: item.id, title: item.title, pages: item.pages, kind: item.documentKind }));
+    const documents = recommendedReadings(cid, db.literatures, session.role);
     return ok({
       points: points.map((point) => ({ id: point.id, name: point.name })),
       topic,
@@ -41,18 +71,34 @@ export const classroomRoutes: Route[] = [
         .map((point) => ({ id: point.id, name: point.name }))
     });
   }},
+  { method: 'GET', pattern: '/courses/:cid/student/document-requests', handler: (ctx) => {
+    const { db, cid, session } = courseOf(ctx);
+    const student = courseObject(db.students, session.studentId ?? '', cid, '学生账号不存在');
+    return ok(db.notifications.flatMap((notice) => {
+      const delivery = notice.delivery;
+      return notice.courseId === cid && delivery?.studentId === student.id ? [documentReceipt({ ...notice, delivery })] : [];
+    }));
+  }},
   { method: 'POST', pattern: '/courses/:cid/student/document-requests', handler: (ctx) => {
     const { db, cid, session } = courseOf(ctx);
     const student = courseObject(db.students, session.studentId ?? '', cid, '学生账号不存在');
-    const title = String(ctx.body?.title ?? '').trim().slice(0, 150);
-    if (!title) throw new MockError(422, 'VALIDATION_FAILED', '请输入文献题名');
-    const body = `${student.name} 申请传递《${title}》。`;
-    const previous = db.notifications.find((notice) => notice.courseId === cid && notice.userId === 'T-01' && notice.body === body);
-    if (previous) return ok(previous);
-    return ok(createItem('notifications', {
+    const literature = recommendedReadings(cid, db.literatures, session.role).find(({ id }) => id === ctx.body?.literatureId);
+    if (!literature) throw new MockError(404, 'NOT_FOUND', '文献不存在');
+    const method: unknown = ctx.body?.method;
+    if (method !== 'email' && method !== 'course') throw new MockError(422, 'VALIDATION_FAILED', '请选择接收方式');
+    const email = method === 'email' ? String(ctx.body?.email ?? '').trim() : '';
+    if (method === 'email' && !validDeliveryEmail(email)) throw new MockError(422, 'VALIDATION_FAILED', '请输入有效的接收邮箱');
+    const previous = db.notifications.find((notice) => notice.courseId === cid && notice.delivery?.studentId === student.id &&
+      notice.delivery.literatureId === literature.id && notice.delivery.method === method && notice.delivery.email === email);
+    if (previous?.delivery) return ok(documentReceipt({ ...previous, delivery: previous.delivery }));
+    const delivery = { literatureId: literature.id, studentId: student.id, method, email } as const;
+    const at = new Date().toISOString();
+    const body = `${student.name}（${student.id}）申请传递《${literature.title}》。接收方式：${DOCUMENT_DELIVERY_METHODS[method]}${email ? `（${email}）` : ''}。`;
+    const notice = createItem('notifications', {
       id: newId('NOTICE'), courseId: cid, userId: 'T-01', title: '文献传递申请', body,
-      at: db.meta.teachingNow, read: false, warningId: null
-    }));
+      at, read: false, warningId: null, delivery
+    });
+    return ok(documentReceipt(notice));
   }},
   { method: 'GET', pattern: '/courses/:cid/classroom', handler: (ctx) => {
     const { db, cid, session } = courseOf(ctx);

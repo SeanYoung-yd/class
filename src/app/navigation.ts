@@ -35,7 +35,9 @@ export function workspaces(cid: string): NavWorkspace[] {
     { key: 'analytics', name: '学习分析', modules: [
       { key: 'dashboard', name: '学情看板', path: `/c/${cid}/analytics/dashboard` },
       { key: 'literature', name: '文献阅读', path: `/c/${cid}/research/literature` },
-      { key: 'chains', name: '知识星链', path: `/c/${cid}/research/chains` }
+      { key: 'chains', name: '知识星链', path: `/c/${cid}/research/chains` },
+      { key: 'research-agent', name: '任务智能体', path: `/c/${cid}/research/agent` },
+      { key: 'academic-frontier', name: '学术前沿追踪', path: `/c/${cid}/research/frontier` }
     ]},
     { key: 'student', name: '我的学习', modules: [
       { key: 'student-tasks', name: '我的任务', path: `/c/${cid}/student/tasks` },
@@ -70,6 +72,7 @@ export function moduleLabel(pathname: string): string {
     ['/assessment/grading', '阅卷'], ['/assessment/peer', '互评'], ['/assessment/dedup', '作业智能查重'],
     ['/analytics/dashboard', '学情看板'], ['/analytics/students', '学生档案'], ['/analytics/import', '自定义维度与导入'],
     ['/research/literature', '文献阅读'], ['/research/chains', '知识星链'], ['/research/outputs', '成果与海报'], ['/research/jobs', '并行任务'],
+    ['/research/agent', '任务智能体'], ['/research/frontier', '学术前沿追踪'],
     ['/admin/compliance', '合规材料'], ['/admin/tender-response', '采购条款响应'], ['/admin/score-sheet', '现场核验记录'],
     ['/admin/ai-review', 'AI 生成内容审核'], ['/admin/integration', '统一认证与教务同步'], ['/admin/asset-spec', '素材规格'],
     ['/settings', '平台设置'], ['/admin/data-reset', '数据重置'], ['/m/exhibition', '虚拟展厅'],
@@ -164,6 +167,11 @@ export function parentPage(pathname: string, student: boolean, search = ''): str
     return withFilters('/content/models', ['scope', 'category', 'q', 'page']);
   }
   if (relative.startsWith('/design/competency/taskpoints/') && (source === 'outline' || source === 'map')) return `/m/c/${cid}/${source}`;
+  if (/^\/design\/competency\/taskpoints\/[^/]+$/.test(relative)) {
+    if (source === 'gate-tasks' && !student) return course + '/design/tasks';
+    if (source === 'practice') return course + '/teaching/practice';
+    if (source === 'student-practice') return course + '/student/practice';
+  }
   if (/^\/design\/competency\/(?:projects|tasks|taskpoints)\/[^/]+$/.test(relative) && source === 'competency') {
     return withFilters('/design/competency', ['projectId']);
   }

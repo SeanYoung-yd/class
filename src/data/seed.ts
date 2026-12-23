@@ -9,6 +9,7 @@ import type {
 import { PUBLIC_LIBRARY } from '@/data/public-library';
 import { HANDOUT_PAGES, HANDOUT_PDF_NAME, HANDOUT_TITLE } from '@/data/handout';
 import { englishDemoParagraphs, englishDemoTranslation } from './literatureTranslations';
+import { gradeSamplePointId, GRADE_SAMPLE_TASK_ID, TASK_POINT_GRADE_SAMPLES } from '@/domain/taskPointResults';
 
 export const DEMO_SEED = 20261209;
 export const SCHEMA_VERSION = 2;
@@ -494,6 +495,21 @@ export function createSeed(): DB {
   const procedurePoints: KnowledgePoint[] = [
     { id: 'KP-PROCEDURE-01', courseId: SHELL_ID, chapterId: 'CH-PROCEDURE-01', sectionId: 'SEC-PROCEDURE-01', name: '证据审查与材料交接', description: '审查证据来源、提取记录及交接记录之间的一致性，保持材料可追溯。', resourceIds: ['VID-PROCEDURE-01'], tags: ['证据审查', '材料交接'], category: '程序性', level: 3, orderNo: 1, relatedKpIds: [] },
   ];
+
+  tasks.push({
+    id: GRADE_SAMPLE_TASK_ID, courseId: COURSE_ID, projectId: 'PROJ-01', name: '八类任务点教学样例', orderNo: 4,
+    description: '在独立样例中查看八类任务点的过程记录和评价指标。',
+    publishTargets: [{ type: 'individual', ids: ['STU-01', 'STU-02'] }], publishedAt: TEACHING_NOW
+  });
+  taskPoints.push(...TASK_POINT_GRADE_SAMPLES.map(([type, name], index): TaskPoint => {
+    const standard = taskPoints[index === 1 ? 1 : 0];
+    return {
+      ...standard, id: gradeSamplePointId(index), taskId: GRADE_SAMPLE_TASK_ID, name, type, sample: true,
+      resourceId: type === 'doc' ? standard.resourceId : null, durationSec: 540, effectiveDurationSec: 540,
+      elective: true, sourceKpId: null, generatedFromNodeId: null, gateGroupIds: [], tierSetIds: [],
+      orderNo: index + 1, description: '教学样例。请在教师成绩面板查看样例记录。'
+    };
+  }));
 
   return {
     courses, chapters: [...chapters, ...sections, ...procedureChapters], kps: [...kps, ...procedurePoints], graphs, problems, jobGroups, jobs, projects, tasks, taskPoints, taskGroups, gates, tiers,

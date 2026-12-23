@@ -1,3 +1,32 @@
+.literature-delivery-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.literature-delivery-steps li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-top: 3px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.literature-delivery-steps li[aria-current="step"] {
+  border-color: var(--color-accent);
+  background: var(--color-primary-soft);
+}
+
+.literature-delivery-steps li > :last-child {
+  color: var(--color-secondary);
+  font-size: 12px;
+}
+
+.literature-delivery-history { margin-top: 12px; }
+
 .literature-reader {
   container: literature / inline-size;
 }

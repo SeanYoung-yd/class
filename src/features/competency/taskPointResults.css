@@ -1,0 +1,24 @@
+.task-grade-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.task-grade-totals > div { border: 1px solid var(--color-border); border-radius: 8px; padding: 12px; background: var(--color-bg-soft, #f6f8fb); }
+.task-grade-totals dt { color: var(--color-text-muted, #536177); font-size: 13px; }
+.task-grade-totals dd { margin: 3px 0 0; color: var(--color-primary); font-size: 22px; font-weight: 700; }
+.task-grade-detail { padding: 12px; border: 1px solid var(--color-border); border-radius: 8px; }
+.task-grade-detail p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.task-grade-edit { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.task-grade-edit .field { max-width: 230px; }
+.task-checkin-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; }
+.task-checkin-summary p { margin: 6px 0 0; }
+.task-checkin-code { display: grid; gap: 4px; }
+.task-checkin-code > strong { color: var(--color-primary); font-family: monospace; font-size: 28px; }
+.task-checkin-timer { display: grid; place-items: center; width: 96px; height: 96px; }
+.task-checkin-timer > * { grid-area: 1 / 1; }
+.task-checkin-timer svg { width: 100%; transform: rotate(-90deg); fill: none; stroke: var(--color-border); stroke-width: 7; }
+.task-checkin-timer circle + circle { stroke: var(--color-primary); stroke-linecap: round; transition: stroke-dasharray .2s linear; }
+.task-checkin-timer strong { font-size: 23px; color: var(--color-primary); }
+.task-result-actions { display: flex; flex-wrap: wrap; flex: none; align-items: center; gap: 6px; }
+.task-point-example-list .table-wrap { margin-top: 10px; }
+.task-point-example-list th, .task-point-example-list td { white-space: normal; }
+
+@media (max-width: 560px) {
+  .task-grade-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

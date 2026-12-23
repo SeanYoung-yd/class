@@ -123,7 +123,7 @@ const COURSE_COLLECTIONS = new Set<string>([
 ]);
 const COURSE_META = new Set([
   'designWorkspace', 'taskPublishing', 'resourceMetadata', 'kbLibraries', 'kbSettings',
-  'kbSync', 'portals', 'attendancePolicy', 'dedupSources', 'mediaMetadata', 'courseEditors'
+  'kbSync', 'portals', 'attendancePolicy', 'dedupSources', 'mediaMetadata', 'courseEditors', 'learningPractices', 'learningPracticeCourseRoles'
 ]);
 
 export function resetLearningData() {

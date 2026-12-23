@@ -10,6 +10,7 @@ export type TaskWorkspace = {
   folders: { id: string; name: string; taskIds: string[] }[];
   pbl: { mode: string; groups: { id: string; name: string; studentIds: string[] }[] };
   students: { id: string; name: string; classId: string }[];
+  checkins?: string[];
 };
 
 export function useTaskWorkspace(cid: string) {

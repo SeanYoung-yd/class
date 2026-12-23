@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { link, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -138,15 +138,33 @@ async function start() {
               }
             }
           }
+          const practiceKey = key.startsWith('practice/');
+          if (practiceKey) {
+            const [, courseId, pointId, studentId, fileId] = key.split('/');
+            const owner = session.role === 'student' && session.studentId === studentId;
+            const instructor = session.role === 'teacher' || session.role === 'maintenance';
+            if (!session.courseIds.includes(courseId) || !/^[\da-f-]{36}$/i.test(fileId ?? '') ||
+                key !== `practice/${courseId}/${pointId}/${studentId}/${fileId}` ||
+                (!owner && (!instructor || method === 'PUT'))) {
+              return json(res, 404, error(404, 'NOT_FOUND', '作品文件不存在'));
+            }
+            if (method === 'PUT') {
+              const practice = await mockRequest('GET', `/courses/${encodeURIComponent(courseId)}/taskpoints/${encodeURIComponent(pointId)}/learning-practice`, undefined, {}, session);
+              const configuration = practice?.data?.config;
+              if (configuration?.kind !== 'chain' || !configuration.nodes.some((node) => node.id === practice.data.run?.current && node.type === 'upload')) {
+                return json(res, 403, error(403, 'FORBIDDEN', '当前任务节点不能上传作品'));
+              }
+            }
+          }
           const file = resolve(mediaDir, createHash('sha256').update(key).digest('hex'));
-          if (!playback && method === 'PUT' && (session.role === 'teacher' || session.role === 'maintenance')) {
+          if (!playback && method === 'PUT' && (practiceKey || session.role === 'teacher' || session.role === 'maintenance')) {
             const mime = String(req.headers['content-type'] ?? 'application/octet-stream');
             const isPortalMedia = key.startsWith('portal/');
             const portalTypes = key.endsWith('/cover') ? ['image/png'] : ['video/mp4', 'video/webm'];
             if (isPortalMedia && !portalTypes.includes(mime)) return json(res, 422, error(422, 'VALIDATION_FAILED', '课程素材格式不正确'));
             const isVideo = mime === 'video/mp4' || mime === 'video/webm';
-            const maxBytes = (isPortalMedia ? 20 : isVideo ? 500 : 100) * 1024 * 1024;
-            await saveMedia(req, file, mime, maxBytes, isPortalMedia || isVideo);
+            const maxBytes = (practiceKey ? 15 : isPortalMedia ? 20 : isVideo ? 500 : 100) * 1024 * 1024;
+            await saveMedia(req, file, mime, maxBytes, { requireContent: practiceKey || isPortalMedia || isVideo, createOnly: practiceKey });
             return json(res, 201, { data: { storageKey: key } });
           }
           if (playback && (method === 'GET' || method === 'HEAD') && (!key.startsWith('chain/') || session.role !== 'student')) {
@@ -168,6 +186,12 @@ async function start() {
           const refs = [body?.coverImage, body?.promo].filter((key) => typeof key === 'string' && key.startsWith('portal/'));
           if (refs.some((key) => !existsSync(resolve(mediaDir, createHash('sha256').update(key).digest('hex'))))) {
             return json(res, 422, error(422, 'VALIDATION_FAILED', '课程素材文件尚未完整保存'));
+          }
+        }
+        if (method === 'POST' && /^\/courses\/[^/]+\/taskpoints\/[^/]+\/learning-practice\/answer$/.test(path) && body?.file) {
+          const key = body.file.storageKey;
+          if (typeof key !== 'string' || !key.startsWith('practice/') || !existsSync(resolve(mediaDir, createHash('sha256').update(key).digest('hex')))) {
+            return json(res, 422, error(422, 'VALIDATION_FAILED', '节点作品尚未完整上传'));
           }
         }
         const ip = req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? '';
@@ -232,7 +256,7 @@ function sessionDigest(token) {
   return createHash('sha256').update(token).digest('hex');
 }
 
-async function saveMedia(req, file, mime, limit, requireContent) {
+async function saveMedia(req, file, mime, limit, { requireContent, createOnly }) {
   const oversized = () => Object.assign(new Error(`请求内容超过 ${Math.floor(limit / 1024 / 1024)} MB`), { status: 413 });
   if (Number(req.headers['content-length']) > limit) throw oversized();
   const contentType = Buffer.from(mime.slice(0, 300));
@@ -248,11 +272,20 @@ async function saveMedia(req, file, mime, limit, requireContent) {
       if (length > limit) throw oversized();
       yield chunk;
     }
-    if (requireContent && length === 0) throw Object.assign(new Error('课程素材为空'), { status: 422 });
+    if (requireContent && length === 0) throw Object.assign(new Error('上传文件为空'), { status: 422 });
   }
   try {
     await pipeline(contents(), createWriteStream(temporary, { flags: 'wx', mode: 0o600 }));
-    await rename(temporary, file);
+    if (createOnly) {
+      try {
+        await link(temporary, file);
+      } catch (failure) {
+        if (failure.code === 'EEXIST') throw Object.assign(new Error('作品文件已存在，请重新选择文件'), { status: 409 });
+        throw failure;
+      }
+    } else {
+      await rename(temporary, file);
+    }
   } finally {
     await rm(temporary, { force: true });
   }

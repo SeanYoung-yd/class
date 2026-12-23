@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '@/api/api';
+import { competencyNodePath } from '@/app/navigation';
 import { PageHeader, Card, Loading, StateView, StatCard, InfoNote, Progress, Field, Toggle, DataTable, StatusTag, cx } from '@/components/ui';
 import { useAsyncAction, useCid } from '../common';
+import { useTaskPointDialogs } from '@/features/competency/TaskPointActions';
 
 export function TasksPage() {
   const cid = useCid();
+  const managed = useTaskPointDialogs(cid, true);
   const [studentId, setStudentId] = useState('STU-01');
   const q = useQuery({ queryKey: ['task-groups', cid, studentId], queryFn: () => api.rules.groups(cid, studentId) });
   const { run, busy, error } = useAsyncAction();
@@ -35,7 +38,7 @@ export function TasksPage() {
         <div className="stack" style={{ gap: 6, marginTop: 10 }}>
           {g.taskPoints.map((tp: any) => <div key={tp.id} className="between" style={{ border: '1px solid #EDF1F5', borderRadius: 5, padding: '6px 8px' }}>
             <span><span className="mono caption">{tp.id}</span> {tp.name.slice(0, 16)}</span>
-            <span className="row" style={{ gap: 4 }}>{tp.elective && <span className="tag orange">选学</span>}<Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>详情</Link></span></div>)}
+            <span className="task-result-actions">{tp.elective && <span className="tag orange">选学</span>}<Link className="link-btn" to={competencyNodePath(cid, 'taskpoints', tp.id, '?from=gate-tasks')}>详情</Link>{managed.actions(tp)}</span></div>)}
         </div>
         <div className="btn-row" style={{ marginTop: 10 }}><Link className="btn btn-sm" to={`/c/${cid}/design/tasks/groups/${g.id}`}>配置门禁</Link><Link className="btn btn-sm" to={`/c/${cid}/student/tasks`}>学生路径</Link></div>
       </Card>)}
@@ -60,6 +63,7 @@ export function TasksPage() {
       </div>
     </Card></div>
     <div style={{ marginTop: 12 }}><InfoNote>完成动作必须由学生账号在任务点页执行；教师预览不产生记录。前置任务点全部完成后，下一门禁组自动解锁。</InfoNote></div>
+    {managed.dialogs}
   </div>;
 }
 

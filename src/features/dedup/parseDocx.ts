@@ -1,8 +1,8 @@
 import JSZip from 'jszip';
 import { getSession } from '@/api/session';
+import { detectionCharacterCount, MAX_SOURCE_CHARACTERS } from './model';
 
 const maxBytes = 50 * 1024 * 1024;
-const maxChars = 50000;
 export const detectionFormats = '.txt,.doc,.docx,.pdf,.zip,.rar';
 
 export async function parseDocx(file: File): Promise<string> {
@@ -12,20 +12,20 @@ export async function parseDocx(file: File): Promise<string> {
   return text;
 }
 
-export async function readDetectionFile(file: File): Promise<string> {
+export async function readDetectionFile(file: File, maxChars = MAX_SOURCE_CHARACTERS): Promise<string> {
   if (!file.size || file.size > maxBytes) throw new Error('请选择 50 MB 以内的非空文件');
-  const text = (await extract(file.name, await file.arrayBuffer())).trim();
+  const text = (await extract(file.name, await file.arrayBuffer(), maxChars)).trim();
   if (!text) throw new Error('文件中没有可读取的文字');
-  if (text.length > maxChars) throw new Error('正文超过 50000 字，请拆成多份检测');
+  if (detectionCharacterCount(text) > maxChars) throw new Error(`正文超过 ${maxChars} 字，请拆成多份处理`);
   return text;
 }
 
-async function extract(name: string, bytes: ArrayBuffer): Promise<string> {
+async function extract(name: string, bytes: ArrayBuffer, maxChars: number): Promise<string> {
   const format = name.split('.').at(-1)?.toLowerCase();
   if (format === 'txt') return decode(bytes);
   if (format === 'docx') return extractDocx(bytes);
-  if (format === 'pdf') return extractPdf(bytes);
-  if (format === 'zip') return extractZip(bytes);
+  if (format === 'pdf') return extractPdf(bytes, maxChars);
+  if (format === 'zip') return extractZip(bytes, maxChars);
   if (format === 'doc') {
     const source = decode(bytes).trim();
     if (/^\{\\rtf\d/i.test(source)) return extractRtf(source);
@@ -36,7 +36,7 @@ async function extract(name: string, bytes: ArrayBuffer): Promise<string> {
     }
     return new TextDecoder().decode(await convertLegacy(bytes, 'doc'));
   }
-  if (format === 'rar') return extractZip(await convertLegacy(bytes, 'rar'));
+  if (format === 'rar') return extractZip(await convertLegacy(bytes, 'rar'), maxChars);
   throw new Error('文件格式不受支持');
 }
 
@@ -67,7 +67,7 @@ async function extractDocx(bytes: ArrayBuffer) {
   return paragraphs.map((paragraph) => Array.from(paragraph.getElementsByTagNameNS('*', 't')).map((node) => node.textContent).join('')).filter(Boolean).join('\n');
 }
 
-async function extractZip(bytes: ArrayBuffer) {
+async function extractZip(bytes: ArrayBuffer, maxChars: number) {
   const zip = await loadZip(bytes);
   const docs = Object.values(zip.files).filter((entry) => !entry.dir && !entry.name.startsWith('__MACOSX/') && /\.(txt|docx|doc|pdf)$/i.test(entry.name));
   if (!docs.length) throw new Error('ZIP 中没有可读取的 TXT、DOC、DOCX 或 PDF 文件');
@@ -79,15 +79,16 @@ async function extractZip(bytes: ArrayBuffer) {
     const data = await entry.async('arraybuffer');
     size += data.byteLength;
     if (size > maxBytes) throw new Error('压缩包展开后的文档超过 50 MB，请拆成多份');
-    const text = await extract(entry.name, data);
-    characters += text.length;
-    if (characters > maxChars) throw new Error('压缩包正文超过 50000 字，请拆成多份');
+    const text = (await extract(entry.name, data, maxChars)).trim();
+    if (!text) continue;
+    characters += detectionCharacterCount(text) + (contents.length ? 1 : 0);
+    if (characters > maxChars) throw new Error(`压缩包正文超过 ${maxChars} 字，请拆成多份`);
     contents.push(text);
   }
   return contents.join('\n');
 }
 
-async function extractPdf(bytes: ArrayBuffer) {
+async function extractPdf(bytes: ArrayBuffer, maxChars: number) {
   const [{ getDocument, GlobalWorkerOptions }, worker, resources] = await Promise.all([
     import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url'), import('./pdf-resources')
   ]);
@@ -100,10 +101,11 @@ async function extractPdf(bytes: ArrayBuffer) {
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      const pageText = content.items.map((item) => 'str' in item ? item.str + (item.hasEOL ? '\n' : ' ') : '').join('');
-      characters += pageText.length;
-      if (characters > maxChars) throw new Error('PDF 正文超过 50000 字，请拆成多份');
-      pages.push(pageText.trim());
+      const pageText = content.items.map((item) => 'str' in item ? item.str + (item.hasEOL ? '\n' : ' ') : '').join('').trim();
+      if (!pageText) continue;
+      characters += detectionCharacterCount(pageText) + (pages.length ? 1 : 0);
+      if (characters > maxChars) throw new Error(`PDF 正文超过 ${maxChars} 字，请拆成多份`);
+      pages.push(pageText);
     }
     const text = pages.join('\n').trim();
     if (!text) throw new Error('PDF 没有文字层，请先进行 OCR 识别');

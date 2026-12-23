@@ -18,7 +18,7 @@ export function availableModelAi() {
   return !!configuration();
 }
 
-export async function completeCourseAi<T>(system: string, user: string, reference: string | undefined, schema: z.ZodType<T>, purpose: string) {
+export async function completeCourseAi<T>(system: string, user: string, reference: string | undefined, schema: z.ZodType<T>, purpose: string, signal = AbortSignal.timeout(90_000)) {
   const config = configuration();
   if (!config) throw new MockError(503, 'MODEL_AI_UNAVAILABLE', '请在平台服务端配置 AI 网关。');
   let response: Response;
@@ -26,7 +26,7 @@ export async function completeCourseAi<T>(system: string, user: string, referenc
     response = await fetch(config.url + '/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + config.key, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(90_000),
+      signal,
       body: JSON.stringify({
         model: config.model,
         messages: [

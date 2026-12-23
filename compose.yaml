@@ -1,0 +1,18 @@
+services:
+  educourse:
+    build: .
+    ports:
+      - "8095:8095"
+    env_file: .env.local
+    volumes:
+      - course-data:/course-data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8095/api/health').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  course-data:

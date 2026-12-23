@@ -168,6 +168,44 @@ describe('考核闭环', () => {
 });
 
 describe('全文比对', () => {
+  it('上传与粘贴共用 50 至 10000 字查重边界', async () => {
+    const input = (count: number, inputMode = 'text') => ({
+      title: '字数边界', content: '甲'.repeat(count), library: 'BOOK', inputMode
+    });
+    expect((await call('POST', '/dedup/detect', input(49))).error.status).toBe(422);
+    expect((await call('POST', '/dedup/detect', input(50))).data.report.characterCount).toBe(50);
+    expect((await call('POST', '/dedup/detect', input(10000))).data.report.characterCount).toBe(10000);
+    expect((await call('POST', '/dedup/detect', input(10001))).error.status).toBe(422);
+    expect((await call('POST', '/dedup/detect', input(10000, 'file'))).data.report.characterCount).toBe(10000);
+    expect((await call('POST', '/dedup/detect', input(10001, 'file'))).error.status).toBe(422);
+  });
+
+  it('两两比对对齐原始文献的双侧片段，文献目录不暴露正文', async () => {
+    const excerpt = '周三固定时段读取室内的温度记录并保留原始数据。';
+    const content = excerpt + '第二批纸质观察卡片按观察人编号分袋保存。相关说明已随课程存档。';
+    const importedText = '档案附件中的其他栏目按字段顺序记录，条款以附件版本为准。\n' + excerpt;
+    const assignment = (await call('POST', '/dedup/detect', { title: '气象记录', content, library: 'BOOK' })).data.assignment;
+    const imported = (await call('POST', '/dedup/sources', { title: '对照文本', text: importedText, sourceType: '期刊' })).data;
+    const documentsPath = '/dedup/documents';
+    const leftKey = 'assignment:' + assignment.id;
+    const rightKey = 'source:' + imported.id;
+    const options = (await call('GET', documentsPath)).data;
+    expect(options).toContainEqual({ key: rightKey, id: imported.id, title: '对照文本', label: '期刊' });
+    expect(options.every((option: object) => !('content' in option))).toBe(true);
+    expect((await call('GET', documentsPath, undefined, student)).error.status).toBe(403);
+    const compare = (otherKey: string) => call('POST', '/dedup/compare', { leftKey, rightKey: otherKey });
+    expect((await compare(leftKey)).error.status).toBe(422);
+    expect((await compare('source:missing-id')).error.status).toBe(404);
+    const { left, right, hits, rightHits } = (await compare(rightKey)).data;
+    expect(left.content).toBe(content);
+    expect(right.content).toBe(importedText);
+    expect(hits).toHaveLength(1);
+    expect(rightHits).toHaveLength(1);
+    expect(left.content.slice(hits[0].start, hits[0].end)).toBe(excerpt);
+    expect(right.content.slice(rightHits[0].start, rightHits[0].end)).toBe(excerpt);
+    expect(rightHits[0].start).toBe(importedText.indexOf(excerpt));
+  });
+
   it('实际导入、按库检测并保留新旧报告，排除对自己的比对', async () => {
     const content = '紫杉植物种群在山脊以东的原始林地连续观测。每周记录近地温度和树冠覆盖，并按海拔区间建立观察样线。采样期间没有发现新增的损伤迹象。';
     expect((await call('POST', '/dedup/detect', { title: '短文', content: '少量文字' })).error.status).toBe(422);

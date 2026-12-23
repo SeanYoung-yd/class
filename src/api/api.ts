@@ -1,6 +1,7 @@
 import { request } from './client';
 import type { AttendancePolicy, AttendanceReviewResult, VideoAttendanceEvent } from '@/domain/attendance';
 import type { PaperBatch } from '@/domain/papers';
+import type { DedupComparison, DedupDocumentKey, DedupDocumentOption } from '@/features/dedup/model';
 import type { PortalPlan } from '@/domain/portalMaterials';
 import type { InspectModel, ModelEmbedTarget, ModelGeneration, ModelPartLabel, TeachingHotspot } from '@/domain/model3d';
 import type {
@@ -227,6 +228,9 @@ export const api = {
     review: (cid: string, assignmentId: string, score: number, comment: string) => post<{ review: PeerReview; idempotent: boolean }>(`${c(cid)}/peer/reviews`, { assignmentId, score, comment })
   },
   dedup: {
+    documents: (cid: string) => get<DedupDocumentOption[]>(`${c(cid)}/dedup/documents`),
+    compare: (cid: string, leftKey: DedupDocumentKey, rightKey: DedupDocumentKey) =>
+      post<DedupComparison>(`${c(cid)}/dedup/compare`, { leftKey, rightKey }),
     assignments: (cid: string) => get<{ items: any[]; total: number }>(`${c(cid)}/assignments`),
     get: (cid: string, aid: string, library = 'ALL') => get<any>(`${c(cid)}/assignments/${aid}/dedup`, { library }),
     recheck: (cid: string, assignmentId: string, library: string) => post<any>(`${c(cid)}/dedup/recheck`, { assignmentId, library }),

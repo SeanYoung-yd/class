@@ -111,11 +111,15 @@ function uploadMediaWithProgress(path: string, blob: Blob, headers: Record<strin
   });
 }
 
+export function bundledMediaPath(key?: string): string | undefined {
+  return key?.match(/^public-media:(course-media\/[a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i)?.[1];
+}
+
 export async function getMedia(key: string): Promise<Blob | null> {
   if (memory.has(key)) return memory.get(key)!;
   if (key.startsWith('public-media:')) {
-    const path = key.slice('public-media:'.length);
-    if (!/^course-media\/[a-z.-]+$/i.test(path)) return null;
+    const path = bundledMediaPath(key);
+    if (!path) return null;
     const response = await fetch(`${import.meta.env.BASE_URL}${path}`).catch(() => null);
     return response?.ok ? response.blob() : null;
   }

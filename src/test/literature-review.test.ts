@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { HANDOUT_PAGES } from '@/data/handout';
-import { patchItem, reloadDb, resetAll, resetLearningData } from '@/mock/db';
+import { getDb, patchItem, reloadDb, resetAll, resetLearningData } from '@/mock/db';
 import { mockRequest } from '@/mock/router';
 import type { SessionUser } from '@/types/domain';
 
@@ -129,5 +129,69 @@ describe('课程讲义阅读工具', () => {
     expect((await mockRequest('PUT', `${resource}/publication`, { published: true }, {}, session) as any).data.publishedToStudents).toBe(true);
     resetLearningData();
     expect((await open(student)).data.title).toBe('公开课堂材料');
+  });
+});
+
+describe('阅读器文献传递', () => {
+  const historyPath = '/courses/' + cid + '/research/document-requests';
+  const requestPath = url + '/document-requests';
+  const learner = { ...student, name: '陈雨' };
+  const otherLearner = { ...learner, userId: 'STU-02', studentId: 'STU-02' };
+  const operationId = 'f6459dd8-c008-4f09-b57a-d2fa8ac20faf';
+  const submit = (body: unknown, user = learner) => mockRequest('POST', requestPath, body, {}, user, operationId) as Promise<any>;
+  const history = (user = learner) => mockRequest('GET', historyPath, undefined, {}, user) as Promise<any>;
+  const payload = { email: 'reader@example.org', range: '2–6', purpose: '复习课程' };
+
+  it('继承文献发布权限，校验页码，重复请求返回相同编号', async () => {
+    expect((await submit(payload)).error.status).toBe(404);
+    await call('PUT', '/publication', { published: true });
+    expect((await submit({ ...payload, range: '2–19' })).error.status).toBe(422);
+    expect((await submit({ ...payload, range: '7–2' })).error.status).toBe(422);
+    expect((await submit({ ...payload, email: 'reader' })).error.status).toBe(422);
+    const { data: record } = await submit(payload);
+    expect(record.id).toMatch(/^LIT-REQ-\d{8}-\d{3}$/);
+    expect(record).toMatchObject({ firstPage: 2, lastPage: 6, status: 'pending', processedAt: null });
+    reloadDb();
+    expect((await submit(payload)).data.id).toBe(record.id);
+    expect((await submit({ ...payload, range: '1' })).error.status).toBe(409);
+    const { data: entries } = await history();
+    expect(entries.find((item: { id: string }) => item.id === record.id)).toEqual(record);
+    expect(entries.filter((item: { sample?: true }) => item.sample).map((item: { status: string }) => item.status)).toEqual(['pending', 'sent', 'sent']);
+    expect((await history(otherLearner)).data.every((item: { sample?: true }) => item.sample)).toBe(true);
+  });
+
+  it('教师按课程处理申请，申请人在自己的列表中看见更新', async () => {
+    await call('PUT', '/publication', { published: true });
+    const { data: record } = await submit(payload);
+    const inbox = (user = session) => mockRequest('GET', historyPath + '/inbox', undefined, {}, user) as Promise<any>;
+    const change = (status: string, user = session) => mockRequest('PUT', historyPath + '/' + record.id, { status }, {}, user) as Promise<any>;
+    expect((await inbox(learner)).error.status).toBe(403);
+    expect((await change('searching', learner)).error.status).toBe(403);
+    expect((await inbox()).data).toEqual([record]);
+    expect((await change('sent')).error.status).toBe(409);
+    const { data: searching } = await change('searching');
+    expect(searching).toMatchObject({ id: record.id, requestedAt: record.requestedAt, status: 'searching', searchStartedAt: expect.any(String), processedAt: null });
+    expect((await change('searching')).data).toEqual(searching);
+    reloadDb();
+    expect((await history()).data[0]).toEqual(searching);
+    const { data: processed } = await change('sent');
+    expect(processed).toMatchObject({ id: record.id, status: 'sent', searchStartedAt: searching.searchStartedAt, processedAt: expect.any(String) });
+    expect((await change('sent')).data).toEqual(processed);
+    expect((await change('rejected')).error.status).toBe(409);
+    reloadDb();
+    expect((await history()).data[0]).toEqual(processed);
+  });
+
+  it('保留旧申请直接处理的行为，历史记录不补造检索时间', async () => {
+    await call('PUT', '/publication', { published: true });
+    const { data: record } = await submit(payload);
+    const saved = getDb().notifications.find(({ id }) => id === record.id)?.literatureDelivery;
+    expect(saved).toBeDefined();
+    const { searchStartedAt: _searchStartedAt, ...legacy } = saved!;
+    patchItem('notifications', record.id, { literatureDelivery: legacy });
+    reloadDb();
+    const { data: processed } = await mockRequest('PUT', historyPath + '/' + record.id, { status: 'sent' }, {}, session) as any;
+    expect(processed).toMatchObject({ status: 'sent', processedAt: expect.any(String) });
+    expect((await history()).data[0]).not.toHaveProperty('searchStartedAt');
   });
 });

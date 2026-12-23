@@ -7,6 +7,9 @@ import { assessmentRoutes } from './handlers/assessment';
 import { peerRoutes } from './handlers/peer';
 import { analyticsRoutes } from './handlers/analytics';
 import { researchRoutes } from './handlers/research';
+import { researchAgentRoutes } from './handlers/research-agent';
+import { frontierRoutes } from './handlers/frontier';
+import { learningPracticeRoutes } from './handlers/learning-practice';
 import { adminRoutes } from './handlers/admin';
 import { classroomRoutes } from './handlers/classroom';
 import { liveRoutes } from './handlers/live';
@@ -20,7 +23,9 @@ export interface Route {
   pattern: string;
   handler: (ctx: Ctx) => unknown | Promise<unknown>;
 }
-export const routes: Route[] = [...coreRoutes, ...designRoutes, ...contentRoutes, ...modelRoutes, ...assessmentRoutes, ...peerRoutes, ...analyticsRoutes, ...researchRoutes, ...adminRoutes, ...classroomRoutes, ...liveRoutes];
+export const routes: Route[] = [...coreRoutes, ...designRoutes, ...contentRoutes, ...modelRoutes, ...assessmentRoutes,
+  ...peerRoutes, ...analyticsRoutes, ...researchRoutes, ...researchAgentRoutes, ...frontierRoutes, ...learningPracticeRoutes,
+  ...adminRoutes, ...classroomRoutes, ...liveRoutes];
 
 function match(pattern: string, path: string): Record<string, string> | null {
   const p = pattern.split('/').filter(Boolean);

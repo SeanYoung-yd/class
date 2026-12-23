@@ -5,7 +5,8 @@ import { ok, courseOf, requireTeacher, requireSession, num, operationRequestId, 
 import { generatePapers, paperDiff } from '../rules';
 import { answerSheetQuestion, examRoutes, examTotal, paperEditLocked, settleExamSubmissions } from './exam';
 import { isPaperRatePercent, PAPER_RATE_INPUT_MESSAGE, type PaperBatch } from '@/domain/papers';
-import { compareAssignment, compareSources, importedDedupSources } from '@/features/dedup/compare';
+import { compareAssignment, compareDocuments, courseDedupDocuments, importedDedupSources } from '@/features/dedup/compare';
+import { detectionCharacterCount, MAX_DETECTION_CHARACTERS, MAX_SOURCE_CHARACTERS, MIN_DETECTION_CHARACTERS } from '@/features/dedup/model';
 import { gradeWithRubric } from '@/features/exam/rubric';
 import { ANSWER_SHEET_IMAGE_HINT, validAnswerSheetImage } from '@/domain/grading';
 
@@ -262,19 +263,31 @@ export const assessmentRoutes: Route[] = [
     const library = ({ 图书: 'BOOK', 报纸: 'NON_BOOK', 期刊: 'NON_BOOK', 网络文档: 'NON_BOOK', 法律法规: 'LAW', 自建库: 'SELF' } as Record<string, string>)[sourceType];
     const title = String(ctx.body?.title ?? '').trim();
     const text = String(ctx.body?.text ?? '').trim();
-    if (!library || !title || text.length < 50 || text.length > 50000) throw new MockError(422, 'VALIDATION_FAILED', '请输入来源类别、标题和 50–50000 字全文');
+    const characters = detectionCharacterCount(text);
+    if (!library || !title || characters < MIN_DETECTION_CHARACTERS || characters > MAX_SOURCE_CHARACTERS) throw new MockError(422, 'VALIDATION_FAILED', '请输入来源类别、标题和 50–50000 字全文');
     const sources = importedDedupSources(db);
     const existing = sources.find((source) => source.courseId === cid && source.title === title && source.sourceType === sourceType);
     const source = { id: existing?.id ?? crypto.randomUUID(), courseId: cid, library, sourceType, title, text };
     patchMeta({ dedupSources: [...sources.filter((item) => item.id !== source.id), source] });
-    return ok({ id: source.id, title, characters: text.length });
+    return ok({ id: source.id, title, characters });
+  }},
+  { method: 'GET', pattern: '/courses/:cid/dedup/documents', handler: (ctx) => {
+    requireTeacher(ctx); const { db, cid } = courseOf(ctx);
+    return ok(courseDedupDocuments(db, cid).map(({ key, id, title, label }) => ({ key, id, title, label })));
   }},
   { method: 'POST', pattern: '/courses/:cid/dedup/compare', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
-    const left = courseObject(db.assignments, String(ctx.body?.leftId ?? ''), cid, '未找到左侧作业');
-    const right = courseObject(db.assignments, String(ctx.body?.rightId ?? ''), cid, '未找到右侧作业');
-    if (left.id === right.id) throw new MockError(422, 'VALIDATION_FAILED', '请选两份不同作业');
-    return ok({ left, right, ...compareSources(left.content, [{ id: right.id, courseId: cid, library: 'SELF', sourceType: '自建库', title: right.title, text: right.content }]) });
+    const documents = courseDedupDocuments(db, cid);
+    const leftKey = ctx.body?.leftKey ?? `assignment:${String(ctx.body?.leftId ?? '')}`;
+    const rightKey = ctx.body?.rightKey ?? `assignment:${String(ctx.body?.rightId ?? '')}`;
+    const left = documents.find((item) => item.key === leftKey);
+    const right = documents.find((item) => item.key === rightKey);
+    if (!left || !right) throw new MockError(404, 'NOT_FOUND', '请选择当前课程中的文献');
+    if (left.key === right.key) throw new MockError(422, 'VALIDATION_FAILED', '请选择两篇不同文献');
+    const comparison = compareDocuments(left, right, cid);
+    const leftAssignment = db.assignments.find((item) => item.courseId === cid && `assignment:${item.id}` === left.key);
+    const rightAssignment = db.assignments.find((item) => item.courseId === cid && `assignment:${item.id}` === right.key);
+    return ok({ ...comparison, left: { ...leftAssignment, ...left }, right: { ...rightAssignment, ...right } });
   }},
   { method: 'POST', pattern: '/courses/:cid/assignments', handler: (ctx) => {
     requireTeacher(ctx); const { db, cid } = courseOf(ctx);
@@ -294,8 +307,9 @@ export const assessmentRoutes: Route[] = [
     const assignmentId = String(ctx.body?.assignmentId ?? '');
     const existing = assignmentId ? courseObject(db.assignments, assignmentId, cid, '作业不存在') : null;
     const content = existing?.content ?? String(ctx.body?.content ?? '').trim();
-    const maxLength = ctx.body?.inputMode === 'file' || existing ? 50000 : 10000;
-    if (content.length < 50 || content.length > maxLength) throw new MockError(422, 'VALIDATION_FAILED', `检测内容须为 50–${maxLength} 字`);
+    const maxLength = existing ? MAX_SOURCE_CHARACTERS : MAX_DETECTION_CHARACTERS;
+    const characters = detectionCharacterCount(content);
+    if (characters < MIN_DETECTION_CHARACTERS || characters > maxLength) throw new MockError(422, 'VALIDATION_FAILED', `检测内容须为 ${MIN_DETECTION_CHARACTERS}–${maxLength} 字`);
     const library = readLibrary(ctx);
     const studentId = String(ctx.body?.studentId ?? 'STU-01');
     const student = existing ? null : courseObject(db.students, studentId, cid, '请选择提交学生');
@@ -358,12 +372,12 @@ function runDetection(db: ReturnType<typeof getDb>, assignment: Assignment, libr
   const result = compareAssignment(db, assignment.courseId, assignment.content, library, assignment.id);
   const versions = db.dedupReports.filter((item) => item.assignmentId === assignment.id && item.library === library);
   const version = Math.max(0, ...versions.map((item) => item.version)) + 1;
-  const report: DedupReport = { id: `DEDUP-${assignment.id}-${library}-v${version}`, assignmentId: assignment.id, courseId: assignment.courseId, library, ...result, createdAt: db.meta.teachingNow, version, ...{ characterCount: assignment.content.length, elapsedMs: Math.round(performance.now() - started) } };
+  const report: DedupReport = { id: `DEDUP-${assignment.id}-${library}-v${version}`, assignmentId: assignment.id, courseId: assignment.courseId, library, ...result, createdAt: db.meta.teachingNow, version, ...{ characterCount: detectionCharacterCount(assignment.content), elapsedMs: Math.round(performance.now() - started) } };
   return createItem('dedupReports', report, { actor: ctx.session?.userId ?? 'unknown', action: '查重检测', detail: assignment.title }) as DedupReport;
 }
 
 function viewReport(assignment: Assignment, report: DedupReport) {
-  return { ...report, characterCount: report.characterCount ?? assignment.content.length };
+  return { ...report, characterCount: report.characterCount ?? detectionCharacterCount(assignment.content) };
 }
 
 function parseRubric(value: unknown): RubricPoint[] {

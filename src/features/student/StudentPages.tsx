@@ -1,3 +1,4 @@
+import { CoursePracticeEntries } from '@/features/practice/CoursePracticeEntries';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -5,11 +6,15 @@ import { api } from '@/api/api';
 import { useSession } from '@/app/session';
 import { PageHeader, Card, Loading, StateView, InfoNote, StatCard, DataTable, Progress, StatusTag, TaskProgressTag, Field, Sparkline, cx } from '@/components/ui';
 import { useAsyncAction, useCid, fmtDate } from '../common';
-import { businessValueLabel, enrollModeLabel } from '@/data/labels';
+import { businessValueLabel, enrollModeLabel, taskPointTypeLabel } from '@/data/labels';
+import type { ManagedTaskPoint } from '@/domain/taskPointResults';
+import { useTaskPointDialogs } from '@/features/competency/TaskPointActions';
 
 export function StudentTasksPage() {
   const cid = useCid(); const user = useSession((s) => s.user);
   const sid = user?.studentId ?? 'STU-01';
+  const teacherView = user?.role === 'teacher' || user?.role === 'maintenance';
+  const managed = useTaskPointDialogs(cid, teacherView, user?.role === 'student');
   const [enrollMsg, setEnrollMsg] = useState('');
   const enrollment = useQuery({ queryKey: ['enrollments', cid, sid], queryFn: () => api.enrollment.list(cid) });
   const [campaignId, setCampaignId] = useState('');
@@ -33,10 +38,16 @@ export function StudentTasksPage() {
     </div>
     <div className="workspace-split">
       <div className="stack">
+        {teacherView && Boolean(d.sampleTaskPoints?.length) && <Card title="八类任务点教学样例">
+          <DataTable<ManagedTaskPoint> rows={d.sampleTaskPoints} columns={[
+            { key: 'name', title: '任务点' }, { key: 'type', title: '类型', render: (point) => taskPointTypeLabel(point.type) },
+            { key: 'actions', title: '操作', render: (point) => <div className="task-result-actions">{managed.actions(point)}</div> }
+          ]} />
+        </Card>}
         <Card title={`本档分层任务 · ${d.tierLabel}`}>
           <div className="stack" style={{ gap: 6 }}>{tierTasks.map((tp: any) => <div key={tp.id} className="between" style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '8px 10px' }}>
             <div><div className="mono caption">{tp.id} · {tp.typeLabel} · {tp.elective ? '选学' : '必做'}</div><b>{tp.name}</b></div>
-            <div className="row"><TaskProgressTag status={tp.progress?.status} locked={tp.locked} />{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
+            <div className="task-result-actions"><TaskProgressTag status={tp.progress?.status} locked={tp.locked} />{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}{managed.actions(tp)}</div>
           </div>)}</div>
         </Card>
         {d.gates.map((g: any) => {
@@ -48,11 +59,11 @@ export function StudentTasksPage() {
             {g.prerequisite && <div className={g.locked ? 'notice warn' : 'caption'}>前置组「{g.prerequisite.name}」必做 {g.prerequisite.total} 个 · 已完成 {g.prerequisite.completed} 个</div>}
             <div className="stack" style={{ gap: 6, marginTop: 8 }}>{groupTps.map((tp: any) => <div key={tp.id} className="between" style={{ border: '1px solid #EDF1F5', borderRadius: 6, padding: '7px 9px', opacity: tp.locked ? .72 : 1 }}>
               <div><div className="mono caption">{tp.id} · {tp.typeLabel} · {tp.elective ? '选学' : '必做'}</div><b>{tp.name}</b></div>
-              <div className="row"><TaskProgressTag status={tp.progress?.status} locked={tp.locked} />{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}</div>
+              <div className="task-result-actions"><TaskProgressTag status={tp.progress?.status} locked={tp.locked} />{!tp.locked && <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${tp.id}`}>学习</Link>}{managed.actions(tp)}</div>
             </div>)}</div>
           </Card>;
         })}
-        <Card title="其他任务点" meta="未进入闯关分组的任务点"><DataTable rows={baseTasks.filter((t: any) => !t.groupId)} rowKey={(r: any) => r.id} columns={[{ key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> }, { key: 'name', title: '名称' }, { key: 'typeLabel', title: '类型' }, { key: 'status', title: '状态', render: (r: any) => <TaskProgressTag status={r.progress?.status} locked={r.locked} /> }, { key: 'actions', title: '操作', render: (r: any) => <Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>学习</Link> }]} /></Card>
+        <Card title="其他任务点" meta="未进入闯关分组的任务点"><DataTable rows={baseTasks.filter((t: any) => !t.groupId)} rowKey={(r: any) => r.id} columns={[{ key: 'id', title: '编号', render: (r: any) => <span className="mono">{r.id}</span> }, { key: 'name', title: '名称' }, { key: 'typeLabel', title: '类型' }, { key: 'status', title: '状态', render: (r: any) => <TaskProgressTag status={r.progress?.status} locked={r.locked} /> }, { key: 'actions', title: '操作', render: (r: any) => <div className="task-result-actions"><Link className="link-btn" to={`/c/${cid}/design/competency/taskpoints/${r.id}`}>学习</Link>{managed.actions(r)}</div> }]} /></Card>
       </div>
       <div className="stack">
         <Card title="学习路径规则"><div className="rp-stat"><span>分层</span><b>{d.tierLabel}</b></div><div className="rp-stat"><span>本档任务</span><b>{d.tierTaskPointCount} 个</b></div><div className="rp-stat"><span>非分层任务</span><b>{d.baseTaskPointCount} 个</b></div><div className="caption" style={{ marginTop: 6 }}>闯关分组之间按完成条件解锁；组内顺序为学习引导，可回看。</div></Card>
@@ -74,6 +85,7 @@ export function StudentTasksPage() {
         <Card title="当前预警">{d.student.overallScore < 60 ? <div className="notice warn">你的综合成绩低于预警阈值，主要薄弱项：{d.student.weakPoint}。请完成补学任务并查看通知。</div> : <div className="caption">暂无本人预警，请保持学习进度。</div>}<Link className="btn" style={{ marginTop: 8, width: '100%' }} to={`/c/${cid}/notifications`}>查看通知</Link></Card>
       </div>
     </div>
+    {managed.dialogs}
   </div>;
 }
 
@@ -109,6 +121,7 @@ export function StudentPracticePage() {
   if (q.isError) return <StateView kind="error" />;
   return <div>
     <PageHeader eyebrow="我的学习 · 实践" title="实践空间入口" sub="进入本人实践场景；对话与评分记录仅本人可见。" />
+    <CoursePracticeEntries cid={cid} student source="student-practice" />
     <div className="grid grid-2">{q.data?.map((s: any) => <Card key={s.id} title={s.topic} meta={`${s.template} · ${s.status === 'completed' ? '已完成' : '进行中'}`}>
       <div className="grid grid-3" style={{ gap: 8 }}><div><div className="caption">对话</div><b>{s.dialogCount}</b></div><div><div className="caption">布展</div><b>{s.layoutCount}</b></div><div><div className="caption">评分</div><b>{s.total ?? '—'}</b></div></div>
       <Link className="btn btn-primary" style={{ marginTop: 10 }} to={`/c/${cid}/teaching/practice/${s.id}?from=student`}>进入实践场景</Link>

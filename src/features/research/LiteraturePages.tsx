@@ -11,6 +11,7 @@ import type { Literature, LiteratureFigure } from '@/types/domain';
 import { chapterQuizzes, chapterTitle, entityKinds, extractDigest, foundTerms, literaturePassages, relevantPassages, safeUrl, type EntityKind, type LiteratureEntity, type Passage } from './literatureTools';
 import { extractLiteratureConcepts, literatureConceptMarkdown, type LiteratureEvidence } from './literatureConcepts';
 import { LiteratureMindMap } from './LiteratureMindMap';
+import { LiteratureDelivery } from './LiteratureDelivery';
 import './literature.css';
 
 function FigureView({ figure, active }: { figure?: LiteratureFigure; active: boolean }) {
@@ -130,6 +131,7 @@ export function LiteratureReaderPage() {
 }
 
 function LiteratureReader({ cid, d, listPath, student }: { cid: string; d: Literature; listPath: string; student: boolean }) {
+  const user = useSession((state) => state.user);
   const { push } = useToast();
   const { run, busy } = useAsyncAction();
   const [position, setPosition] = useState<{ page: number; word: string; paragraph?: number; locate?: 'page' | 'figure' }>({ page: 1, word: '' });
@@ -218,6 +220,7 @@ function LiteratureReader({ cid, d, listPath, student }: { cid: string; d: Liter
         () => api.research.publishLiterature(cid, d.id, !d.publishedToStudents), d.publishedToStudents ? '已撤回课程文献' : '已向学生发布文献'
       )}>{d.publishedToStudents ? '撤回发布' : '发布给学生'}</button>}
       <button className="btn" disabled={pdfBusy} onClick={() => void downloadPdf()}>{pdfBusy ? '生成 PDF 中…' : '下载 PDF'}</button>
+      <LiteratureDelivery cid={cid} literature={d} user={user} />
       <button className="btn" onClick={() => setPanel(!panel)} aria-expanded={panel} aria-controls="literature-tools">{panel ? '收起阅读工具' : '展开阅读工具'}</button>
     </>} />
     <div className={cx('reader-layout', !panel && 'reader-panel-closed')}>

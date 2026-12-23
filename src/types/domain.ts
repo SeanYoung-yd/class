@@ -1,4 +1,6 @@
 import type { ModelEmbed, ModelSpec, TeachingHotspot } from '@/domain/model3d';
+import type { TaskResourceRef } from '@/domain/taskResources';
+import type { DocumentDelivery, StoredLiteratureDelivery } from '@/domain/documentDelivery';
 
 export type Role = 'teacher' | 'student' | 'course_admin' | 'maintenance';
 /** 17 类任务点；界面只显示中文，禁止直接渲染内部 key。 */
@@ -38,12 +40,14 @@ export interface Task {
   publishTargets: PublishTarget[]; publishedAt: string | null;
 }
 export interface TaskPoint {
+  sample?: true;
   id: string; courseId: string; taskId: string; projectId: string; name: string; type: TaskPointType;
   resourceId: string | null; durationSec: number; effectiveDurationSec: number; elective: boolean;
   tierTag: string | null; status: string; generatedFromNodeId: string | null; sourceKpId: string | null;
   gateGroupIds: string[]; tierSetIds: string[]; orderNo: number; description: string;
   learningEdited?: boolean;
   modelEmbeds?: ModelEmbed[];
+  resourceRefs?: TaskResourceRef[];
 }
 export interface TaskGroup { id: string; courseId: string; name: string; description: string; orderNo: number; taskPointIds: string[]; }
 export interface GateRule { id: string; courseId: string; fromGroupId: string; toGroupId: string; requiredCompletionRate: number; requiredAvgScore: number; enabled: boolean; }
@@ -171,7 +175,7 @@ export interface DedupReport { id: string; assignmentId: string; courseId: strin
 export interface Assignment { id: string; courseId: string; studentId: string; studentName: string; title: string; content: string; submittedAt: string; peerTeacherScore?: number; }
 export interface MetricOverview { avgScore: number; completionRate: number; distribution: { band: string; count: number }[]; weakPoints: { kpId: string; name: string; rate: number }[]; studentCount: number; warningCount: number; scope: string; timeRange: string; calculatedAt: string; empty?: boolean; }
 export interface Warning { id: string; courseId: string; studentId: string; studentName: string; score: number; weakPoint: string; status: string; notifiedAt: string | null; }
-export interface Notification { id: string; courseId: string; userId: string; title: string; body: string; at: string; read: boolean; warningId: string | null; }
+export interface Notification { id: string; courseId: string; userId: string; title: string; body: string; at: string; read: boolean; warningId: string | null; delivery?: DocumentDelivery; literatureDelivery?: StoredLiteratureDelivery; }
 export interface ClassroomActivity {
   id: string; courseId: string; kind: 'resource' | 'checkin' | 'question' | 'rapid' | 'vote';
   title: string; body: string; options: string[]; resourceUrl?: string; at: string; closed: boolean;
@@ -227,7 +231,7 @@ export interface AiGeneration { id: string; courseId: string; title: string; mod
 export interface TenderItem { id: string; tier: 'star' | 'triangle' | 'normal' | 'demo'; weight: number; title: string; clause: string; response: string; status: string; }
 export interface NotificationLike { id: string; title: string; body: string; at: string; read: boolean; }
 export interface CourseContext { courseId: string; courseName: string; workspace: string; module: string; role: Role; version: number; demoAttribute: 'demo' | 'non_demo'; }
-export interface SessionUser { userId: string; account: string; name: string; role: Role; courseIds: string[]; studentId: string | null; expiresAt: string; token?: string; }
+export interface SessionUser { userId: string; account: string; name: string; role: Role; courseIds: string[]; studentId: string | null; expiresAt: string; token?: string; email?: string; }
 export interface ApiErrorShape { status: number; code: string; message: string; details?: unknown; traceId: string; }
 
 export type EnrollmentMode = 'open' | 'review' | 'invite' | 'info';
